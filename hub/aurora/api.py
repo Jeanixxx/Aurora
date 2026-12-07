@@ -1,7 +1,7 @@
 from collections import deque
 from datetime import datetime
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from .agent import Agent
@@ -21,8 +21,12 @@ class Utterance(BaseModel):
     text: str
 
 
-def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, commands: deque) -> FastAPI:
-    api = FastAPI(title="Aurora hub")
+def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, commands: deque, token: str | None = None) -> FastAPI:
+    def auth(authorization: str | None = Header(default=None)):
+        if token is not None and authorization != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="token inválido")
+
+    api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)])
 
     @api.post("/notifications")
     def notifications(n: NotificationIn):

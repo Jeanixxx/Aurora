@@ -67,3 +67,12 @@ def test_draft_reply_does_not_send(tmp_path):
     agent, *_, gate, sent = world(tmp_path, client)
     agent.handle("dile a mi mamá que llego tarde")
     assert sent == [] and gate.pending().text == "Llego tarde"
+
+
+def test_system_prompt_has_current_date_and_timezone(tmp_path):
+    client = FakeClient(text("ok"))
+    cfg = Config()
+    agent = Agent(client, [], cfg, now=lambda: datetime(2026, 12, 8, 21, 30))
+    agent.handle("hola")
+    s = client.calls[0]["system"]
+    assert "2026-12-08" in s and cfg.timezone in s

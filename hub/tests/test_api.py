@@ -46,3 +46,15 @@ def test_decline_sends_nothing(tmp_path):
     c.post("/utterance", json={"text": "dile a mamá x"})
     c.post("/utterance", json={"text": "no"})
     assert c.get("/commands").json() == []
+
+
+def test_requests_without_token_rejected(tmp_path):
+    from aurora.api import create_app as ca
+    cfg, commands = Config(), deque()
+    inbox = Inbox(cfg)
+    gate = ReplyGate(lambda c, t: None)
+    agent = Agent(FakeClient(), [], cfg)
+    c = TestClient(ca(agent, inbox, gate, commands, token="s3cret"))
+    assert c.post("/utterance", json={"text": "sí"}).status_code == 401
+    assert c.get("/commands").status_code == 401
+    assert c.get("/commands", headers={"Authorization": "Bearer s3cret"}).status_code == 200

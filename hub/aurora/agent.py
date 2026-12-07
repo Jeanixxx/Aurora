@@ -57,7 +57,8 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
 
 
 class Agent:
-    def __init__(self, client, tools: list[Tool], config: Config, max_steps: int = 6):
+    def __init__(self, client, tools: list[Tool], config: Config, max_steps: int = 6, now: Callable[[], datetime] = datetime.now):
+        self._now = now
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
 
@@ -65,7 +66,7 @@ class Agent:
         messages = [{"role": "user", "content": utterance}]
         for _ in range(self._max):
             r = self._client.messages.create(
-                model=self._cfg.model, max_tokens=512, system=SYSTEM, tools=self._schemas, messages=messages
+                model=self._cfg.model, max_tokens=512, system=f"{SYSTEM} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
             )
             if r.stop_reason != "tool_use":
                 return "".join(b.text for b in r.content if b.type == "text")

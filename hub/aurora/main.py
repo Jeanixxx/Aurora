@@ -1,4 +1,5 @@
 """Arranque del hub. La clave de Claude vive SOLO aquí: variable ANTHROPIC_API_KEY."""
+import os
 import threading
 import time
 from collections import deque
@@ -30,7 +31,7 @@ def build_app(db_path: str = "aurora.db"):
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, commands)
+    return create_app(agent, inbox, gate, commands, token=os.environ["AURORA_TOKEN"])  # obligatorio: el hub escucha en la red local
 
 
 if __name__ == "__main__":
