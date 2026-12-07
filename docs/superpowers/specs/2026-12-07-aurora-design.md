@@ -68,7 +68,7 @@ Elegido: 2, porque recordatorios y domótica necesitan algo siempre encendido y 
 
 ## Pendiente para el constructor
 
-- Tipo de "sonido" de activación (palabra, palmada, otro) — pregunta abierta al usuario.
+- Palabra de activación: **"Aurora"** (decidido por el usuario). Falta elegir el motor de detección.
 - Modelo y especificaciones del equipo que será el hub.
 - Hardware exacto del cuerpo.
 - Elección de reconocimiento y síntesis de voz.
