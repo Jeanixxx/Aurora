@@ -1,0 +1,69 @@
+from datetime import datetime
+from types import SimpleNamespace as NS
+
+from aurora.agent import Agent, build_tools
+from aurora.calendar import FakeCalendar
+from aurora.config import Config
+from aurora.inbox import Inbox, Notification
+from aurora.reply_gate import ReplyGate
+from aurora.scheduler import Scheduler
+from aurora.store import Store
+
+
+class FakeClient:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.messages = NS(create=self._create)
+        self.calls = []
+
+    def _create(self, **kw):
+        self.calls.append(kw)
+        return self.replies.pop(0)
+
+
+def text(t):
+    return NS(stop_reason="end_turn", content=[NS(type="text", text=t)])
+
+
+def tool(name, **inp):
+    return NS(stop_reason="tool_use", content=[NS(type="tool_use", id="t1", name=name, input=inp)])
+
+
+def world(tmp_path, client):
+    cfg = Config()
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    inbox, cal = Inbox(cfg), FakeCalendar()
+    sent = []
+    gate = ReplyGate(lambda c, t: sent.append((c, t)))
+    agent = Agent(client, build_tools(sched, inbox, cal, gate), cfg)
+    return agent, sched, inbox, cal, gate, sent
+
+
+def test_agent_sets_reminder(tmp_path):
+    client = FakeClient(tool("set_reminder", text="llamar a mamá", due_iso="2026-12-08T08:00:00"), text("Listo."))
+    agent, sched, *_ = world(tmp_path, client)
+    assert agent.handle("recuérdame llamar a mi mamá mañana a las 8") == "Listo."
+    assert sched.tick(datetime(2026, 12, 8, 8, 0)) == 1
+
+
+def test_agent_asks_when_time_ambiguous(tmp_path):
+    client = FakeClient(text("¿A las 8 de la mañana o de la noche?"))
+    agent, sched, *_ = world(tmp_path, client)
+    assert "mañana o de la noche" in agent.handle("recuérdame algo a las 8")
+    assert sched.tick(datetime(2030, 1, 1)) == 0
+
+
+def test_hidden_text_not_invented(tmp_path):
+    client = FakeClient(tool("read_notifications"), text("ok"))
+    agent, _, inbox, *_ = world(tmp_path, client)
+    inbox.ingest(Notification("wa", "Mamá", None, "k", datetime(2026, 12, 8)))
+    agent.handle("¿qué mensajes tengo?")
+    result = client.calls[1]["messages"][-1]["content"][0]["content"]
+    assert "texto oculto" in result and "Mamá" in result
+
+
+def test_draft_reply_does_not_send(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    agent, *_, gate, sent = world(tmp_path, client)
+    agent.handle("dile a mi mamá que llego tarde")
+    assert sent == [] and gate.pending().text == "Llego tarde"

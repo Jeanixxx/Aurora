@@ -1,0 +1,48 @@
+from collections import deque
+from datetime import datetime
+
+from fastapi.testclient import TestClient
+
+from aurora.agent import Agent, build_tools
+from aurora.api import create_app
+from aurora.calendar import FakeCalendar
+from aurora.config import Config
+from aurora.inbox import Inbox
+from aurora.reply_gate import ReplyGate
+from aurora.scheduler import Scheduler
+from aurora.store import Store
+from tests.test_agent import FakeClient, text, tool
+
+
+def make(tmp_path, client):
+    cfg, commands = Config(), deque()
+    inbox = Inbox(cfg)
+    gate = ReplyGate(lambda c, t: commands.append({"type": "reply", "chat": c, "text": t}))
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    agent = Agent(client, build_tools(sched, inbox, FakeCalendar(), gate), cfg)
+    return TestClient(create_app(agent, inbox, gate, commands))
+
+
+def test_post_notification_unread(tmp_path):
+    c = make(tmp_path, FakeClient())
+    r = c.post("/notifications", json={"app": "wa", "chat": "Mamá", "text": "hola", "key": "1", "ts": "2026-12-08T08:00:00"})
+    assert r.json() == {"accepted": True}
+
+
+def test_commands_returns_reply_after_confirm(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
+    assert c.get("/commands").json() == []          # aún sin confirmar
+    r = c.post("/utterance", json={"text": "sí"})
+    assert "Enviado" in r.json()["reply"]
+    assert c.get("/commands").json() == [{"type": "reply", "chat": "Mamá", "text": "Llego tarde"}]
+    assert c.get("/commands").json() == []          # se entrega una sola vez
+
+
+def test_decline_sends_nothing(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="x"), text("¿La envío?"))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "dile a mamá x"})
+    c.post("/utterance", json={"text": "no"})
+    assert c.get("/commands").json() == []
