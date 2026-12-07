@@ -66,10 +66,17 @@ Elegido: 2, porque recordatorios y domótica necesitan algo siempre encendido y 
 - Claude vía API; modelo concreto (rapidez vs. calidad) se decide en el plan.
 - v1 del cuerpo sin movimiento.
 
+## Costos (decisión del usuario: Haiku + voz gratis)
+
+- IA: `claude-haiku-5-5` ≈ $12 MXN/mes en uso normal (50 peticiones al día; $18 MXN/USD, precios de la API a 2026-11-03).
+- Voz: sin costo. Teléfono: `SpeechRecognizer` y `TextToSpeech` de Android; cuarto: faster-whisper + Piper locales.
+- Respaldo si la calidad en español no alcanza: Google Speech ≈ $19 MXN/mes (uso normal; hasta ~3x si redondea cada petición).
+- El teléfono manda solo texto al hub (`POST /utterance`); el hub no recibe audio del teléfono.
+
 ## Pendiente para el constructor
 
 - Palabra de activación: **"Aurora"** (decidido por el usuario). Falta elegir el motor de detección.
 - Modelo y especificaciones del equipo que será el hub.
 - Hardware exacto del cuerpo.
-- Elección de reconocimiento y síntesis de voz.
+- Comprobar en el teléfono real que el reconocimiento sin conexión entiende bien el español; en el cuarto, medir el tiempo de respuesta de faster-whisper.
 - Calendario a usar (Google Calendar u otro).
