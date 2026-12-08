@@ -1,0 +1,109 @@
+package com.aurora
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class Fakes {
+    val log = mutableListOf<String>()
+    val states = mutableListOf<CarState>()
+    var wakeCb: (() -> Unit)? = null
+    var onText: ((String?) -> Unit)? = null
+    var onError: ((String) -> Unit)? = null
+    var hubDone: ((String) -> Unit)? = null
+    var sayDone: (() -> Unit)? = null
+    var hubAsked: String? = null
+    val said = mutableListOf<String>()
+    var listens = 0
+
+    val wake = object : WakeEngine {
+        override fun start(onWake: () -> Unit) { log += "wake.start"; wakeCb = onWake }
+        override fun stop() { log += "wake.stop" }
+    }
+    val input = object : SpeechInput {
+        override fun listen(onText: (String?) -> Unit, onError: (String) -> Unit) { listens++; this@Fakes.onText = onText; this@Fakes.onError = onError }
+        override fun cancel() { log += "input.cancel" }
+    }
+    val hub = object : HubPort {
+        override fun ask(text: String, done: (String) -> Unit) { hubAsked = text; hubDone = done }
+    }
+    val speaker = object : Speaker {
+        override fun say(text: String, done: () -> Unit) { said += text; sayDone = done }
+        override fun stop() { log += "speaker.stop" }
+    }
+    val focus = object : AudioFocusPort {
+        override fun acquire() { log += "focus.acquire" }
+        override fun release() { log += "focus.release" }
+    }
+    val cue = object : Cue { override fun beep() { log += "beep" } }
+
+    fun session() = CarSession(wake, input, hub, speaker, focus, cue) { states += it }
+}
+
+class CarSessionTest {
+    @Test fun happyPath() {
+        val f = Fakes(); val s = f.session()
+        s.start()
+        assertEquals(CarState.WAITING, s.state)
+        f.wakeCb!!()
+        assertTrue(f.log.containsAll(listOf("wake.stop", "beep", "focus.acquire")))
+        f.onText!!("qué hora es")
+        assertEquals("qué hora es", f.hubAsked)
+        f.hubDone!!("Son las tres.")
+        assertEquals(listOf("Son las tres."), f.said)
+        f.sayDone!!()
+        assertEquals(listOf(CarState.WAITING, CarState.LISTENING, CarState.THINKING, CarState.SPEAKING, CarState.WAITING), f.states)
+        assertEquals(2, f.log.count { it == "wake.start" })
+        assertTrue(f.log.contains("focus.release"))
+    }
+
+    @Test fun wakeWhileBusyIsIgnored() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.wakeCb!!()
+        assertEquals(1, f.listens)
+    }
+
+    @Test fun silenceReturnsToWaitingWithoutHub() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!(null)
+        assertEquals(null, f.hubAsked)
+        assertTrue(f.said.isEmpty())
+        assertEquals(CarState.WAITING, s.state)
+        assertTrue(f.log.contains("focus.release"))
+    }
+
+    @Test fun speechErrorIsSpokenThenWaits() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onError!!("No te escuché")
+        assertEquals(listOf("No te escuché"), f.said)
+        f.sayDone!!()
+        assertEquals(CarState.WAITING, s.state)
+    }
+
+    @Test fun hubErrorMessageIsSpoken() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("hola"); f.hubDone!!("No llego al hub.")
+        assertEquals(listOf("No llego al hub."), f.said)
+    }
+
+    @Test fun stopMidTurnCancelsAndReleases() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("hola")
+        s.stop()
+        assertEquals(CarState.STOPPED, s.state)
+        assertTrue(f.log.containsAll(listOf("focus.release", "speaker.stop", "input.cancel", "wake.stop")))
+        f.hubDone!!("tarde")
+        assertTrue(f.said.isEmpty())
+    }
+
+    @Test fun lateReplyAfterRestartIsIgnored() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("hola")
+        val oldDone = f.hubDone!!
+        s.stop(); s.start()
+        oldDone("respuesta vieja")
+        assertFalse(f.said.contains("respuesta vieja"))
+        assertEquals(CarState.WAITING, s.state)
+    }
+}

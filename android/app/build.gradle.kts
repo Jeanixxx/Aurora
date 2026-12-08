@@ -29,3 +29,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    implementation("ai.picovoice:porcupine-android:4.0.2")
+    testImplementation("junit:junit:4.13.2")
+}
