@@ -1,0 +1,25 @@
+name: Hub tests
+
+on:
+  push:
+    branches: [ccr-9317f205-8wuwl8]
+    paths: ['hub/**', '.github/workflows/hub.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install
+        working-directory: hub
+        run: pip install fastapi anthropic httpx uvicorn pytest
+      - name: Test
+        working-directory: hub
+        run: python -m pytest -q

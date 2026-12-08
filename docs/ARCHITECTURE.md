@@ -1,0 +1,50 @@
+# Aurora: mapa del proyecto (versión 0.9.1)
+
+Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
+
+```
+ Teléfono (app)                               PC de casa (hub)
+ ┌──────────────────────────┐   /utterance   ┌─────────────────────────────┐
+ │ MainActivity (pantalla)  │ ─────────────► │ api.py  (token, un candado) │
+ │ CarVoiceService (coche)  │ ◄───────────── │   └ Agent (Claude Haiku)    │
+ │   └ CarSession (turnos)  │ reply+awaiting │       ├ herramientas locales │
+ │ AuroraEars  (oír)        │                │       │  notificaciones,     │
+ │ AuroraVoice (hablar)     │ /notifications │       │  recordatorios,      │
+ │ Conversation (historial) │ ─────────────► │       │  citas, borradores   │
+ │ AuroraListener           │ /commands      │       ├ NotionConnector      │
+ │   ├ lee notificaciones   │ ◄───────────── │       └ GoogleConnector      │
+ │   ├ ReplyExecutor        │ /results       │ Outbox (órdenes + acuses)    │
+ │   └ CalendarWriter       │ ─────────────► │ ReplyGate (borrador → sí)    │
+ └──────────────────────────┘ /connectors    │ Scheduler + Store (SQLite)   │
+                                             └─────────────────────────────┘
+```
+
+## Reglas que atraviesan todo
+- **Nunca se envía nada sin confirmar.** Un mensaje pasa por `draft_reply` → `ReplyGate` (el usuario dice "sí") → orden `reply` al teléfono → el teléfono reporta en `/results` → solo entonces Aurora dice "Enviado". Los correos solo llegan a borrador.
+- **Lo leído es dato, no instrucción.** Notificaciones, Notion, Gmail y Drive se marcan como contenido de terceros.
+- **Una sola voz y un solo oído.** `AuroraVoice` (hablar, con cola y foco de audio) y `AuroraEars` (oír, en línea con respaldo sin conexión) los usan la pantalla, el modo coche y los recordatorios.
+- **Una sola conversación.** `Conversation` junta lo escrito, lo dicho en el coche y los recordatorios; la pantalla lo pinta al abrirse y en vivo.
+- **Peticiones por voz** llevan `voice: true`: el hub pide respuestas cortas y sin símbolos. Si el hub espera un sí/no responde `awaiting: true` y la app escucha sin pedir "Aurora".
+
+## Rutas del hub (todas con `Authorization: Bearer <AURORA_TOKEN>`)
+| Ruta | Quién la usa | Qué hace |
+|---|---|---|
+| `GET /ping` | panel de conexiones | valida contraseña y conexión |
+| `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas |
+| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes para el teléfono: `reply`, `event`, `speak` |
+| `POST /results` | `AuroraListener` | acuse real de cada orden |
+| `POST /utterance` | pantalla, modo coche | `{text, voice}` → `{reply, awaiting}` |
+| `GET /connectors` | panel de conexiones | estado de Notion y Google |
+
+## Variables del hub
+`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`).
+
+## Datos en el teléfono
+Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
+
+## Pruebas
+- Hub: `cd hub && python -m pytest` (CI: `.github/workflows/hub.yml`).
+- App: pruebas JUnit de la lógica pura (`CarSession`, `SpeechText`, `VoicePick`) y compilación del APK (CI: `.github/workflows/android.yml`). La app nunca se ha probado en el teléfono dentro de este entorno.
+
+## Fuera de alcance por ahora
+Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (apps/chats excluidos se editan en `hub/aurora/config.py`). Cuando existan, se diseñan aparte y usarán `POST /utterance`.

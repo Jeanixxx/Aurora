@@ -1,4 +1,5 @@
 import hmac
+import threading
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -65,20 +66,28 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     def results(r: ResultIn):
         return {"recorded": outbox.report(r.id, r.ok, r.detail)}
 
+    lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
+
     @api.post("/utterance")
     def utterance(u: Utterance):
-        reply = _answer(u)
-        return {"reply": reply, "awaiting": gate.pending() is not None}  # awaiting: el usuario debe contestar sí/no
+        with lock:
+            reply = _answer(u)
+            return {"reply": reply, "awaiting": gate.pending() is not None}  # awaiting: el usuario debe contestar sí/no
 
     def _answer(u: Utterance) -> str:
+        dropped = False
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
-            if not gate.confirm(u.text):
+            kind = gate.answer(u.text)
+            if kind == "cancelled":
                 return "Cancelado, no envié nada."
-            res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
-            if res is None:
-                return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."
-            ok, detail = res
-            return "Enviado." if ok else f"No pude enviarlo: {detail}"
-        return agent.handle(u.text, voice=u.voice)
+            if kind == "sent":
+                res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
+                if res is None:
+                    return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."
+                ok, detail = res
+                return "Enviado." if ok else f"No pude enviarlo: {detail}"
+            dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
+        reply = agent.handle(u.text, voice=u.voice)
+        return f"Descarté el borrador. {reply}" if dropped else reply
 
     return api

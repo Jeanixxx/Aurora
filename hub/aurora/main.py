@@ -21,7 +21,16 @@ from .scheduler import Scheduler
 from .store import Store
 
 
+def _require(name: str, hint: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise SystemExit(f"Falta la variable {name}. {hint}")
+    return value
+
+
 def build_app(db_path: str = "aurora.db"):
+    token = _require("AURORA_TOKEN", 'En PowerShell: $env:AURORA_TOKEN = Read-Host "Contraseña del hub"')
+    _require("ANTHROPIC_API_KEY", 'En PowerShell: $env:ANTHROPIC_API_KEY = Read-Host "Clave de Claude"')
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
@@ -40,7 +49,7 @@ def build_app(db_path: str = "aurora.db"):
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, outbox, token=os.environ["AURORA_TOKEN"], connectors=[notion, google])  # obligatorio: el hub escucha en la red local
+    return create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google])  # obligatorio: el hub escucha en la red local
 
 
 if __name__ == "__main__":

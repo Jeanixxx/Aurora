@@ -1,3 +1,5 @@
+> **Nota (2026-12-08):** este es el diseño original. Lo vigente está en `docs/ARCHITECTURE.md` y en los diseños posteriores. Cambios: el calendario es el del teléfono (`PhoneCalendar`) y Google Workspace va por `GoogleConnector`; la domótica y el cuerpo del cuarto están fuera de alcance hasta que existan; la voz del teléfono es `AuroraVoice`/`AuroraEars`.
+
 # Aurora — Diseño
 
 Fecha: 2026-12-07 · Estado: borrador para aprobación

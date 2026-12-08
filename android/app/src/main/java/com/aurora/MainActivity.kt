@@ -989,6 +989,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         visible = true
+        Conversation.onAdd = { chat.post { syncConversation() } } // diferido: send() actualiza `rendered` justo después de añadir
         syncConversation()
         refreshOrb()
         refreshStatus()
@@ -1023,6 +1024,7 @@ class MainActivity : Activity() {
             stopListeningState()
         }
         visible = false
+        Conversation.onAdd = null
         super.onPause()
     }
 

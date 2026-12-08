@@ -1,14 +1,12 @@
-# Aurora — app Android (etapa 1)
+# Aurora: app Android
 
-Sin compilar ni probar todavía. Para abrirla:
-1. Instala Android Studio y abre la carpeta `android/` (File > Open). Acepta que sincronice Gradle; si pide actualizar versiones del plugin, acepta.
-2. Conecta el teléfono con depuración USB y pulsa Run.
-3. En la app: escribe la dirección del hub (http://IP-de-tu-PC:8765) y la contraseña (AURORA_TOKEN) > Guardar.
-4. "Dar acceso a notificaciones" > activa Aurora.
-5. Escríbele a Aurora en el cuadro de texto.
+Se compila en GitHub Actions (`.github/workflows/android.yml`): descarga el artefacto `aurora-debug-apk` del último flujo en verde, extrae el ZIP e instala `app-debug.apk` (se instala encima de la anterior; firma fija en `debug.keystore`).
 
-## Usar con datos móviles (Tailscale)
-1. Instala Tailscale en la computadora del hub y en el teléfono; inicia sesión con la misma cuenta.
-2. Copia la dirección Tailscale de la computadora (empieza con `100.`).
-3. En la app, cambia la URL a `http://100.x.x.x:8765` y pulsa Guardar.
-4. La computadora debe estar encendida y sin suspensión.
+## Primer uso
+1. Abre Aurora, acepta micrófono, calendario y notificaciones.
+2. Toca el botón de conexiones (arriba a la derecha) y en "Hub de Aurora" escribe la contraseña (`AURORA_TOKEN`); la dirección ya viene con el nombre Tailscale del hub (`http://desktop-kjg0e0q:8765`).
+3. "Notificaciones": da el acceso (Android puede pedir antes permitir "configuración restringida" en Info de la app, menú de tres puntos).
+4. "Voz de Aurora": prueba la voz y cambia a otra si hay varias en español; descarga más desde los ajustes de voz de Android.
+5. "Palabra «Aurora»": pega la clave de Picovoice, elige tu archivo `.ppn` y enciende el modo coche.
+
+Mapa completo, rutas y reglas: `docs/ARCHITECTURE.md`.

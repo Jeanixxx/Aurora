@@ -1,4 +1,3 @@
-import os
 from datetime import datetime
 from typing import Protocol
 
@@ -20,13 +19,3 @@ class FakeCalendar:
         _check(start, end)
         self.events.append((title, start, end))
         return f"fake-{len(self.events)}"
-
-
-class GoogleCalendar:
-    """Implementación real pendiente de credenciales (GOOGLE_CALENDAR_TOKEN)."""
-
-    def add_event(self, title: str, start: datetime, end: datetime) -> str:
-        _check(start, end)
-        if not os.environ.get("GOOGLE_CALENDAR_TOKEN"):
-            raise RuntimeError("Google Calendar aún no está conectado; dile al usuario que todavía no puedes agendar citas")
-        raise RuntimeError("Google Calendar aún no está conectado; dile al usuario que todavía no puedes agendar citas")

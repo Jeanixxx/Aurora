@@ -20,8 +20,15 @@ class AuroraListener : NotificationListenerService() {
         val mine = generation.incrementAndGet()   // un solo ciclo vivo aunque Android reconecte el servicio
         Thread {
             while (generation.get() == mine) {
-                val r = HubClient.call("GET", "/commands")
-                if (r.ok) handle(r.body)
+                try {
+                    // sin contraseña guardada no hay nada que consultar (evita llenar el hub de 401)
+                    if (HubClient.token.isNotEmpty()) {
+                        val r = HubClient.call("GET", "/commands")
+                        if (r.ok) handle(r.body)
+                    }
+                } catch (e: Exception) {
+                    // una orden mal formada no debe matar el ciclo que entrega respuestas y recordatorios
+                }
                 Thread.sleep(3000)
             }
         }.start()
@@ -34,30 +41,42 @@ class AuroraListener : NotificationListenerService() {
     private fun handle(body: String) {
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return
         for (i in 0 until arr.length()) {
-            val c = arr.getJSONObject(i)
-            when (c.optString("type")) {
-                "reply" -> {
-                    val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
-                    HubClient.post(
-                        "/results",
-                        JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
-                    )
-                }
-                "event" -> {
-                    val (ok, detail) = CalendarWriter.add(applicationContext, c.getString("title"), c.getString("start"), c.getString("end"))
-                    HubClient.post(
-                        "/results",
-                        JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
-                    )
-                }
-                "speak" -> {
-                    val text = c.optString("text")
-                    Notifier.reminder(applicationContext, text)
-                    // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
-                    if (CarVoiceService.running || MainActivity.visible) {
-                        AuroraVoice.init(applicationContext)
-                        AuroraVoice.say(text)
-                    }
+            val c = arr.optJSONObject(i) ?: continue
+            try { execute(c) } catch (e: Exception) {
+                val id = c.optString("id")
+                if (id.isNotEmpty()) report(id, false, "la orden llegó incompleta: ${e.message}")
+            }
+        }
+    }
+
+    private fun report(id: String, ok: Boolean, detail: String) {
+        HubClient.post("/results", JSONObject().put("id", id).put("ok", ok).put("detail", detail).toString())
+    }
+
+    private fun execute(c: JSONObject) {
+        when (c.optString("type")) {
+            "reply" -> {
+                val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
+                HubClient.post(
+                    "/results",
+                    JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
+                )
+            }
+            "event" -> {
+                val (ok, detail) = CalendarWriter.add(applicationContext, c.getString("title"), c.getString("start"), c.getString("end"))
+                HubClient.post(
+                    "/results",
+                    JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
+                )
+            }
+            "speak" -> {
+                val text = c.optString("text")
+                Notifier.reminder(applicationContext, text)
+                Conversation.add(Conversation.Msg(false, text)) // queda también en el chat
+                // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
+                if (CarVoiceService.running || MainActivity.visible) {
+                    AuroraVoice.init(applicationContext)
+                    AuroraVoice.say(text)
                 }
             }
         }

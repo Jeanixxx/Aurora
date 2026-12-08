@@ -136,3 +136,12 @@ def test_voice_flag_asks_for_spoken_style(tmp_path):
     c.post("/utterance", json={"text": "hola"})
     assert "voz alta" in client.calls[0]["system"].lower() and "sin listas" in client.calls[0]["system"].lower()
     assert "voz alta" not in client.calls[1]["system"].lower()
+
+
+def test_other_topic_after_draft_is_answered_and_draft_dropped(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="x"), text("¿La envío?"), text("No tienes notificaciones."))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "dile a mamá x"})
+    r = c.post("/utterance", json={"text": "qué notificaciones tengo"}).json()
+    assert "Descarté el borrador" in r["reply"] and "No tienes notificaciones." in r["reply"]
+    assert r["awaiting"] is False and c.get("/commands").json() == []

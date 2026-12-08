@@ -23,6 +23,7 @@ object AuroraVoice {
     private val queue = ArrayDeque<Item>()
     private var current: Item? = null
     private var seq = 0
+    private var focus: FocusAdapter? = null
 
     @Volatile var speaking = false
         private set
@@ -35,6 +36,7 @@ object AuroraVoice {
     fun init(ctx: Context) {
         if (tts != null) return
         appCtx = ctx.applicationContext
+        focus = FocusAdapter(appCtx!!)
         val t = TextToSpeech(appCtx) { status ->
             onMain {
                 ready = status == TextToSpeech.SUCCESS
@@ -110,6 +112,7 @@ object AuroraVoice {
         if (!ready || current != null) return
         val item = queue.removeFirstOrNull() ?: return
         current = item
+        focus?.acquire() // Spotify baja el volumen mientras Aurora habla
         seq++
         item.parts.forEachIndexed { i, part ->
             val id = if (i == item.parts.lastIndex) "a$seq-last" else "a$seq-$i"
@@ -121,6 +124,7 @@ object AuroraVoice {
         val item = current ?: return
         current = null
         setSpeaking(false)
+        if (queue.isEmpty()) focus?.release()
         item.done()
         pump()
     }
@@ -130,6 +134,7 @@ object AuroraVoice {
         queue.clear()
         current = null
         tts?.stop()
+        focus?.release()
         setSpeaking(false)
     }
 }

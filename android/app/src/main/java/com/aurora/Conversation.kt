@@ -6,7 +6,13 @@ object Conversation {
 
     private val items = mutableListOf<Msg>()
 
-    @Synchronized fun add(m: Msg) { items.add(m); if (items.size > 200) items.removeAt(0) }
+    /** La pantalla se suscribe mientras está abierta para pintar lo que llegue desde otro lado (modo coche, recordatorios). */
+    @Volatile var onAdd: (() -> Unit)? = null
+
+    fun add(m: Msg) {
+        synchronized(this) { items.add(m); if (items.size > 200) items.removeAt(0) }
+        onAdd?.invoke()
+    }
     @Synchronized fun all(): List<Msg> = items.toList()
     @Synchronized fun size(): Int = items.size
 }
