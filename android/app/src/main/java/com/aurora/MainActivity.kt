@@ -1,12 +1,17 @@
 package com.aurora
 
 import android.Manifest
+import android.animation.LayoutTransition
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -14,13 +19,19 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.text.Spannable
-import android.text.SpannableString
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -30,33 +41,57 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Pantalla de Aurora con estilo "vidrio líquido": fondo de aurora boreal con luces difusas y
- * superficies translúcidas con borde luminoso. (Android no permite refracción real entre vistas;
- * esto es una aproximación de vidrio esmerilado con degradados.)
+ * Pantalla de Aurora: vidrio líquido sobre un fondo de aurora boreal que se mueve despacio.
+ * Aurora (la esfera) refleja lo que pasa: reposo, escuchando (sigue tu voz), pensando y hablando.
+ * Sus respuestas no van en burbuja: se escriben en la pantalla como un texto que aparece.
  */
 class MainActivity : Activity() {
     private val teal = 0xFF2DE2B4.toInt()
     private val violet = 0xFF8B5CF6.toInt()
     private val pink = 0xFFFF6AB5.toInt()
-    private val green = 0xFF4ADE80.toInt()
     private val amber = 0xFFFBBF24.toInt()
     private val red = 0xFFF87171.toInt()
-    private val gray = 0xFF9CA3AF.toInt()
+
+    private class ConnRow(val root: View, val dot: StatusDot, val status: TextView)
+    private class UserMsg(val mark: SendMark, val label: TextView)
+    private class Thinking(val view: View, val anim: ValueAnimator, val text: TextView)
 
     private lateinit var chat: LinearLayout
     private lateinit var chatScroll: ScrollView
-    private lateinit var settings: LinearLayout
-    private lateinit var hubChip: TextView
-    private lateinit var notifChip: TextView
+    private lateinit var stage: LinearLayout
+    private lateinit var stageOrb: AuroraOrb
+    private lateinit var headerOrb: AuroraOrb
+    private lateinit var subtitle: TextView
+    private lateinit var connPanel: CappedScrollView
+    private lateinit var hubForm: LinearLayout
+    private lateinit var connCount: TextView
     private lateinit var urlField: EditText
     private lateinit var tokenField: EditText
     private lateinit var inputField: EditText
-    private lateinit var micBtn: TextView
+    private lateinit var listenBox: LinearLayout
+    private lateinit var partialText: TextView
+    private lateinit var wave: VoiceWave
+    private lateinit var micBtn: GlyphView
+    private lateinit var sendGlyph: GlyphView
+    private lateinit var hubRow: ConnRow
+    private lateinit var notifRow: ConnRow
+    private lateinit var calRow: ConnRow
+    private lateinit var micRow: ConnRow
+
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var speakNext = false
+    private var listening = false
+    private var speaking = false
+    private var pending = 0
+    private var stageShown = true
+    private val blobs = mutableListOf<View>()
+    private val drift = mutableListOf<ValueAnimator>()
+    private val deniedOnce = mutableSetOf<String>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun white(alpha: Int) = Color.argb(alpha, 255, 255, 255)
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     /** Superficie de vidrio: degradado blanco translúcido + borde luminoso. */
     private fun glass(radius: Int, tint: Int = Color.WHITE, top: Int = 0x38, bottom: Int = 0x12, stroke: Int = 0x59) =
@@ -83,28 +118,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setChip(chip: TextView, label: String, dot: Int) {
-        val s = SpannableString("● $label")
-        s.setSpan(ForegroundColorSpan(dot), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        chip.text = s
-    }
-
-    private fun chipView() = TextView(this).apply {
-        textSize = 12f
-        setTextColor(0xE6FFFFFF.toInt())
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = glass(20, top = 0x2A, bottom = 0x10)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = dp(8)
-        }
-    }
-
     private fun field(hint: String, value: String) = EditText(this).apply {
         this.hint = hint
         setText(value)
         setSingleLine(true)
         setTextColor(Color.WHITE)
-        setHintTextColor(0x99FFFFFF.toInt())
+        setHintTextColor(white(0x99))
         textSize = 15f
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -128,63 +147,319 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun bubble(text: String, mine: Boolean): TextView = TextView(this).apply {
-        this.text = text
-        textSize = 16f
-        setTextColor(Color.WHITE)
-        setTextIsSelectable(true)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
-        maxWidth = dp(300)
-        background = if (mine) glass(22, tint = teal, top = 0x66, bottom = 0x30, stroke = 0x80) else glass(22)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = if (mine) Gravity.END else Gravity.START
-            topMargin = dp(6)
-            bottomMargin = dp(6)
+    // ---------------------------------------------------------------- estado de Aurora
+
+    /** La esfera y la línea de estado siempre salen de las mismas banderas, así nunca se contradicen. */
+    private fun refreshOrb() {
+        val (state, label) = when {
+            listening -> OrbState.LISTENING to "Escuchando"
+            speaking -> OrbState.SPEAKING to "Hablando"
+            pending > 0 -> OrbState.THINKING to "Pensando"
+            else -> OrbState.IDLE to "Lista"
         }
-        alpha = 0f
-        animate().alpha(1f).setDuration(220).start()
+        headerOrb.state = state
+        stageOrb.state = state
+        if (subtitle.text.toString() == label) return
+        subtitle.animate().alpha(0f).setDuration(110).withEndAction {
+            subtitle.text = label
+            subtitle.animate().alpha(1f).setDuration(180).start()
+        }.start()
     }
 
-    private fun addBubble(text: String, mine: Boolean): TextView {
-        val b = bubble(text, mine)
-        chat.addView(b)
-        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
-        return b
+    private fun setLevel(v: Float) {
+        headerOrb.level = v
+        stageOrb.level = v
+        wave.level = v
+    }
+
+    // ---------------------------------------------------------------- conexiones
+
+    private fun connRow(glyph: Glyph, name: String, onClick: () -> Unit): ConnRow {
+        val tile = GlyphView(this).apply {
+            this.glyph = glyph
+            tint = white(0xE6)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = glass(12, top = 0x26, bottom = 0x0C, stroke = 0x40)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+        }
+        val nameTv = TextView(this).apply {
+            text = name
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val status = TextView(this).apply {
+            textSize = 12f
+            setTextColor(white(0x99))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(nameTv)
+            addView(status)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) }
+        }
+        val dot = StatusDot(this).apply { layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)) }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            addView(tile)
+            addView(col)
+            addView(dot)
+            setOnClickListener { onClick() }
+        }
+        return ConnRow(row, dot, status)
+    }
+
+    private fun setConn(row: ConnRow, s: DotState, text: String) {
+        row.dot.state = s
+        row.status.text = text
+        row.status.setTextColor(
+            when (s) {
+                DotState.WARN -> amber
+                DotState.OFF -> red
+                else -> white(0x99)
+            },
+        )
+        val on = listOf(hubRow, notifRow, calRow, micRow).count { it.dot.state == DotState.ON }
+        connCount.text = "$on de 4"
     }
 
     private fun refreshStatus() {
         HubClient.load(this)
         val access = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
-        setChip(notifChip, if (access) "Notificaciones activas" else "Sin acceso a notificaciones", if (access) green else amber)
-        setChip(hubChip, "Conectando…", gray)
-        HubClient.get("/ping") { r ->
-            runOnUiThread {
-                when {
-                    r.ok -> setChip(hubChip, "Hub conectado", green)
-                    r.code == 401 -> setChip(hubChip, "Contraseña incorrecta", amber)
-                    else -> setChip(hubChip, "Hub sin conexión", red)
+        setConn(
+            notifRow,
+            if (access) DotState.ON else DotState.WARN,
+            if (access) "Lee WhatsApp y tus demás apps" else "Falta el acceso. Tócalo para darlo",
+        )
+        val cal = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR)
+        setConn(
+            calRow,
+            if (cal) DotState.ON else DotState.WARN,
+            if (cal) "Agenda citas en tu teléfono" else "Falta el permiso. Tócalo para darlo",
+        )
+        val mic = granted(Manifest.permission.RECORD_AUDIO)
+        setConn(
+            micRow,
+            if (mic) DotState.ON else DotState.WARN,
+            if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo",
+        )
+        if (HubClient.token.isEmpty()) {
+            setConn(hubRow, DotState.WARN, "Falta la contraseña. Tócalo para escribirla")
+        } else {
+            setConn(hubRow, DotState.CHECKING, "Conectando…")
+            HubClient.get("/ping") { r ->
+                runOnUiThread {
+                    val host = Uri.parse(HubClient.base).host ?: HubClient.base
+                    when {
+                        r.ok -> setConn(hubRow, DotState.ON, "Conectado a $host")
+                        r.code == 401 -> setConn(hubRow, DotState.WARN, "Contraseña incorrecta")
+                        else -> setConn(hubRow, DotState.OFF, "Sin conexión con $host")
+                    }
                 }
             }
         }
     }
 
+    private fun askPermission(key: String, perms: Array<String>, code: Int) {
+        if (perms.all { granted(it) }) return
+        if (key in deniedOnce) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else {
+            requestPermissions(perms, code)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.any { it != PackageManager.PERMISSION_GRANTED }) {
+            if (requestCode == 2) deniedOnce.add("mic")
+            if (requestCode == 3) deniedOnce.add("cal")
+        }
+        refreshStatus()
+    }
+
+    private fun toggleConn() {
+        val show = connPanel.visibility != View.VISIBLE
+        connPanel.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        listOf(hubRow, notifRow, calRow, micRow).forEachIndexed { i, row ->
+            row.root.alpha = 0f
+            row.root.translationY = dp(10).toFloat()
+            row.root.animate().alpha(1f).translationY(0f).setStartDelay(50L * i + 40L).setDuration(260)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    // ---------------------------------------------------------------- conversación
+
+    private fun scrollToEnd() { chatScroll.scrollTo(0, chat.bottom) }
+
+    private fun hideStage() {
+        if (!stageShown) return
+        stageShown = false
+        stage.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(220).withEndAction { stage.visibility = View.GONE }.start()
+        headerOrb.alpha = 0f
+        headerOrb.visibility = View.VISIBLE
+        headerOrb.animate().alpha(1f).setDuration(320).start()
+    }
+
+    /** El mensaje del usuario sube desde la barra de entrada; debajo, una marca indica si llegó. */
+    private fun addUserMessage(text: String): UserMsg {
+        val bubble = TextView(this).apply {
+            this.text = text
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            maxWidth = dp(300)
+            background = glass(22, tint = teal, top = 0x66, bottom = 0x30, stroke = 0x80)
+        }
+        val mark = SendMark(this).apply { layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)) }
+        val label = TextView(this).apply {
+            this.text = "Enviando"
+            textSize = 11f
+            setTextColor(white(0x8C))
+            setPadding(dp(5), 0, 0, 0)
+        }
+        val status = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), dp(4), 0)
+            addView(mark)
+            addView(label)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(bubble)
+            addView(status)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.END
+                topMargin = dp(10)
+                bottomMargin = dp(6)
+            }
+            alpha = 0f
+            translationY = dp(36).toFloat()
+        }
+        chat.addView(box)
+        box.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        chatScroll.post { chatScroll.smoothScrollTo(0, chat.bottom) }
+        return UserMsg(mark, label)
+    }
+
+    /** "Pensando" con un brillo que recorre las letras. */
+    private fun addThinking(): Thinking {
+        val tv = TextView(this).apply {
+            text = "Pensando"
+            textSize = 16f
+            setTextColor(white(0x99))
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val width = tv.paint.measureText("Pensando")
+        val anim = ValueAnimator.ofFloat(-width, width * 2f).apply {
+            duration = 1500
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                val x = it.animatedValue as Float
+                tv.paint.shader = LinearGradient(
+                    x, 0f, x + width, 0f,
+                    intArrayOf(white(0x80), Color.WHITE, white(0x80)),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                tv.invalidate()
+            }
+        }
+        tv.alpha = 0f
+        chat.addView(tv)
+        tv.animate().alpha(1f).setDuration(240).start()
+        anim.start()
+        chatScroll.post { chatScroll.smoothScrollTo(0, chat.bottom) }
+        return Thinking(tv, anim, tv)
+    }
+
+    private fun addAuroraMessage(text: String, ok: Boolean) {
+        val tv = TextView(this).apply {
+            textSize = 17f
+            setTextColor(if (ok) white(0xF2) else amber)
+            setLineSpacing(0f, 1.2f)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextIsSelectable(true)
+            setPadding(dp(2), dp(8), dp(28), dp(8))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            translationY = dp(8).toFloat()
+        }
+        chat.addView(tv)
+        tv.animate().translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
+        typewrite(tv, text)
+    }
+
+    /** Escribe el texto de a poco. El texto completo ya está puesto (solo se oculta el final), así no se reacomoda. */
+    private fun typewrite(tv: TextView, full: String) {
+        tv.text = full
+        val sp = tv.text as? Spannable
+        if (!ValueAnimator.areAnimatorsEnabled() || full.length < 4 || sp == null) {
+            scrollToEnd()
+            return
+        }
+        val hide = ForegroundColorSpan(Color.TRANSPARENT)
+        sp.setSpan(hide, 0, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        ValueAnimator.ofInt(0, full.length).apply {
+            duration = (full.length * 14L).coerceIn(350L, 1600L)
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                val n = it.animatedValue as Int
+                if (n >= full.length) sp.removeSpan(hide) else sp.setSpan(hide, n, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                scrollToEnd()
+            }
+            start()
+        }
+    }
+
+    /** La flecha sale volando hacia arriba y vuelve a entrar desde abajo. */
+    private fun sendPulse() {
+        sendGlyph.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        val off = dp(26).toFloat()
+        sendGlyph.animate().translationY(-off).alpha(0f).setDuration(150).withEndAction {
+            sendGlyph.translationY = off
+            sendGlyph.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(OvershootInterpolator(1.6f)).start()
+        }.start()
+    }
+
     private fun send(input: EditText) {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
-        val speak = speakNext          // solo hablar la respuesta si la petición fue por voz
+        val speak = speakNext // solo hablar la respuesta si la petición fue por voz
         speakNext = false
         input.setText("")
-        addBubble(text, true)
-        val pending = addBubble("···", false)
+        hideStage()
+        sendPulse()
+        val msg = addUserMessage(text)
+        val thinking = addThinking()
+        pending++
+        refreshOrb()
         HubClient.post("/utterance", JSONObject().put("text", text).toString()) { r ->
             val reply = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault(r.body) else HubClient.explain(r)
             runOnUiThread {
-                pending.text = reply
+                pending--
+                thinking.anim.cancel()
+                thinking.text.paint.shader = null
+                chat.removeView(thinking.view)
+                msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
+                msg.label.text = if (r.ok) "Entregado" else "No llegó"
+                addAuroraMessage(reply, r.ok)
                 if (speak) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "aurora")
-                chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+                refreshOrb()
             }
         }
     }
+
+    // ---------------------------------------------------------------- construcción
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -196,77 +471,182 @@ class MainActivity : Activity() {
             add(Manifest.permission.RECORD_AUDIO)
             add(Manifest.permission.READ_CALENDAR)
             add(Manifest.permission.WRITE_CALENDAR)
-        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        }.filter { !granted(it) }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "MX")
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("es", "MX")
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { runOnUiThread { speaking = true; refreshOrb() } }
+                    override fun onDone(utteranceId: String?) { runOnUiThread { speaking = false; refreshOrb() } }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { runOnUiThread { speaking = false; refreshOrb() } }
+                })
+            }
         }
 
-        // Cabecera
+        // Cabecera: nombre y estado a la izquierda; esfera pequeña y conexiones a la derecha
         val title = TextView(this).apply {
             text = "Aurora"
             textSize = 30f
             setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            letterSpacing = 0.04f
+        }
+        subtitle = TextView(this).apply {
+            text = "Lista"
+            textSize = 13f
+            setTextColor(white(0xA6))
+        }
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(subtitle)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val gear = TextView(this).apply {
-            text = "⚙"
-            textSize = 22f
+        headerOrb = AuroraOrb(this).apply {
+            visibility = View.INVISIBLE
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
+        }
+        connCount = TextView(this).apply {
+            text = "0 de 4"
+            textSize = 13f
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setPadding(dp(6), 0, 0, 0)
+        }
+        val connBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(14), dp(9))
             background = glass(22, top = 0x2A, bottom = 0x10)
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            contentDescription = "Conexiones"
+            addView(GlyphView(context).apply {
+                glyph = Glyph.NETWORK
+                tint = white(0xEB)
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            })
+            addView(connCount)
+            setOnClickListener { toggleConn() }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(title)
-            addView(gear)
-        }
-        hubChip = chipView()
-        notifChip = chipView()
-        val chips = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, dp(10))
-            addView(hubChip)
-            addView(notifChip)
+            addView(titleBox)
+            addView(headerOrb)
+            addView(connBtn)
         }
 
-        // Ajustes (tarjeta de vidrio plegable)
+        // Conexiones: una fila por servicio, como los conectores de Claude
         urlField = field("http://nombre-del-hub:8765", HubClient.base)
         tokenField = field("Contraseña del hub", HubClient.token)
-        settings = LinearLayout(this).apply {
+        hubForm = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
-            background = glass(24)
             visibility = if (HubClient.token.isEmpty()) View.VISIBLE else View.GONE
-            addView(TextView(context).apply { text = "Conexión con el hub"; textSize = 13f; setTextColor(0xCCFFFFFF.toInt()) })
             addView(urlField)
             addView(tokenField)
             addView(pill("Guardar y probar conexión", teal) {
                 HubClient.save(this@MainActivity, urlField.text.toString().trim(), tokenField.text.toString().trim())
                 refreshStatus()
             })
-            addView(pill("Dar acceso a notificaciones", violet) {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            })
         }
-        gear.setOnClickListener { settings.visibility = if (settings.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        hubRow = connRow(Glyph.NETWORK, "Hub de Aurora") {
+            hubForm.visibility = if (hubForm.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        notifRow = connRow(Glyph.BELL, "Notificaciones") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        calRow = connRow(Glyph.CALENDAR, "Calendario") {
+            askPermission("cal", arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), 3)
+        }
+        micRow = connRow(Glyph.MIC, "Micrófono") {
+            askPermission("mic", arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+        }
+        val connInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(10))
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(220)
+            }
+            addView(TextView(context).apply {
+                text = "Conexiones"
+                textSize = 14f
+                setTextColor(white(0xB3))
+                setPadding(dp(2), 0, 0, dp(4))
+            })
+            addView(hubRow.root)
+            addView(hubForm)
+            addView(notifRow.root)
+            addView(calRow.root)
+            addView(micRow.root)
+        }
+        connPanel = CappedScrollView(this, (resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
+            isVerticalScrollBarEnabled = false
+            addView(connInner)
+            background = glass(24)
+            visibility = if (HubClient.token.isEmpty()) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
 
-        // Conversación
-        chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        // Conversación. Al principio solo hay una invitación a hablar, con la esfera grande.
+        stageOrb = AuroraOrb(this).apply { layoutParams = LinearLayout.LayoutParams(dp(210), dp(210)) }
+        fun suggestion(label: String, auto: Boolean, prefix: String) = TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(white(0xE6))
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = glass(20, top = 0x26, bottom = 0x0E, stroke = 0x4D)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            setOnClickListener {
+                if (auto) {
+                    inputField.setText(prefix)
+                    send(inputField)
+                } else {
+                    inputField.setText(prefix)
+                    inputField.setSelection(prefix.length)
+                    inputField.requestFocus()
+                }
+            }
+        }
+        stage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(8), 0, dp(8))
+            addView(stageOrb)
+            addView(TextView(context).apply {
+                text = "Dime qué necesitas"
+                textSize = 24f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            })
+            addView(TextView(context).apply {
+                text = "No envío nada sin que lo confirmes."
+                textSize = 13f
+                setTextColor(white(0x99))
+                setPadding(0, dp(4), 0, dp(10))
+            })
+            addView(suggestion("¿Qué me escribieron?", true, "¿Qué me escribieron?"))
+            addView(suggestion("Recuérdame algo", false, "Recuérdame "))
+            addView(suggestion("Agenda una cita", false, "Agéndame "))
+        }
+        chat = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+            addView(stage)
+        }
         chatScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(chat)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // Barra de entrada
-        val input = EditText(this).apply {
+        // Barra de entrada: al escuchar, el campo de texto se cambia por las barras de voz
+        inputField = EditText(this).apply {
             hint = "Escríbele a Aurora"
             setTextColor(Color.WHITE)
-            setHintTextColor(0x99FFFFFF.toInt())
+            setHintTextColor(white(0x99))
             textSize = 16f
             background = null
             maxLines = 4
@@ -274,31 +654,54 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        inputField = input
-        micBtn = TextView(this).apply {
-            text = "🎤"
-            textSize = 20f
-            gravity = Gravity.CENTER
+        partialText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(white(0xD9))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        wave = VoiceWave(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(26)) }
+        listenBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(partialText)
+            addView(wave)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        micBtn = GlyphView(this).apply {
+            glyph = Glyph.MIC
+            tint = white(0xF2)
+            contentDescription = "Hablar"
+            setPadding(dp(11), dp(11), dp(11), dp(11))
             background = glass(22, top = 0x2A, bottom = 0x10)
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(6) }
             setOnClickListener { listen() }
         }
-        val sendBtn = TextView(this).apply {
-            text = "↑"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
+        sendGlyph = GlyphView(this).apply {
+            glyph = Glyph.SEND
+            tint = Color.WHITE
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44))
+        }
+        val sendBtn = FrameLayout(this).apply {
+            contentDescription = "Enviar"
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(teal, violet)).apply { shape = GradientDrawable.OVAL }
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            setOnClickListener { send(input) }
+            addView(sendGlyph)
+            setOnClickListener { send(inputField) }
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(6), dp(6), dp(6))
             background = glass(30, top = 0x30, bottom = 0x14, stroke = 0x66)
-            addView(input)
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(200)
+            }
+            addView(inputField)
+            addView(listenBox)
             addView(micBtn)
             addView(sendBtn)
         }
@@ -306,62 +709,95 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(16))
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(240)
+            }
             addView(header)
-            addView(chips)
-            addView(settings)
+            addView(connPanel)
             addView(chatScroll)
             addView(bar)
         }
 
+        blobs.add(blob(teal, 340, -90, 40))
+        blobs.add(blob(violet, 380, 120, 260))
+        blobs.add(blob(pink, 300, -60, 520))
         val root = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0B1026.toInt(), 0xFF0F2A3D.toInt(), 0xFF1B1040.toInt()))
-            addView(blob(teal, 340, -90, 40))
-            addView(blob(violet, 380, 120, 260))
-            addView(blob(pink, 300, -60, 520))
+            blobs.forEach { addView(it) }
             addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
-
-        addBubble("Hola, soy Aurora. Puedo leer tus notificaciones, crear recordatorios y preparar respuestas. No envío nada sin que lo confirmes.", false)
     }
 
-    /** Botón de micrófono: reconoce español (con el idioma sin conexión si está descargado) y envía lo dicho. */
+    // ---------------------------------------------------------------- voz
+
+    private fun showListeningUi(on: Boolean) {
+        inputField.visibility = if (on) View.GONE else View.VISIBLE
+        listenBox.visibility = if (on) View.VISIBLE else View.GONE
+        micBtn.glyph = if (on) Glyph.STOP else Glyph.MIC
+        micBtn.tint = if (on) teal else white(0xF2)
+        micBtn.contentDescription = if (on) "Dejar de escuchar" else "Hablar"
+        if (on) partialText.text = "Te escucho…"
+        setLevel(0f)
+    }
+
+    private fun stopListeningState() {
+        listening = false
+        showListeningUi(false)
+        refreshOrb()
+    }
+
+    /** Micrófono: reconoce español (sin conexión si el idioma está descargado). Mientras escucha muestra lo que va entendiendo. */
     private fun listen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (listening) {
+            recognizer?.stopListening()
+            return
+        }
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            addBubble("Este teléfono no tiene reconocimiento de voz disponible.", false)
+            hideStage()
+            addAuroraMessage("Este teléfono no tiene reconocimiento de voz disponible.", false)
             return
         }
+        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         recognizer?.destroy()
-        micBtn.text = "…"
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
+        listening = true
+        showListeningUi(true)
+        refreshOrb()
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { setLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { setLevel(0f) }
             override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onPartialResults(partialResults: Bundle?) {}
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!part.isNullOrBlank()) partialText.text = part
+            }
 
             override fun onError(error: Int) {
-                micBtn.text = "🎤"
+                stopListeningState()
                 val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché, inténtalo de nuevo."
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Inténtalo de nuevo."
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono."
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                         "El reconocimiento de voz necesita internet o el idioma descargado para usarlo sin conexión."
                     else -> "El reconocimiento de voz falló (código $error)."
                 }
-                addBubble(msg, false)
+                hideStage()
+                addAuroraMessage(msg, false)
             }
 
             override fun onResults(results: Bundle?) {
-                micBtn.text = "🎤"
+                stopListeningState()
                 val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (said.isNullOrBlank()) return
                 speakNext = true
@@ -374,18 +810,51 @@ class MainActivity : Activity() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             },
         )
+    }
+
+    // ---------------------------------------------------------------- ciclo de vida
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        // El fondo se mueve muy despacio, como luz que se desplaza; se pausa fuera de pantalla.
+        if (ValueAnimator.areAnimatorsEnabled() && drift.isEmpty()) {
+            blobs.forEachIndexed { i, b ->
+                val sign = if (i % 2 == 0) 1f else -1f
+                drift.add(
+                    ValueAnimator.ofFloat(0f, 1f).apply {
+                        duration = 15000L + i * 5000L
+                        repeatCount = ValueAnimator.INFINITE
+                        repeatMode = ValueAnimator.REVERSE
+                        interpolator = AccelerateDecelerateInterpolator()
+                        addUpdateListener {
+                            val t = (it.animatedValue as Float) - 0.5f
+                            b.translationX = dp(44) * t * sign
+                            b.translationY = dp(36) * t * (if (i == 1) -1f else 1f)
+                        }
+                        start()
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onPause() {
+        drift.forEach { it.cancel() }
+        drift.clear()
+        if (listening) {
+            recognizer?.cancel()
+            stopListeningState()
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {
         recognizer?.destroy()
         tts?.shutdown()
         super.onDestroy()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshStatus()
     }
 }
