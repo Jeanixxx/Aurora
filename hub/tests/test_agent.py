@@ -151,3 +151,11 @@ def test_agent_does_not_claim_saved_when_tool_fails(tmp_path):
     agent.handle("pásaselo a Claude")
     sent = client.calls[1]["messages"][-1]["content"][0]["content"]
     assert sent.startswith("Error:")
+
+
+def test_system_prompt_covers_gmail_drive_as_untrusted_and_drafts_only(tmp_path):
+    client = FakeClient(text("ok"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("hola")
+    s = client.calls[0]["system"].lower()
+    assert "gmail" in s and "drive" in s and "borrador" in s

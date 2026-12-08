@@ -12,6 +12,7 @@ from .agent import Agent, build_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
 from .config import Config
+from .google import GoogleConnector
 from .inbox import Inbox
 from .notion import NotionConnector
 from .outbox import Outbox
@@ -26,7 +27,8 @@ def build_app(db_path: str = "aurora.db"):
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
     sched = Scheduler(Store(db_path), lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
-    tools = build_tools(sched, inbox, PhoneCalendar(outbox), gate) + notion.tools()
+    google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE", "google_token.json"), tz=cfg.timezone)
+    tools = build_tools(sched, inbox, PhoneCalendar(outbox), gate) + notion.tools() + google.tools()
     agent = Agent(anthropic.Anthropic(), tools, cfg)
 
     def loop():
@@ -38,7 +40,7 @@ def build_app(db_path: str = "aurora.db"):
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, outbox, token=os.environ["AURORA_TOKEN"], connectors=[notion])  # obligatorio: el hub escucha en la red local
+    return create_app(agent, inbox, gate, outbox, token=os.environ["AURORA_TOKEN"], connectors=[notion, google])  # obligatorio: el hub escucha en la red local
 
 
 if __name__ == "__main__":
