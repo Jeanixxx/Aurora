@@ -17,7 +17,6 @@ import android.os.IBinder
  */
 class CarVoiceService : Service() {
     private var session: CarSession? = null
-    private var speaker: TtsSpeaker? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,13 +33,12 @@ class CarVoiceService : Service() {
             return START_NOT_STICKY
         }
         CarPrefs.setLastError(this, "")
-        val tts = TtsSpeaker(this).also { speaker = it }
         val s = CarSession(
             PorcupineWake(this) { problem ->
                 CarPrefs.setLastError(this, problem)
                 shutdown()
             },
-            AndroidSpeech(this), HubAdapter(), tts, FocusAdapter(this), ToneCue(),
+            AndroidSpeech(this), HubAdapter(), TtsSpeaker(this), FocusAdapter(this), ToneCue(),
         ) { state -> update(state) }
         session = s
         running = true
@@ -62,8 +60,6 @@ class CarVoiceService : Service() {
     private fun shutdown() {
         session?.stop()
         session = null
-        speaker?.shutdown()
-        speaker = null
         running = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

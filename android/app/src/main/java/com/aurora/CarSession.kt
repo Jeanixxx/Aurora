@@ -7,8 +7,8 @@ interface WakeEngine { fun start(onWake: () -> Unit); fun stop() }
 /** [onText] recibe null si no se oyó nada. */
 interface SpeechInput { fun listen(onText: (String?) -> Unit, onError: (String) -> Unit); fun cancel() }
 
-/** [done] recibe la respuesta o un mensaje de error ya legible. */
-interface HubPort { fun ask(text: String, done: (String) -> Unit) }
+/** [done] recibe la respuesta (o un error ya legible) y si el hub espera una contestación (p. ej. "¿lo envío?"). */
+interface HubPort { fun ask(text: String, done: (reply: String, awaiting: Boolean) -> Unit) }
 
 interface Speaker { fun say(text: String, done: () -> Unit); fun stop() }
 interface AudioFocusPort { fun acquire(); fun release() }
@@ -31,8 +31,12 @@ class CarSession(
     var state: CarState = CarState.STOPPED
         private set
     private var gen = 0
+    private var awaitingNext = false  // el hub espera una contestación: se escucha sin pedir la palabra otra vez
+    private var followUps = 0
 
     private fun set(s: CarState) { state = s; onState(s) }
+
+    companion object { const val MAX_FOLLOW_UPS = 2 }
 
     @Synchronized fun start() {
         if (state != CarState.STOPPED) return
@@ -44,6 +48,8 @@ class CarSession(
     @Synchronized fun stop() {
         if (state == CarState.STOPPED) return
         gen++
+        awaitingNext = false
+        followUps = 0
         input.cancel()
         speaker.stop()
         wake.stop()
@@ -66,7 +72,7 @@ class CarSession(
         if (g != gen || state != CarState.LISTENING) return
         if (text.isNullOrBlank()) { backToWaiting(); return }
         set(CarState.THINKING)
-        hub.ask(text) { reply -> onReply(g, reply) }
+        hub.ask(text) { reply, awaiting -> onReply(g, reply, awaiting) }
     }
 
     @Synchronized private fun onSpeechError(g: Int, msg: String) {
@@ -74,8 +80,9 @@ class CarSession(
         speak(g, msg)
     }
 
-    @Synchronized private fun onReply(g: Int, reply: String) {
+    @Synchronized private fun onReply(g: Int, reply: String, awaiting: Boolean) {
         if (g != gen || state != CarState.THINKING) return
+        awaitingNext = awaiting
         speak(g, reply)
     }
 
@@ -86,10 +93,19 @@ class CarSession(
 
     @Synchronized private fun onSpoken(g: Int) {
         if (g != gen || state != CarState.SPEAKING) return
-        backToWaiting()
+        if (awaitingNext && followUps < MAX_FOLLOW_UPS) { // contestar "sí/no" sin decir "Aurora" otra vez
+            awaitingNext = false
+            followUps++
+            set(CarState.LISTENING)
+            input.listen({ text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
+        } else {
+            backToWaiting()
+        }
     }
 
     private fun backToWaiting() {
+        awaitingNext = false
+        followUps = 0
         focus.release()
         set(CarState.WAITING)
         wake.start(onWakeFor(gen))

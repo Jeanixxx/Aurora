@@ -50,7 +50,15 @@ class AuroraListener : NotificationListenerService() {
                         JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
                     )
                 }
-                "speak" -> Notifier.reminder(applicationContext, c.optString("text"))
+                "speak" -> {
+                    val text = c.optString("text")
+                    Notifier.reminder(applicationContext, text)
+                    // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
+                    if (CarVoiceService.running || MainActivity.visible) {
+                        AuroraVoice.init(applicationContext)
+                        AuroraVoice.say(text)
+                    }
+                }
             }
         }
     }

@@ -208,7 +208,7 @@ class VoiceWave(context: Context) : View(context) {
     }
 }
 
-enum class Glyph { MIC, STOP, SEND, NETWORK, CALENDAR, BELL, CHEVRON, CLOSE }
+enum class Glyph { MIC, STOP, SEND, NETWORK, CALENDAR, BELL, CHEVRON, CLOSE, VOICE }
 
 /** Íconos de trazo dibujados en una cuadrícula de 24 unidades (sin emojis ni fuentes de íconos). */
 class GlyphView(context: Context) : View(context) {
@@ -286,6 +286,21 @@ class GlyphView(context: Context) : View(context) {
                 path.lineTo(12f, 15f)
                 path.lineTo(17f, 10f)
                 canvas.drawPath(path, p)
+            }
+            Glyph.VOICE -> {
+                path.rewind()
+                path.moveTo(4f, 9.5f)
+                path.lineTo(8f, 9.5f)
+                path.lineTo(13f, 5f)
+                path.lineTo(13f, 19f)
+                path.lineTo(8f, 14.5f)
+                path.lineTo(4f, 14.5f)
+                path.close()
+                canvas.drawPath(path, p)
+                rect.set(10f, 8f, 18f, 16f)
+                canvas.drawArc(rect, -50f, 100f, false, p)
+                rect.set(9f, 4.5f, 22f, 19.5f)
+                canvas.drawArc(rect, -45f, 90f, false, p)
             }
             Glyph.CLOSE -> {
                 canvas.drawLine(6f, 6f, 18f, 18f, p)

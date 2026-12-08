@@ -5,7 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 
-/** Muestra los recordatorios del hub como notificaciones (la voz llega en la etapa 2). */
+/** Muestra los recordatorios del hub como notificaciones; AuroraListener además los lee en voz alta cuando Aurora está en uso. */
 object Notifier {
     private const val CHANNEL = "reminders"
 

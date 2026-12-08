@@ -18,8 +18,6 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.text.Spannable
 import android.text.TextUtils
@@ -38,7 +36,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * Pantalla de Aurora: vidrio líquido sobre un fondo de aurora boreal que se mueve despacio.
@@ -78,14 +75,16 @@ class MainActivity : Activity() {
     private lateinit var calRow: ConnRow
     private lateinit var micRow: ConnRow
     private lateinit var wakeRow: ConnRow
+    private lateinit var voiceRow: ConnRow
+    private lateinit var voiceForm: LinearLayout
     private lateinit var wakeForm: LinearLayout
     private lateinit var keyField: EditText
     private lateinit var carToggle: TextView
     private lateinit var connectorRows: LinearLayout
     private val extraRows = mutableListOf<ConnRow>()
 
-    private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
+    private val ears by lazy { AuroraEars(this) }
+    private var rendered = 0 // cuántos mensajes de Conversation ya están pintados
     private var speakNext = false
     private var listening = false
     private var speaking = false
@@ -94,6 +93,11 @@ class MainActivity : Activity() {
     private val blobs = mutableListOf<View>()
     private val drift = mutableListOf<ValueAnimator>()
     private val deniedOnce = mutableSetOf<String>()
+
+    companion object {
+        /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
+        @Volatile var visible = false
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun white(alpha: Int) = Color.argb(alpha, 255, 255, 255)
@@ -161,6 +165,7 @@ class MainActivity : Activity() {
             listening -> OrbState.LISTENING to "Escuchando"
             speaking -> OrbState.SPEAKING to "Hablando"
             pending > 0 -> OrbState.THINKING to "Pensando"
+            CarVoiceService.running -> OrbState.IDLE to "Modo coche. Di «Aurora»"
             else -> OrbState.IDLE to "Lista"
         }
         headerOrb.state = state
@@ -230,6 +235,18 @@ class MainActivity : Activity() {
         updateCount()
     }
 
+    /** Estado de la voz de Aurora: cuál se usa y cuántas hay en español. */
+    private fun refreshVoice() {
+        val list = AuroraVoice.voices()
+        val name = AuroraVoice.chosenName()
+        if (list.isEmpty()) {
+            setConn(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
+        } else {
+            val i = list.indexOfFirst { it.name == name }.coerceAtLeast(0)
+            setConn(voiceRow, DotState.ON, "Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
+        }
+    }
+
     /** Estado de la palabra "Aurora" (modo coche). */
     private fun refreshWake() {
         val err = CarPrefs.lastError(this)
@@ -258,7 +275,7 @@ class MainActivity : Activity() {
         carToggle.postDelayed({ refreshWake(); refreshStatus() }, 900)
     }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, wakeRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow) + extraRows
 
     private fun updateCount() {
         val rows = allRows()
@@ -314,6 +331,7 @@ class MainActivity : Activity() {
             if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo",
         )
         refreshWake()
+        refreshVoice()
         if (HubClient.token.isEmpty()) {
             connectorRows.removeAllViews()
             extraRows.clear()
@@ -459,7 +477,7 @@ class MainActivity : Activity() {
         return Thinking(tv, anim, tv)
     }
 
-    private fun addAuroraMessage(text: String, ok: Boolean) {
+    private fun addAuroraMessage(text: String, ok: Boolean, animate: Boolean = true) {
         val tv = TextView(this).apply {
             textSize = 17f
             setTextColor(if (ok) white(0xF2) else amber)
@@ -472,7 +490,7 @@ class MainActivity : Activity() {
         }
         chat.addView(tv)
         tv.animate().translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
-        typewrite(tv, text)
+        if (animate) typewrite(tv, text) else tv.text = text
     }
 
     /** Escribe el texto de a poco. El texto completo ya está puesto (solo se oculta el final), así no se reacomoda. */
@@ -510,17 +528,21 @@ class MainActivity : Activity() {
     private fun send(input: EditText) {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
-        val speak = speakNext // solo hablar la respuesta si la petición fue por voz
+        val speak = speakNext // por voz: la respuesta se pide corta y se lee en voz alta
         speakNext = false
         input.setText("")
         hideStage()
         sendPulse()
+        syncConversation()
         val msg = addUserMessage(text)
+        Conversation.add(Conversation.Msg(true, text)); rendered = Conversation.size()
         val thinking = addThinking()
         pending++
         refreshOrb()
-        HubClient.post("/utterance", JSONObject().put("text", text).toString()) { r ->
-            val reply = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault(r.body) else HubClient.explain(r)
+        HubClient.post("/utterance", JSONObject().put("text", text).put("voice", speak).toString()) { r ->
+            val json = if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null
+            val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
+            val awaiting = json?.optBoolean("awaiting", false) == true
             runOnUiThread {
                 pending--
                 thinking.anim.cancel()
@@ -529,10 +551,26 @@ class MainActivity : Activity() {
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 addAuroraMessage(reply, r.ok)
-                if (speak) say(reply)
+                Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.size()
+                if (speak) {
+                    // si Aurora pregunta "¿lo envío?", escucha la contestación sin que toques el micrófono
+                    AuroraVoice.say(reply) { if (awaiting && !listening) listen() }
+                }
                 refreshOrb()
             }
         }
+    }
+
+    /** Pinta lo que el modo coche conversó mientras la pantalla no lo mostraba. */
+    private fun syncConversation() {
+        val all = Conversation.all()
+        if (all.size <= rendered) return
+        hideStage()
+        for (m in all.drop(rendered)) {
+            if (m.mine) addUserMessage(m.text).also { it.mark.state = MarkState.DONE; it.label.text = "Entregado" }
+            else addAuroraMessage(m.text, m.ok, animate = false)
+        }
+        rendered = all.size
     }
 
     // ---------------------------------------------------------------- construcción
@@ -549,17 +587,8 @@ class MainActivity : Activity() {
             add(Manifest.permission.WRITE_CALENDAR)
         }.filter { !granted(it) }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("es", "MX")
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) { runOnUiThread { speaking = true; refreshOrb() } }
-                    override fun onDone(utteranceId: String?) { if (utteranceId == "aurora-last") runOnUiThread { speaking = false; refreshOrb() } }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { runOnUiThread { speaking = false; refreshOrb() } }
-                })
-            }
-        }
+        AuroraVoice.init(this)
+        AuroraVoice.onSpeaking = { on -> runOnUiThread { speaking = on; refreshOrb() } }
 
         // Cabecera: nombre y estado a la izquierda; esfera pequeña y conexiones a la derecha
         val title = TextView(this).apply {
@@ -585,7 +614,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
         }
         connCount = TextView(this).apply {
-            text = "0 de 5"
+            text = "0 de 6"
             textSize = 13f
             setTextColor(Color.WHITE)
             setPadding(dp(6), 0, 0, 0)
@@ -653,6 +682,24 @@ class MainActivity : Activity() {
             })
             addView(carToggle)
         }
+        voiceForm = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(pill("Probar voz", teal) { AuroraVoice.sample() })
+            addView(pill("Siguiente voz", violet) {
+                AuroraVoice.next()
+                refreshVoice()
+                AuroraVoice.sample()
+            })
+            addView(pill("Descargar más voces", pink) {
+                runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                    .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            })
+        }
+        voiceRow = connRow(Glyph.VOICE, "Voz de Aurora") {
+            refreshVoice()
+            voiceForm.visibility = if (voiceForm.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
         wakeRow = connRow(Glyph.MIC, "Palabra «Aurora»") {
             wakeForm.visibility = if (wakeForm.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
@@ -675,6 +722,8 @@ class MainActivity : Activity() {
             addView(notifRow.root)
             addView(calRow.root)
             addView(micRow.root)
+            addView(voiceRow.root)
+            addView(voiceForm)
             addView(wakeRow.root)
             addView(wakeForm)
             addView(connectorRows)
@@ -847,106 +896,53 @@ class MainActivity : Activity() {
         refreshOrb()
     }
 
-    /** Lee la respuesta en voz alta, partida por frases: el motor de voz rechaza textos muy largos. */
-    private fun say(text: String) {
-        val limit = (TextToSpeech.getMaxSpeechInputLength() - 200).coerceAtLeast(500)
-        val parts = mutableListOf<String>()
-        var cur = StringBuilder()
-        for (sentence in text.split(Regex("(?<=[.!?\\n])\\s+"))) {
-            if (cur.length + sentence.length > limit && cur.isNotEmpty()) { parts.add(cur.toString()); cur = StringBuilder() }
-            cur.append(sentence).append(' ')
-            while (cur.length > limit) { parts.add(cur.substring(0, limit)); cur = StringBuilder(cur.substring(limit)) }
-        }
-        if (cur.isNotBlank()) parts.add(cur.toString())
-        parts.forEachIndexed { i, part ->
-            val id = if (i == parts.lastIndex) "aurora-last" else "aurora-$i"
-            tts?.speak(part, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
-        }
-    }
-
-    private fun micMessage(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Inténtalo de nuevo."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono. Dalo desde Conexiones."
-        SpeechRecognizer.ERROR_AUDIO -> "No pude usar el micrófono. Puede que otra app lo esté usando (código $error)."
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-            "El reconocimiento de voz de Google no tuvo internet (código $error)."
-        else -> "El reconocimiento de voz falló (código $error)."
-    }
-
-    /**
-     * Micrófono. Intenta primero el reconocedor integrado (con barras de voz y texto en vivo).
-     * Si el teléfono lo rechaza, reintenta sin "solo sin conexión" y, como último recurso,
-     * abre el diálogo de voz de Google, que funciona aunque el reconocedor integrado no.
-     */
+    /** Micrófono: usa el oído compartido (AuroraEars) y muestra barras de voz y lo que va entendiendo. */
     private fun listen() {
         if (listening) {
-            recognizer?.stopListening()
+            ears.stop()
             return
         }
         if (!granted(Manifest.permission.RECORD_AUDIO)) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
         }
-        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            startGoogleDialog()
+        if (CarVoiceService.running) {
+            hideStage()
+            addAuroraMessage("El modo coche está usando el micrófono. Apágalo para hablar desde aquí.", false)
             return
         }
-        startRecognizer(offline = true, attempt = 0)
-    }
-
-    private fun recognizerIntent(offline: Boolean) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
-        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline)
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        // No cortar a media frase cuando haces una pausa para pensar
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-    }
-
-    private fun startRecognizer(offline: Boolean, attempt: Int) {
-        recognizer?.destroy()
-        val r = SpeechRecognizer.createSpeechRecognizer(this)
-        recognizer = r
+        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        AuroraVoice.stop() // no escucharse a sí misma
         listening = true
         showListeningUi(true)
         refreshOrb()
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) { setLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { setLevel(0f) }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!part.isNullOrBlank()) partialText.text = part
-            }
-
-            override fun onError(error: Int) {
-                stopListeningState()
-                val retryable = error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                    error == SpeechRecognizer.ERROR_SERVER || error == 11 /* SERVER_DISCONNECTED */
-                val noLanguage = error == 12 /* LANGUAGE_NOT_SUPPORTED */ || error == 13 /* LANGUAGE_UNAVAILABLE */
-                when {
-                    noLanguage && offline -> startRecognizer(offline = false, attempt = attempt) // sin paquete de idioma sin conexión
-                    (retryable || noLanguage) && attempt < 1 ->
-                        inputField.postDelayed({ if (!listening) startRecognizer(offline = false, attempt = attempt + 1) }, 350)
-                    retryable || noLanguage -> startGoogleDialog()
-                    else -> { hideStage(); addAuroraMessage(micMessage(error), false) }
+        ears.listen(object : AuroraEars.Callbacks {
+            override fun onLevel(v: Float) { runOnUiThread { setLevel(v) } }
+            override fun onPartial(t: String) { runOnUiThread { partialText.text = t } }
+            override fun onText(t: String?) {
+                runOnUiThread {
+                    stopListeningState()
+                    if (t.isNullOrBlank()) {
+                        hideStage()
+                        addAuroraMessage(AuroraEars.describe(SpeechRecognizer.ERROR_NO_MATCH), false)
+                    } else {
+                        sendSpoken(t)
+                    }
                 }
             }
 
-            override fun onResults(results: Bundle?) {
-                stopListeningState()
-                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (said.isNullOrBlank()) return
-                sendSpoken(said)
+            override fun onError(code: Int, message: String) {
+                runOnUiThread {
+                    stopListeningState()
+                    if (AuroraEars.worthDialog(code)) {
+                        startGoogleDialog()
+                    } else {
+                        hideStage()
+                        addAuroraMessage(message, false)
+                    }
+                }
             }
         })
-        r.startListening(recognizerIntent(offline))
     }
 
     private fun sendSpoken(said: String) {
@@ -958,7 +954,12 @@ class MainActivity : Activity() {
     /** Último recurso: la pantalla de voz de Google (la misma de "Hey Google"), sin barras propias. */
     private fun startGoogleDialog() {
         try {
-            startActivityForResult(recognizerIntent(false), 7)
+            startActivityForResult(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX"),
+                7,
+            )
         } catch (e: Exception) {
             hideStage()
             addAuroraMessage("Este teléfono no tiene reconocimiento de voz. Instala o activa la app Google.", false)
@@ -987,7 +988,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
+        syncConversation()
+        refreshOrb()
         refreshStatus()
+        chat.postDelayed({ refreshVoice() }, 1500) // el motor de voz tarda un momento en listar sus voces
         // El fondo se mueve muy despacio, como luz que se desplaza; se pausa fuera de pantalla.
         if (ValueAnimator.areAnimatorsEnabled() && drift.isEmpty()) {
             blobs.forEachIndexed { i, b ->
@@ -1014,15 +1019,16 @@ class MainActivity : Activity() {
         drift.forEach { it.cancel() }
         drift.clear()
         if (listening) {
-            recognizer?.cancel()
+            ears.cancel()
             stopListeningState()
         }
+        visible = false
         super.onPause()
     }
 
     override fun onDestroy() {
-        recognizer?.destroy()
-        tts?.shutdown()
+        ears.cancel()
+        AuroraVoice.onSpeaking = null
         super.onDestroy()
     }
 }

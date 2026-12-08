@@ -11,7 +11,7 @@ private class Fakes {
     var wakeCb: (() -> Unit)? = null
     var onText: ((String?) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
-    var hubDone: ((String) -> Unit)? = null
+    var hubDone: ((String, Boolean) -> Unit)? = null
     var sayDone: (() -> Unit)? = null
     var hubAsked: String? = null
     val said = mutableListOf<String>()
@@ -26,7 +26,7 @@ private class Fakes {
         override fun cancel() { log += "input.cancel" }
     }
     val hub = object : HubPort {
-        override fun ask(text: String, done: (String) -> Unit) { hubAsked = text; hubDone = done }
+        override fun ask(text: String, done: (String, Boolean) -> Unit) { hubAsked = text; hubDone = done }
     }
     val speaker = object : Speaker {
         override fun say(text: String, done: () -> Unit) { said += text; sayDone = done }
@@ -50,7 +50,7 @@ class CarSessionTest {
         assertTrue(f.log.containsAll(listOf("wake.stop", "beep", "focus.acquire")))
         f.onText!!("qué hora es")
         assertEquals("qué hora es", f.hubAsked)
-        f.hubDone!!("Son las tres.")
+        f.hubDone!!("Son las tres.", false)
         assertEquals(listOf("Son las tres."), f.said)
         f.sayDone!!()
         assertEquals(listOf(CarState.WAITING, CarState.LISTENING, CarState.THINKING, CarState.SPEAKING, CarState.WAITING), f.states)
@@ -83,7 +83,7 @@ class CarSessionTest {
 
     @Test fun hubErrorMessageIsSpoken() {
         val f = Fakes(); val s = f.session()
-        s.start(); f.wakeCb!!(); f.onText!!("hola"); f.hubDone!!("No llego al hub.")
+        s.start(); f.wakeCb!!(); f.onText!!("hola"); f.hubDone!!("No llego al hub.", false)
         assertEquals(listOf("No llego al hub."), f.said)
     }
 
@@ -93,7 +93,7 @@ class CarSessionTest {
         s.stop()
         assertEquals(CarState.STOPPED, s.state)
         assertTrue(f.log.containsAll(listOf("focus.release", "speaker.stop", "input.cancel", "wake.stop")))
-        f.hubDone!!("tarde")
+        f.hubDone!!("tarde", false)
         assertTrue(f.said.isEmpty())
     }
 
@@ -102,8 +102,36 @@ class CarSessionTest {
         s.start(); f.wakeCb!!(); f.onText!!("hola")
         val oldDone = f.hubDone!!
         s.stop(); s.start()
-        oldDone("respuesta vieja")
+        oldDone("respuesta vieja", false)
         assertFalse(f.said.contains("respuesta vieja"))
+        assertEquals(CarState.WAITING, s.state)
+    }
+
+    @Test fun followUpListensWithoutWakeWord() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("dile a mamá que llego tarde")
+        f.hubDone!!("¿La envío?", true); f.sayDone!!()
+        assertEquals(CarState.LISTENING, s.state)
+        assertEquals(2, f.listens)
+        assertEquals(1, f.log.count { it == "wake.start" }) // la palabra no se reanudó todavía
+        f.onText!!("sí"); f.hubDone!!("Enviado.", false); f.sayDone!!()
+        assertEquals(CarState.WAITING, s.state)
+        assertEquals(2, f.log.count { it == "wake.start" })
+    }
+
+    @Test fun followUpSilenceReturnsToWaiting() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("x"); f.hubDone!!("¿La envío?", true); f.sayDone!!()
+        f.onText!!(null)
+        assertEquals(CarState.WAITING, s.state)
+        assertTrue(f.log.contains("focus.release"))
+    }
+
+    @Test fun followUpsAreLimited() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("x")
+        repeat(CarSession.MAX_FOLLOW_UPS) { f.hubDone!!("¿?", true); f.sayDone!!(); f.onText!!("y") }
+        f.hubDone!!("¿?", true); f.sayDone!!()
         assertEquals(CarState.WAITING, s.state)
     }
 }
