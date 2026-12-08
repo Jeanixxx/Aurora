@@ -81,12 +81,18 @@ class Agent:
 
     def _run(self, utterance: str) -> str:
         messages = [*self._history, {"role": "user", "content": utterance}]
-        for _ in range(self._max):
+        done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
+        for _ in range(self._max + 2):
             r = self._client.messages.create(
-                model=self._cfg.model, max_tokens=512, system=f"{SYSTEM} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
+                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
             )
+            if r.stop_reason == "max_tokens":  # no entregar una respuesta cortada a media frase: pedir que continúe
+                part = "".join(b.text for b in r.content if b.type == "text")
+                done += part
+                messages += [{"role": "assistant", "content": part}, {"role": "user", "content": "Continúa exactamente donde te quedaste."}]
+                continue
             if r.stop_reason != "tool_use":
-                return "".join(b.text for b in r.content if b.type == "text")
+                return done + "".join(b.text for b in r.content if b.type == "text")
             messages.append({"role": "assistant", "content": r.content})
             results = []
             for b in r.content:

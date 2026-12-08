@@ -29,7 +29,7 @@ object HubClient {
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 5000
-        c.readTimeout = 30000
+        c.readTimeout = 120000
         c.setRequestProperty("Authorization", "Bearer $token")
         if (json != null) {
             c.doOutput = true

@@ -117,3 +117,15 @@ def test_reminder_with_utc_offset_is_stored_as_local_wall_time(tmp_path):
     agent, sched, *_ = world(tmp_path, client)
     agent.handle("recuérdame tomar agua mañana a las 8")
     assert sched.tick(datetime(2026, 12, 8, 8, 0)) == 1
+
+
+def cut(t):
+    return NS(stop_reason="max_tokens", content=[NS(type="text", text=t)])
+
+
+def test_long_answer_is_continued_not_cut(tmp_path):
+    client = FakeClient(cut("Primera parte, "), text("segunda parte."))
+    agent, *_ = world(tmp_path, client)
+    assert agent.handle("cuéntame todo") == "Primera parte, segunda parte."
+    assert client.calls[0]["max_tokens"] >= 2048
+    assert client.calls[1]["messages"][-1]["role"] == "user"

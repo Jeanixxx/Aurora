@@ -453,7 +453,7 @@ class MainActivity : Activity() {
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 addAuroraMessage(reply, r.ok)
-                if (speak) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "aurora")
+                if (speak) say(reply)
                 refreshOrb()
             }
         }
@@ -478,7 +478,7 @@ class MainActivity : Activity() {
                 tts?.language = Locale("es", "MX")
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { runOnUiThread { speaking = true; refreshOrb() } }
-                    override fun onDone(utteranceId: String?) { runOnUiThread { speaking = false; refreshOrb() } }
+                    override fun onDone(utteranceId: String?) { if (utteranceId == "aurora-last") runOnUiThread { speaking = false; refreshOrb() } }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) { runOnUiThread { speaking = false; refreshOrb() } }
                 })
@@ -748,7 +748,37 @@ class MainActivity : Activity() {
         refreshOrb()
     }
 
-    /** Micrófono: reconoce español (sin conexión si el idioma está descargado). Mientras escucha muestra lo que va entendiendo. */
+    /** Lee la respuesta en voz alta, partida por frases: el motor de voz rechaza textos muy largos. */
+    private fun say(text: String) {
+        val limit = (TextToSpeech.getMaxSpeechInputLength() - 200).coerceAtLeast(500)
+        val parts = mutableListOf<String>()
+        var cur = StringBuilder()
+        for (sentence in text.split(Regex("(?<=[.!?\\n])\\s+"))) {
+            if (cur.length + sentence.length > limit && cur.isNotEmpty()) { parts.add(cur.toString()); cur = StringBuilder() }
+            cur.append(sentence).append(' ')
+            while (cur.length > limit) { parts.add(cur.substring(0, limit)); cur = StringBuilder(cur.substring(limit)) }
+        }
+        if (cur.isNotBlank()) parts.add(cur.toString())
+        parts.forEachIndexed { i, part ->
+            val id = if (i == parts.lastIndex) "aurora-last" else "aurora-$i"
+            tts?.speak(part, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+        }
+    }
+
+    private fun micMessage(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Inténtalo de nuevo."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono. Dalo desde Conexiones."
+        SpeechRecognizer.ERROR_AUDIO -> "No pude usar el micrófono. Puede que otra app lo esté usando (código $error)."
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "El reconocimiento de voz de Google no tuvo internet (código $error)."
+        else -> "El reconocimiento de voz falló (código $error)."
+    }
+
+    /**
+     * Micrófono. Intenta primero el reconocedor integrado (con barras de voz y texto en vivo).
+     * Si el teléfono lo rechaza, reintenta sin "solo sin conexión" y, como último recurso,
+     * abre el diálogo de voz de Google, que funciona aunque el reconocedor integrado no.
+     */
     private fun listen() {
         if (listening) {
             recognizer?.stopListening()
@@ -758,12 +788,25 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
         }
+        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            hideStage()
-            addAuroraMessage("Este teléfono no tiene reconocimiento de voz disponible.", false)
+            startGoogleDialog()
             return
         }
-        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        startRecognizer(offline = true, attempt = 0)
+    }
+
+    private fun recognizerIntent(offline: Boolean) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, offline)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        // No cortar a media frase cuando haces una pausa para pensar
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+    }
+
+    private fun startRecognizer(offline: Boolean, attempt: Int) {
         recognizer?.destroy()
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = r
@@ -785,34 +828,50 @@ class MainActivity : Activity() {
 
             override fun onError(error: Int) {
                 stopListeningState()
-                val msg = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Inténtalo de nuevo."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono."
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "El reconocimiento de voz necesita internet o el idioma descargado para usarlo sin conexión."
-                    else -> "El reconocimiento de voz falló (código $error)."
+                val retryable = error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                    error == SpeechRecognizer.ERROR_SERVER || error == 11 /* SERVER_DISCONNECTED */
+                val noLanguage = error == 12 /* LANGUAGE_NOT_SUPPORTED */ || error == 13 /* LANGUAGE_UNAVAILABLE */
+                when {
+                    noLanguage && offline -> startRecognizer(offline = false, attempt = attempt) // sin paquete de idioma sin conexión
+                    (retryable || noLanguage) && attempt < 1 ->
+                        inputField.postDelayed({ if (!listening) startRecognizer(offline = false, attempt = attempt + 1) }, 350)
+                    retryable || noLanguage -> startGoogleDialog()
+                    else -> { hideStage(); addAuroraMessage(micMessage(error), false) }
                 }
-                hideStage()
-                addAuroraMessage(msg, false)
             }
 
             override fun onResults(results: Bundle?) {
                 stopListeningState()
                 val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (said.isNullOrBlank()) return
-                speakNext = true
-                inputField.setText(said)
-                send(inputField)
+                sendSpoken(said)
             }
         })
-        r.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            },
-        )
+        r.startListening(recognizerIntent(offline))
+    }
+
+    private fun sendSpoken(said: String) {
+        speakNext = true
+        inputField.setText(said)
+        send(inputField)
+    }
+
+    /** Último recurso: la pantalla de voz de Google (la misma de "Hey Google"), sin barras propias. */
+    private fun startGoogleDialog() {
+        try {
+            startActivityForResult(recognizerIntent(false), 7)
+        } catch (e: Exception) {
+            hideStage()
+            addAuroraMessage("Este teléfono no tiene reconocimiento de voz. Instala o activa la app Google.", false)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7 || resultCode != RESULT_OK) return
+        val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) sendSpoken(said)
     }
 
     // ---------------------------------------------------------------- ciclo de vida
