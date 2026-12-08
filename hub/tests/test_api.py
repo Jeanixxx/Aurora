@@ -113,3 +113,26 @@ def test_ping_checks_the_token(tmp_path):
     c = TestClient(app)
     assert c.get("/ping").status_code == 401
     assert c.get("/ping", headers={"Authorization": "Bearer t"}).json() == {"ok": True}
+
+
+def test_utterance_reports_awaiting_after_draft_and_clears_after_answer(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client, report=(True, "ok"))
+    first = c.post("/utterance", json={"text": "dile a mamá que llego tarde"}).json()
+    assert first["awaiting"] is True
+    second = c.post("/utterance", json={"text": "sí"}).json()
+    assert second["awaiting"] is False
+
+
+def test_utterance_plain_chat_is_not_awaiting(tmp_path):
+    c = make(tmp_path, FakeClient(text("Hola")))
+    assert c.post("/utterance", json={"text": "hola"}).json() == {"reply": "Hola", "awaiting": False}
+
+
+def test_voice_flag_asks_for_spoken_style(tmp_path):
+    client = FakeClient(text("a"), text("b"))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "hola", "voice": True})
+    c.post("/utterance", json={"text": "hola"})
+    assert "voz alta" in client.calls[0]["system"].lower() and "sin listas" in client.calls[0]["system"].lower()
+    assert "voz alta" not in client.calls[1]["system"].lower()

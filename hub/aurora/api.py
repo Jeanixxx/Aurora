@@ -21,6 +21,7 @@ class NotificationIn(BaseModel):
 
 class Utterance(BaseModel):
     text: str
+    voice: bool = False  # la respuesta se leerá en voz alta
 
 
 class ResultIn(BaseModel):
@@ -66,14 +67,18 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     @api.post("/utterance")
     def utterance(u: Utterance):
+        reply = _answer(u)
+        return {"reply": reply, "awaiting": gate.pending() is not None}  # awaiting: el usuario debe contestar sí/no
+
+    def _answer(u: Utterance) -> str:
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
             if not gate.confirm(u.text):
-                return {"reply": "Cancelado, no envié nada."}
+                return "Cancelado, no envié nada."
             res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
             if res is None:
-                return {"reply": "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."}
+                return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."
             ok, detail = res
-            return {"reply": "Enviado." if ok else f"No pude enviarlo: {detail}"}
-        return {"reply": agent.handle(u.text)}
+            return "Enviado." if ok else f"No pude enviarlo: {detail}"
+        return agent.handle(u.text, voice=u.voice)
 
     return api

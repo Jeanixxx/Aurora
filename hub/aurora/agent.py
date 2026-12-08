@@ -22,6 +22,11 @@ SYSTEM = (
     "Con gmail_draft solo creas un borrador: nunca digas que enviaste un correo; el usuario lo envía él."
 )
 
+VOICE_STYLE = (
+    " Tu respuesta se leerá en voz alta: máximo dos o tres frases, sin listas, sin markdown, sin enlaces "
+    "y sin símbolos; di las cifras y horas como las dirías hablando."
+)
+
 
 @dataclass
 class Tool:
@@ -75,21 +80,21 @@ class Agent:
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
 
-    def handle(self, utterance: str) -> str:
+    def handle(self, utterance: str, voice: bool = False) -> str:
         try:
-            reply = self._run(utterance)
+            reply = self._run(utterance, voice)
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
             return f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
         self._history += [{"role": "user", "content": utterance}, {"role": "assistant", "content": reply}]
         del self._history[:-10]
         return reply
 
-    def _run(self, utterance: str) -> str:
+    def _run(self, utterance: str, voice: bool = False) -> str:
         messages = [*self._history, {"role": "user", "content": utterance}]
         done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
         for _ in range(self._max + 2):
             r = self._client.messages.create(
-                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
+                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{VOICE_STYLE if voice else ''} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
             )
             if r.stop_reason == "max_tokens":  # no entregar una respuesta cortada a media frase: pedir que continúe
                 part = "".join(b.text for b in r.content if b.type == "text")
