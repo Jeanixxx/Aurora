@@ -13,6 +13,7 @@ from .api import create_app
 from .phone_calendar import PhoneCalendar
 from .config import Config
 from .inbox import Inbox
+from .notion import NotionConnector
 from .outbox import Outbox
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
@@ -24,7 +25,9 @@ def build_app(db_path: str = "aurora.db"):
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
     sched = Scheduler(Store(db_path), lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
-    agent = Agent(anthropic.Anthropic(), build_tools(sched, inbox, PhoneCalendar(outbox), gate), cfg)
+    notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
+    tools = build_tools(sched, inbox, PhoneCalendar(outbox), gate) + notion.tools()
+    agent = Agent(anthropic.Anthropic(), tools, cfg)
 
     def loop():
         while True:
@@ -35,7 +38,7 @@ def build_app(db_path: str = "aurora.db"):
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, outbox, token=os.environ["AURORA_TOKEN"])  # obligatorio: el hub escucha en la red local
+    return create_app(agent, inbox, gate, outbox, token=os.environ["AURORA_TOKEN"], connectors=[notion])  # obligatorio: el hub escucha en la red local
 
 
 if __name__ == "__main__":

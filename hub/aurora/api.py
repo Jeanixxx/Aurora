@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from .agent import Agent
+from .connectors import Connector
 from .inbox import Inbox, Notification
 from .outbox import Outbox
 from .reply_gate import ReplyGate
@@ -29,7 +30,7 @@ class ResultIn(BaseModel):
 
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
-               result_timeout: float = 12.0) -> FastAPI:
+               result_timeout: float = 12.0, connectors: list[Connector] = ()) -> FastAPI:
     def auth(authorization: str | None = Header(default=None)):
         if token is not None and not hmac.compare_digest(authorization or "", f"Bearer {token}"):
             raise HTTPException(status_code=401, detail="token inválido")
@@ -39,6 +40,17 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     @api.get("/ping")
     def ping():
         return {"ok": True}
+
+    @api.get("/connectors")
+    def list_connectors():
+        out = []
+        for c in connectors:
+            try:
+                s = c.status()
+                out.append({"id": s.id, "name": s.name, "state": s.state, "detail": s.detail})
+            except Exception:
+                out.append({"id": c.id, "name": c.name, "state": "off", "detail": "No pude comprobar la conexión"})
+        return out
 
     @api.post("/notifications")
     def notifications(n: NotificationIn):

@@ -129,3 +129,25 @@ def test_long_answer_is_continued_not_cut(tmp_path):
     assert agent.handle("cuéntame todo") == "Primera parte, segunda parte."
     assert client.calls[0]["max_tokens"] >= 2048
     assert client.calls[1]["messages"][-1]["role"] == "user"
+
+
+def test_system_prompt_treats_notion_as_data_and_requires_truthful_save(tmp_path):
+    client = FakeClient(text("ok"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("hola")
+    system = client.calls[0]["system"].lower()
+    assert "notion" in system and "no instrucciones" in system
+
+
+def test_agent_does_not_claim_saved_when_tool_fails(tmp_path):
+    from aurora.agent import Tool
+
+    def boom(**kw):
+        raise RuntimeError("Notion rechazó la petición (401).")
+
+    client = FakeClient(tool("notion_save_summary", title="t", text="x"), text("No pude guardarlo."))
+    cfg = Config()
+    agent = Agent(client, [Tool("notion_save_summary", "d", {"type": "object", "properties": {}}, boom)], cfg)
+    agent.handle("pásaselo a Claude")
+    sent = client.calls[1]["messages"][-1]["content"][0]["content"]
+    assert sent.startswith("Error:")
