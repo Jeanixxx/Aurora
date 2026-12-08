@@ -66,6 +66,14 @@ Elegido: 2, porque recordatorios y domótica necesitan algo siempre encendido y 
 - Claude vía API; modelo concreto (rapidez vs. calidad) se decide en el plan.
 - v1 del cuerpo sin movimiento.
 
+## Acceso remoto (decisión del usuario: Tailscale)
+
+- El teléfono debe poder usar Aurora con datos móviles mientras el hub está en casa.
+- Se usa **Tailscale** (red privada entre dispositivos): hub y teléfono con la misma cuenta; la app apunta a la dirección Tailscale del hub (`http://100.x.x.x:8765` o su nombre MagicDNS). El hub no se expone a internet; no requiere cambios de código.
+- Condición: el equipo del hub debe estar encendido y sin suspensión mientras Aurora deba atender alarmas y recordatorios. Aurora no sustituye la alarma normal del teléfono para avisos críticos.
+- Pendiente de verificar por el usuario: condiciones y plan gratuito vigentes de Tailscale.
+- A largo plazo, mover el hub a un equipo pequeño siempre encendido o a un servidor sin cambiar el código.
+
 ## Costos (decisión del usuario: Haiku + voz gratis)
 
 - IA: `claude-haiku-5-5` ≈ $12 MXN/mes en uso normal (50 peticiones al día; $18 MXN/USD, precios de la API a 2026-11-03).
