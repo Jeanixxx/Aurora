@@ -1,4 +1,3 @@
-from collections import deque
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -6,6 +5,7 @@ from pydantic import BaseModel
 
 from .agent import Agent
 from .inbox import Inbox, Notification
+from .outbox import Outbox
 from .reply_gate import ReplyGate
 
 
@@ -21,7 +21,14 @@ class Utterance(BaseModel):
     text: str
 
 
-def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, commands: deque, token: str | None = None) -> FastAPI:
+class ResultIn(BaseModel):
+    id: str
+    ok: bool
+    detail: str = ""
+
+
+def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
+               result_timeout: float = 12.0) -> FastAPI:
     def auth(authorization: str | None = Header(default=None)):
         if token is not None and authorization != f"Bearer {token}":
             raise HTTPException(status_code=401, detail="token inválido")
@@ -34,15 +41,22 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, commands: deque, tok
 
     @api.get("/commands")
     def get_commands():
-        out = []
-        while commands:
-            out.append(commands.popleft())
-        return out
+        return outbox.pop_all()
+
+    @api.post("/results")
+    def results(r: ResultIn):
+        return {"recorded": outbox.report(r.id, r.ok, r.detail)}
 
     @api.post("/utterance")
     def utterance(u: Utterance):
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
-            return {"reply": "Enviado." if gate.confirm(u.text) else "Cancelado, no envié nada."}
+            if not gate.confirm(u.text):
+                return {"reply": "Cancelado, no envié nada."}
+            res = outbox.wait(outbox.last_id, result_timeout)  # esperar el acuse real del teléfono
+            if res is None:
+                return {"reply": "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."}
+            ok, detail = res
+            return {"reply": "Enviado." if ok else f"No pude enviarlo: {detail}"}
         return {"reply": agent.handle(u.text)}
 
     return api

@@ -76,3 +76,12 @@ def test_system_prompt_has_current_date_and_timezone(tmp_path):
     agent.handle("hola")
     s = client.calls[0]["system"]
     assert "2026-12-08" in s and cfg.timezone in s
+
+
+def test_draft_tool_result_says_not_sent_and_prompt_forbids_claiming(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("dile a mamá que llego tarde")
+    result = client.calls[1]["messages"][-1]["content"][0]["content"]
+    assert "NO enviado" in result
+    assert "nunca digas que enviaste" in client.calls[0]["system"].lower()

@@ -32,7 +32,8 @@ class AuroraListener : NotificationListenerService() {
         for (i in 0 until arr.length()) {
             val c = arr.getJSONObject(i)
             if (c.optString("type") == "reply") {
-                ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
+                val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
+                HubClient.post("/results", JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString())
             }
             // "speak" (recordatorios) se atiende en la etapa 2 con la voz del teléfono
         }

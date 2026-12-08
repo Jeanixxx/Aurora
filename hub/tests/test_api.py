@@ -1,4 +1,4 @@
-from collections import deque
+import threading
 from datetime import datetime
 
 from fastapi.testclient import TestClient
@@ -8,19 +8,27 @@ from aurora.api import create_app
 from aurora.calendar import FakeCalendar
 from aurora.config import Config
 from aurora.inbox import Inbox
+from aurora.outbox import Outbox
 from aurora.reply_gate import ReplyGate
 from aurora.scheduler import Scheduler
 from aurora.store import Store
 from tests.test_agent import FakeClient, text, tool
 
 
-def make(tmp_path, client):
-    cfg, commands = Config(), deque()
+def make(tmp_path, client, report=None, wait=0.3):
+    cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
-    gate = ReplyGate(lambda c, t: commands.append({"type": "reply", "chat": c, "text": t}))
+    gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
     sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
     agent = Agent(client, build_tools(sched, inbox, FakeCalendar(), gate), cfg)
-    return TestClient(create_app(agent, inbox, gate, commands))
+    if report is not None:  # simula al teléfono respondiendo poco después
+        orig = outbox.push
+        def push(cmd):
+            cid = orig(cmd)
+            threading.Timer(0.05, lambda: outbox.report(cid, *report)).start()
+            return cid
+        outbox.push = push
+    return TestClient(create_app(agent, inbox, gate, outbox, result_timeout=wait))
 
 
 def test_post_notification_unread(tmp_path):
@@ -35,22 +43,61 @@ def test_commands_returns_reply_after_confirm(tmp_path):
     c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
     assert c.get("/commands").json() == []          # aún sin confirmar
     r = c.post("/utterance", json={"text": "sí"})
-    assert "Enviado" in r.json()["reply"]
-    assert c.get("/commands").json() == [{"type": "reply", "chat": "Mamá", "text": "Llego tarde"}]
+    got = c.get("/commands").json()
+    assert [(g["type"], g["chat"], g["text"]) for g in got] == [("reply", "Mamá", "Llego tarde")]
+    assert got[0]["id"]
     assert c.get("/commands").json() == []          # se entrega una sola vez
+
+
+def _draft_then_yes(c):
+    c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
+    return c.post("/utterance", json={"text": "sí"}).json()["reply"]
+
+
+def test_confirm_says_sent_only_when_phone_confirms(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client, report=(True, "ok"))
+    assert "Enviado" in _draft_then_yes(c)
+
+
+def test_confirm_reports_phone_failure_honestly(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client, report=(False, "no hay notificación reciente de ese chat"))
+    reply = _draft_then_yes(c)
+    assert "No pude enviarlo" in reply and "no hay notificación reciente" in reply
+    assert "Enviado" not in reply
+
+
+def test_confirm_without_phone_answer_does_not_claim_sent(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client)  # nadie reporta
+    reply = _draft_then_yes(c)
+    assert "no confirmó" in reply and "Enviado" not in reply
+
+
+def test_results_endpoint_requires_token_and_records(tmp_path):
+    ob = Outbox()
+    cid = ob.push({"type": "reply", "chat": "a", "text": "b"})
+    cfg = Config()
+    app = create_app(Agent(FakeClient(), [], cfg), Inbox(cfg), ReplyGate(lambda c, t: None), ob, token="t", result_timeout=0.1)
+    c = TestClient(app)
+    assert c.post("/results", json={"id": cid, "ok": True, "detail": "ok"}).status_code == 401
+    r = c.post("/results", json={"id": cid, "ok": True, "detail": "ok"}, headers={"Authorization": "Bearer t"})
+    assert r.status_code == 200 and ob.wait(cid, 0.1) == (True, "ok")
 
 
 def test_decline_sends_nothing(tmp_path):
     client = FakeClient(tool("draft_reply", chat="Mamá", text="x"), text("¿La envío?"))
     c = make(tmp_path, client)
     c.post("/utterance", json={"text": "dile a mamá x"})
-    c.post("/utterance", json={"text": "no"})
+    r = c.post("/utterance", json={"text": "no"})
+    assert "Cancelado" in r.json()["reply"]
     assert c.get("/commands").json() == []
 
 
 def test_requests_without_token_rejected(tmp_path):
     from aurora.api import create_app as ca
-    cfg, commands = Config(), deque()
+    cfg, commands = Config(), Outbox()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda c, t: None)
     agent = Agent(FakeClient(), [], cfg)

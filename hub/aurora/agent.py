@@ -12,6 +12,7 @@ SYSTEM = (
     "Eres Aurora, asistente personal por voz. Responde en español, breve. "
     "Nunca envíes mensajes: solo prepara borradores con draft_reply con el texto "
     "exacto que el usuario dictó. Si una hora es ambigua (AM/PM), pregunta antes de agendar. "
+    "Nunca digas que enviaste un mensaje: tras draft_reply solo pregunta si lo envía; el envío lo confirma el sistema. "
     "Si una notificación tiene el texto oculto, di que llegó algo sin inventar su contenido."
 )
 
@@ -46,7 +47,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
         return "Cita agendada."
 
     def draft_reply(chat: str, text: str) -> str:
-        return gate.draft(chat, text)
+        return f"BORRADOR NO enviado. {gate.draft(chat, text)}"
 
     return [
         Tool("read_notifications", "Lee las notificaciones sin leer.", {"type": "object", "properties": {}}, read_notifications),
