@@ -10,6 +10,10 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.text.Spannable
 import android.text.SpannableString
@@ -23,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Pantalla de Aurora con estilo "vidrio líquido": fondo de aurora boreal con luces difusas y
@@ -45,6 +50,11 @@ class MainActivity : Activity() {
     private lateinit var notifChip: TextView
     private lateinit var urlField: EditText
     private lateinit var tokenField: EditText
+    private lateinit var inputField: EditText
+    private lateinit var micBtn: TextView
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var speakNext = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -161,6 +171,8 @@ class MainActivity : Activity() {
     private fun send(input: EditText) {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
+        val speak = speakNext          // solo hablar la respuesta si la petición fue por voz
+        speakNext = false
         input.setText("")
         addBubble(text, true)
         val pending = addBubble("···", false)
@@ -168,6 +180,7 @@ class MainActivity : Activity() {
             val reply = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault(r.body) else HubClient.explain(r)
             runOnUiThread {
                 pending.text = reply
+                if (speak) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "aurora")
                 chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
             }
         }
@@ -178,10 +191,15 @@ class MainActivity : Activity() {
         HubClient.load(this)
         window.statusBarColor = 0xFF0B1026.toInt()
         window.navigationBarColor = 0xFF1B1040.toInt()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.READ_CALENDAR)
+            add(Manifest.permission.WRITE_CALENDAR)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("es", "MX")
         }
 
         // Cabecera
@@ -256,6 +274,15 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(10), dp(8), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        inputField = input
+        micBtn = TextView(this).apply {
+            text = "🎤"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            background = glass(22, top = 0x2A, bottom = 0x10)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(6) }
+            setOnClickListener { listen() }
+        }
         val sendBtn = TextView(this).apply {
             text = "↑"
             textSize = 22f
@@ -272,6 +299,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(6), dp(6), dp(6))
             background = glass(30, top = 0x30, bottom = 0x14, stroke = 0x66)
             addView(input)
+            addView(micBtn)
             addView(sendBtn)
         }
 
@@ -295,6 +323,65 @@ class MainActivity : Activity() {
         setContentView(root)
 
         addBubble("Hola, soy Aurora. Puedo leer tus notificaciones, crear recordatorios y preparar respuestas. No envío nada sin que lo confirmes.", false)
+    }
+
+    /** Botón de micrófono: reconoce español (con el idioma sin conexión si está descargado) y envía lo dicho. */
+    private fun listen() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            addBubble("Este teléfono no tiene reconocimiento de voz disponible.", false)
+            return
+        }
+        recognizer?.destroy()
+        micBtn.text = "…"
+        val r = SpeechRecognizer.createSpeechRecognizer(this)
+        recognizer = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+
+            override fun onError(error: Int) {
+                micBtn.text = "🎤"
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché, inténtalo de nuevo."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta el permiso del micrófono."
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "El reconocimiento de voz necesita internet o el idioma descargado para usarlo sin conexión."
+                    else -> "El reconocimiento de voz falló (código $error)."
+                }
+                addBubble(msg, false)
+            }
+
+            override fun onResults(results: Bundle?) {
+                micBtn.text = "🎤"
+                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (said.isNullOrBlank()) return
+                speakNext = true
+                inputField.setText(said)
+                send(inputField)
+            }
+        })
+        r.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX")
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            },
+        )
+    }
+
+    override fun onDestroy() {
+        recognizer?.destroy()
+        tts?.shutdown()
+        super.onDestroy()
     }
 
     override fun onResume() {

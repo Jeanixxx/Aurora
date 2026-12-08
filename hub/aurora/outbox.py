@@ -32,7 +32,7 @@ class Outbox:
         with self._lock:
             now = self._clock()
             # una respuesta que el usuario ya dio por no confirmada nunca debe salir tarde
-            out = [c for c, t in self._q if c["type"] != "reply" or now - t <= self._reply_ttl]
+            out = [c for c, t in self._q if c["type"] not in ("reply", "event") or now - t <= self._reply_ttl]
             self._q.clear()
         return out
 

@@ -10,7 +10,7 @@ import uvicorn
 
 from .agent import Agent, build_tools
 from .api import create_app
-from .calendar import GoogleCalendar
+from .phone_calendar import PhoneCalendar
 from .config import Config
 from .inbox import Inbox
 from .outbox import Outbox
@@ -24,7 +24,7 @@ def build_app(db_path: str = "aurora.db"):
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
     sched = Scheduler(Store(db_path), lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
-    agent = Agent(anthropic.Anthropic(), build_tools(sched, inbox, GoogleCalendar(), gate), cfg)
+    agent = Agent(anthropic.Anthropic(), build_tools(sched, inbox, PhoneCalendar(outbox), gate), cfg)
 
     def loop():
         while True:

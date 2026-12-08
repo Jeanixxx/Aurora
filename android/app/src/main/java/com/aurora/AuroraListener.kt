@@ -43,6 +43,13 @@ class AuroraListener : NotificationListenerService() {
                         JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
                     )
                 }
+                "event" -> {
+                    val (ok, detail) = CalendarWriter.add(applicationContext, c.getString("title"), c.getString("start"), c.getString("end"))
+                    HubClient.post(
+                        "/results",
+                        JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
+                    )
+                }
                 "speak" -> Notifier.reminder(applicationContext, c.optString("text"))
             }
         }

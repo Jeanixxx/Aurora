@@ -4,14 +4,24 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        // Llave de depuración fija (pública a propósito): así cada APK nuevo se instala SOBRE el anterior
+        // sin desinstalar ni perder permisos. Solo para uso personal; no sirve para publicar en Play Store.
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     namespace = "com.aurora"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
