@@ -1,0 +1,23 @@
+package com.aurora
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+
+/** Muestra los recordatorios del hub como notificaciones (la voz llega en la etapa 2). */
+object Notifier {
+    private const val CHANNEL = "reminders"
+
+    fun reminder(ctx: Context, text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Recordatorios", NotificationManager.IMPORTANCE_HIGH))
+        val n = Notification.Builder(ctx, CHANNEL)
+            .setContentTitle("Aurora")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(text.hashCode(), n)
+    }
+}

@@ -105,3 +105,11 @@ def test_requests_without_token_rejected(tmp_path):
     assert c.post("/utterance", json={"text": "sí"}).status_code == 401
     assert c.get("/commands").status_code == 401
     assert c.get("/commands", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+def test_ping_checks_the_token(tmp_path):
+    cfg = Config()
+    app = create_app(Agent(FakeClient(), [], cfg), Inbox(cfg), ReplyGate(lambda c, t: None), Outbox(), token="t")
+    c = TestClient(app)
+    assert c.get("/ping").status_code == 401
+    assert c.get("/ping", headers={"Authorization": "Bearer t"}).json() == {"ok": True}

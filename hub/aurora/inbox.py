@@ -23,7 +23,9 @@ class Inbox:
             return False
         if n.chat is not None and n.chat in self._config.excluded_chats:
             return False
+        self._items = [x for x in self._items if x.key != n.key]   # WhatsApp reutiliza la clave al actualizar
         self._items.append(n)
+        del self._items[:-50]
         return True
 
     def unread(self) -> list[Notification]:

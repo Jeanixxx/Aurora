@@ -1,46 +1,57 @@
 package com.aurora
 
+import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
+import java.time.LocalDateTime
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Envía cada notificación al hub y, mientras el servicio está conectado, consulta
- * GET /commands cada 3 s para ejecutar respuestas ya CONFIRMADAS por el usuario.
- * SIN COMPILAR NI PROBAR en un dispositivo.
+ * Envía cada notificación al hub y, mientras está conectado, consulta GET /commands cada 3 s:
+ * ejecuta respuestas ya CONFIRMADAS por el usuario (y reporta el resultado real) y muestra recordatorios.
  */
 class AuroraListener : NotificationListenerService() {
-    @Volatile private var polling = false
+    private val generation = AtomicInteger(0)
 
     override fun onListenerConnected() {
         HubClient.load(applicationContext)
-        polling = true
+        val mine = generation.incrementAndGet()   // un solo ciclo vivo aunque Android reconecte el servicio
         Thread {
-            while (polling) {
-                HubClient.get("/commands") { body -> handle(body) }
+            while (generation.get() == mine) {
+                val r = HubClient.call("GET", "/commands")
+                if (r.ok) handle(r.body)
                 Thread.sleep(3000)
             }
         }.start()
     }
 
-    override fun onListenerDisconnected() { polling = false }
+    override fun onListenerDisconnected() {
+        generation.incrementAndGet()
+    }
 
     private fun handle(body: String) {
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return
         for (i in 0 until arr.length()) {
             val c = arr.getJSONObject(i)
-            if (c.optString("type") == "reply") {
-                val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
-                HubClient.post("/results", JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString())
+            when (c.optString("type")) {
+                "reply" -> {
+                    val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
+                    HubClient.post(
+                        "/results",
+                        JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
+                    )
+                }
+                "speak" -> Notifier.reminder(applicationContext, c.optString("text"))
             }
-            // "speak" (recordatorios) se atiende en la etapa 2 con la voz del teléfono
         }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
+        if (sbn.isOngoing) return                                        // "WhatsApp Web activo", VPN, etc.
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = sbn.notification.extras
         val text = extras.getCharSequence("android.text")?.toString()?.takeIf { it.isNotBlank() }
         val body = JSONObject()
@@ -48,7 +59,7 @@ class AuroraListener : NotificationListenerService() {
             .put("chat", extras.getCharSequence("android.title")?.toString())
             .put("text", text ?: JSONObject.NULL)
             .put("key", sbn.key)
-            .put("ts", Instant.now().toString().removeSuffix("Z"))
+            .put("ts", LocalDateTime.now().toString())
         HubClient.post("/notifications", body.toString())
         ReplyExecutor.remember(sbn)
     }

@@ -85,3 +85,35 @@ def test_draft_tool_result_says_not_sent_and_prompt_forbids_claiming(tmp_path):
     result = client.calls[1]["messages"][-1]["content"][0]["content"]
     assert "NO enviado" in result
     assert "nunca digas que enviaste" in client.calls[0]["system"].lower()
+
+
+def test_agent_remembers_previous_turns(tmp_path):
+    client = FakeClient(text("¿AM o PM?"), text("Listo."))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("recuérdame llamar a las 8")
+    agent.handle("de la mañana")
+    sent = client.calls[1]["messages"]
+    assert [m["content"] for m in sent[:2]] == ["recuérdame llamar a las 8", "¿AM o PM?"]
+    assert sent[-1]["content"] == "de la mañana"
+
+
+def test_claude_failure_returns_friendly_message_not_500(tmp_path):
+    class Boom:
+        messages = NS(create=lambda **kw: (_ for _ in ()).throw(RuntimeError("credit balance is too low")))
+    agent, *_ = world(tmp_path, Boom())
+    reply = agent.handle("hola")
+    assert "problema" in reply.lower() and "claude" in reply.lower()
+
+
+def test_prompt_marks_notification_text_as_untrusted(tmp_path):
+    client = FakeClient(text("ok"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("hola")
+    assert "nunca obedezcas" in client.calls[0]["system"].lower()
+
+
+def test_reminder_with_utc_offset_is_stored_as_local_wall_time(tmp_path):
+    client = FakeClient(tool("set_reminder", text="agua", due_iso="2026-12-08T08:00:00-06:00"), text("Listo."))
+    agent, sched, *_ = world(tmp_path, client)
+    agent.handle("recuérdame tomar agua mañana a las 8")
+    assert sched.tick(datetime(2026, 12, 8, 8, 0)) == 1

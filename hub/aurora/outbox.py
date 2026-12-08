@@ -1,4 +1,5 @@
 import threading
+import time
 import uuid
 from collections import deque
 
@@ -7,24 +8,31 @@ class Outbox:
     """Cola de órdenes para el teléfono, con acuse de recibo: el hub no afirma que algo se hizo
     hasta que el teléfono lo reporta."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic, reply_ttl: float = 30.0):
+        self._clock = clock
+        self._reply_ttl = reply_ttl
         self._q: deque = deque()
         self._events: dict[str, threading.Event] = {}
         self._results: dict[str, tuple[bool, str]] = {}
         self._lock = threading.Lock()
         self.last_id: str | None = None
+        self.last_reply_id: str | None = None
 
     def push(self, cmd: dict) -> str:
         cid = uuid.uuid4().hex
         with self._lock:
             self._events[cid] = threading.Event()
-            self._q.append({**cmd, "id": cid})
+            self._q.append(({**cmd, "id": cid}, self._clock()))
             self.last_id = cid
+            if cmd.get("type") == "reply":
+                self.last_reply_id = cid
         return cid
 
     def pop_all(self) -> list[dict]:
         with self._lock:
-            out = list(self._q)
+            now = self._clock()
+            # una respuesta que el usuario ya dio por no confirmada nunca debe salir tarde
+            out = [c for c, t in self._q if c["type"] != "reply" or now - t <= self._reply_ttl]
             self._q.clear()
         return out
 

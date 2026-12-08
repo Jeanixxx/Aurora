@@ -1,3 +1,4 @@
+import hmac
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -30,10 +31,14 @@ class ResultIn(BaseModel):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0) -> FastAPI:
     def auth(authorization: str | None = Header(default=None)):
-        if token is not None and authorization != f"Bearer {token}":
+        if token is not None and not hmac.compare_digest(authorization or "", f"Bearer {token}"):
             raise HTTPException(status_code=401, detail="token inválido")
 
     api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)])
+
+    @api.get("/ping")
+    def ping():
+        return {"ok": True}
 
     @api.post("/notifications")
     def notifications(n: NotificationIn):
@@ -52,7 +57,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
             if not gate.confirm(u.text):
                 return {"reply": "Cancelado, no envié nada."}
-            res = outbox.wait(outbox.last_id, result_timeout)  # esperar el acuse real del teléfono
+            res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
             if res is None:
                 return {"reply": "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."}
             ok, detail = res

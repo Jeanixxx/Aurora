@@ -28,5 +28,5 @@ class GoogleCalendar:
     def add_event(self, title: str, start: datetime, end: datetime) -> str:
         _check(start, end)
         if not os.environ.get("GOOGLE_CALENDAR_TOKEN"):
-            raise RuntimeError("Falta GOOGLE_CALENDAR_TOKEN")
-        raise NotImplementedError("Conexión con Google Calendar pendiente")
+            raise RuntimeError("Google Calendar aún no está conectado; dile al usuario que todavía no puedes agendar citas")
+        raise RuntimeError("Google Calendar aún no está conectado; dile al usuario que todavía no puedes agendar citas")

@@ -1,4 +1,5 @@
 """Arranque del hub. La clave de Claude vive SOLO aquí: variable ANTHROPIC_API_KEY."""
+import logging
 import os
 import threading
 import time
@@ -27,7 +28,10 @@ def build_app(db_path: str = "aurora.db"):
 
     def loop():
         while True:
-            sched.tick(datetime.now())
+            try:
+                sched.tick(datetime.now())
+            except Exception:
+                logging.exception("fallo al disparar recordatorios")
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
