@@ -6,7 +6,7 @@ import java.net.URL
 
 /** Cliente mínimo del hub. La URL y el token se guardan en el teléfono (SharedPreferences). */
 object HubClient {
-    var base = "http://192.168.1.10:8765"   // se cambia desde la pantalla de la app
+    var base = "http://desktop-kjg0e0q:8765"   // nombre Tailscale del hub; se puede cambiar en la app
     var token = ""                           // mismo valor que AURORA_TOKEN del hub
 
     fun load(ctx: Context) {

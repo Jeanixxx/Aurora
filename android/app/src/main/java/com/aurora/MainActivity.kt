@@ -4,28 +4,34 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import android.widget.*
 import org.json.JSONObject
 
-/** Etapa 1: configurar el hub, dar acceso a notificaciones y hablarle por texto. */
+/** Etapa 1: hablarle a Aurora por texto, configurar el hub y dar acceso a notificaciones. */
 class MainActivity : Activity() {
+    private fun field(hint: String, text: String = "") = EditText(this).apply {
+        this.hint = hint
+        setText(text)
+        setSingleLine(true)
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubClient.load(this)
 
-        val url = EditText(this).apply { hint = "http://IP-del-hub:8765"; setText(HubClient.base) }
-        val token = EditText(this).apply { hint = "Contraseña del hub (AURORA_TOKEN)"; setText(HubClient.token) }
-        val save = Button(this).apply { text = "Guardar" }
-        val access = Button(this).apply { text = "Dar acceso a notificaciones" }
-        val input = EditText(this).apply { hint = "Escríbele a Aurora" }
+        val output = TextView(this).apply { textSize = 18f; setTextIsSelectable(true); setPadding(0, 24, 0, 24) }
+        val input = field("Escríbele a Aurora")
         val send = Button(this).apply { text = "Enviar" }
-        val output = TextView(this).apply { textSize = 16f }
 
-        save.setOnClickListener {
-            HubClient.save(this, url.text.toString().trim(), token.text.toString().trim())
-            output.text = "Guardado."
-        }
-        access.setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        val url = field("http://nombre-del-hub:8765", HubClient.base)
+        val token = field("Contraseña del hub", HubClient.token)
+        val save = Button(this).apply { text = "Guardar y probar conexión" }
+        val access = Button(this).apply { text = "Dar acceso a notificaciones" }
+
         send.setOnClickListener {
             val text = input.text.toString().trim()
             if (text.isEmpty()) return@setOnClickListener
@@ -35,12 +41,27 @@ class MainActivity : Activity() {
                 runOnUiThread { output.text = reply; input.setText("") }
             }
         }
+        save.setOnClickListener {
+            HubClient.save(this, url.text.toString().trim(), token.text.toString().trim())
+            output.text = "Guardado. Probando..."
+            HubClient.get("/docs") { body ->
+                val ok = !body.startsWith("Sin conexión") && !body.startsWith("Error")
+                runOnUiThread { output.text = if (ok) "Conectado al hub." else body }
+            }
+        }
+        access.setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+
+        fun label(t: String) = TextView(this).apply { text = t; textSize = 14f; setPadding(0, 32, 0, 0) }
 
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 96, 48, 48)
-            listOf(url, token, save, access, input, send, output).forEach { addView(it) }
+            setPadding(48, 48, 48, 900)   // espacio extra abajo: se puede desplazar por encima del teclado
+            listOf(
+                label("Hablar con Aurora"), input, send, output,
+                label("Conexión con el hub"), url, token, save,
+                label("Notificaciones"), access,
+            ).forEach { addView(it) }
         }
-        setContentView(ScrollView(this).apply { addView(col) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(col) })
     }
 }
