@@ -77,6 +77,8 @@ class MainActivity : Activity() {
     private lateinit var notifRow: ConnRow
     private lateinit var calRow: ConnRow
     private lateinit var micRow: ConnRow
+    private lateinit var connectorRows: LinearLayout
+    private val extraRows = mutableListOf<ConnRow>()
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -221,8 +223,42 @@ class MainActivity : Activity() {
                 else -> white(0x99)
             },
         )
-        val on = listOf(hubRow, notifRow, calRow, micRow).count { it.dot.state == DotState.ON }
-        connCount.text = "$on de 4"
+        updateCount()
+    }
+
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow) + extraRows
+
+    private fun updateCount() {
+        val rows = allRows()
+        connCount.text = "${rows.count { it.dot.state == DotState.ON }} de ${rows.size}"
+    }
+
+    /** Conectores del hub (Notion, etc.): una fila por cada uno, con el estado que informa el hub. */
+    private fun loadConnectors() {
+        HubClient.get("/connectors") { r ->
+            if (!r.ok) return@get
+            val list = runCatching { org.json.JSONArray(r.body) }.getOrNull() ?: return@get
+            runOnUiThread {
+                connectorRows.removeAllViews()
+                extraRows.clear()
+                for (i in 0 until list.length()) {
+                    val o = list.getJSONObject(i)
+                    val row = connRow(Glyph.NETWORK, o.optString("name")) {}
+                    connectorRows.addView(row.root)
+                    extraRows.add(row)
+                    val state = when (o.optString("state")) {
+                        "on" -> DotState.ON
+                        "warn" -> DotState.WARN
+                        else -> DotState.OFF
+                    }
+                    setConn(row, state, o.optString("detail"))
+                    row.root.alpha = 0f
+                    row.root.translationY = dp(10).toFloat()
+                    row.root.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(260).start()
+                }
+                updateCount()
+            }
+        }
     }
 
     private fun refreshStatus() {
@@ -246,6 +282,8 @@ class MainActivity : Activity() {
             if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo",
         )
         if (HubClient.token.isEmpty()) {
+            connectorRows.removeAllViews()
+            extraRows.clear()
             setConn(hubRow, DotState.WARN, "Falta la contraseña. Tócalo para escribirla")
         } else {
             setConn(hubRow, DotState.CHECKING, "Conectando…")
@@ -253,9 +291,14 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     val host = Uri.parse(HubClient.base).host ?: HubClient.base
                     when {
-                        r.ok -> setConn(hubRow, DotState.ON, "Conectado a $host")
+                        r.ok -> { setConn(hubRow, DotState.ON, "Conectado a $host"); loadConnectors() }
                         r.code == 401 -> setConn(hubRow, DotState.WARN, "Contraseña incorrecta")
-                        else -> setConn(hubRow, DotState.OFF, "Sin conexión con $host")
+                        else -> {
+                            setConn(hubRow, DotState.OFF, "Sin conexión con $host")
+                            connectorRows.removeAllViews()
+                            extraRows.clear()
+                            updateCount()
+                        }
                     }
                 }
             }
@@ -284,7 +327,7 @@ class MainActivity : Activity() {
         val show = connPanel.visibility != View.VISIBLE
         connPanel.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
-        listOf(hubRow, notifRow, calRow, micRow).forEachIndexed { i, row ->
+        allRows().forEachIndexed { i, row ->
             row.root.alpha = 0f
             row.root.translationY = dp(10).toFloat()
             row.root.animate().alpha(1f).translationY(0f).setStartDelay(50L * i + 40L).setDuration(260)
@@ -561,6 +604,7 @@ class MainActivity : Activity() {
         micRow = connRow(Glyph.MIC, "Micrófono") {
             askPermission("mic", arrayOf(Manifest.permission.RECORD_AUDIO), 2)
         }
+        connectorRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val connInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(10))
@@ -579,6 +623,7 @@ class MainActivity : Activity() {
             addView(notifRow.root)
             addView(calRow.root)
             addView(micRow.root)
+            addView(connectorRows)
         }
         connPanel = CappedScrollView(this, (resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
             isVerticalScrollBarEnabled = false
