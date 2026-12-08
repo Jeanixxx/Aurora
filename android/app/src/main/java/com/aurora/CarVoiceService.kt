@@ -25,14 +25,15 @@ class CarVoiceService : Service() {
         if (intent?.action == ACTION_STOP) { shutdown(); return START_NOT_STICKY }
         if (session != null) return START_NOT_STICKY
         HubClient.load(this)
+        startForegroundCompat(note("Di «Aurora»")) // Android exige entrar en primer plano de inmediato
         val missing = CarPrefs.missing(this)
         if (missing != null) {
             CarPrefs.setLastError(this, missing)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
         CarPrefs.setLastError(this, "")
-        startForegroundCompat(note("Di «Aurora»"))
         val tts = TtsSpeaker(this).also { speaker = it }
         val s = CarSession(
             PorcupineWake(this) { problem ->

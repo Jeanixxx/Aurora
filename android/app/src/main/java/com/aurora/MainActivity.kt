@@ -77,6 +77,10 @@ class MainActivity : Activity() {
     private lateinit var notifRow: ConnRow
     private lateinit var calRow: ConnRow
     private lateinit var micRow: ConnRow
+    private lateinit var wakeRow: ConnRow
+    private lateinit var wakeForm: LinearLayout
+    private lateinit var keyField: EditText
+    private lateinit var carToggle: TextView
     private lateinit var connectorRows: LinearLayout
     private val extraRows = mutableListOf<ConnRow>()
 
@@ -226,7 +230,35 @@ class MainActivity : Activity() {
         updateCount()
     }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow) + extraRows
+    /** Estado de la palabra "Aurora" (modo coche). */
+    private fun refreshWake() {
+        val err = CarPrefs.lastError(this)
+        val missing = CarPrefs.missing(this)
+        when {
+            CarVoiceService.running -> setConn(wakeRow, DotState.ON, "Escuchando «Aurora»")
+            err.isNotEmpty() -> setConn(wakeRow, DotState.WARN, err)
+            missing != null -> setConn(wakeRow, DotState.WARN, missing)
+            else -> setConn(wakeRow, DotState.WARN, "Apagado. Tócala para encenderla")
+        }
+        carToggle.text = if (CarVoiceService.running) "Apagar modo coche" else "Encender modo coche"
+    }
+
+    private fun toggleCar() {
+        if (CarVoiceService.running) {
+            CarVoiceService.stop(this)
+            carToggle.postDelayed({ refreshWake() }, 500)
+            return
+        }
+        CarPrefs.setAccessKey(this, keyField.text.toString())
+        val missing = CarPrefs.missing(this)
+        if (missing != null) { CarPrefs.setLastError(this, missing); refreshWake(); return }
+        if (!granted(Manifest.permission.RECORD_AUDIO)) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2); return }
+        CarPrefs.setLastError(this, "")
+        CarVoiceService.start(this)
+        carToggle.postDelayed({ refreshWake(); refreshStatus() }, 900)
+    }
+
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, wakeRow) + extraRows
 
     private fun updateCount() {
         val rows = allRows()
@@ -281,6 +313,7 @@ class MainActivity : Activity() {
             if (mic) DotState.ON else DotState.WARN,
             if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo",
         )
+        refreshWake()
         if (HubClient.token.isEmpty()) {
             connectorRows.removeAllViews()
             extraRows.clear()
@@ -552,7 +585,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(6) }
         }
         connCount = TextView(this).apply {
-            text = "0 de 4"
+            text = "0 de 5"
             textSize = 13f
             setTextColor(Color.WHITE)
             setPadding(dp(6), 0, 0, 0)
@@ -604,6 +637,25 @@ class MainActivity : Activity() {
         micRow = connRow(Glyph.MIC, "Micrófono") {
             askPermission("mic", arrayOf(Manifest.permission.RECORD_AUDIO), 2)
         }
+        keyField = field("Clave de Picovoice (AccessKey)", CarPrefs.accessKey(this)).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        carToggle = pill("Encender modo coche", teal) { toggleCar() }
+        wakeForm = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(keyField)
+            addView(pill("Elegir archivo de la palabra", violet) {
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                    8,
+                )
+            })
+            addView(carToggle)
+        }
+        wakeRow = connRow(Glyph.MIC, "Palabra «Aurora»") {
+            wakeForm.visibility = if (wakeForm.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
         connectorRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val connInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -623,6 +675,8 @@ class MainActivity : Activity() {
             addView(notifRow.root)
             addView(calRow.root)
             addView(micRow.root)
+            addView(wakeRow.root)
+            addView(wakeForm)
             addView(connectorRows)
         }
         connPanel = CappedScrollView(this, (resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
@@ -914,6 +968,16 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 8 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { i -> CarPrefs.keywordFile(this).outputStream().use { o -> i.copyTo(o) } }
+            }.onFailure { CarPrefs.setLastError(this, "No pude leer el archivo de la palabra") }
+            CarPrefs.setAccessKey(this, keyField.text.toString())
+            if (CarPrefs.hasKeyword(this)) CarPrefs.setLastError(this, "")
+            refreshWake()
+            return
+        }
         if (requestCode != 7 || resultCode != RESULT_OK) return
         val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!said.isNullOrBlank()) sendSpoken(said)
