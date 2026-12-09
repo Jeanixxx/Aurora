@@ -70,6 +70,30 @@ object HubClient {
         Resp(false, e.message ?: "sin conexión", 0)
     }
 
+    /**
+     * Llamada que entrega el cuerpo línea por línea (JSON por línea) según llega. Bloqueante, fuera del hilo principal.
+     * Devuelve el código de respuesta; en error, el cuerpo completo llega como una sola línea.
+     */
+    fun callLines(path: String, json: String, onLine: (String) -> Unit): Resp = HubUrlPolicy.problem(base)?.let { Resp(false, it, -1) } ?: try {
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.connectTimeout = 5000
+        c.readTimeout = 120000
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.setRequestProperty("Content-Type", "application/json")
+        c.doOutput = true
+        c.outputStream.use { it.write(json.toByteArray()) }
+        val code = c.responseCode
+        val body = StringBuilder()
+        (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { r ->
+            r.forEachLine { l -> if (l.isNotBlank()) { body.append(l); if (code < 400) onLine(l) } }
+        }
+        c.disconnect()
+        Resp(code in 200..299, body.toString(), code)
+    } catch (e: Exception) {
+        Resp(false, e.message ?: "sin conexión", 0)
+    }
+
     fun request(method: String, path: String, json: String? = null, done: (Resp) -> Unit = {}) {
         Thread { done(call(method, path, json)) }.start()
     }

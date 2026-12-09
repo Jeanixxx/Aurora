@@ -1,9 +1,12 @@
 import hmac
+import json
+import queue
 import threading
 from datetime import datetime
 
 import time
 
+from fastapi.responses import StreamingResponse
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -90,6 +93,30 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             # awaiting: el usuario debe contestar (sí/no de un borrador, o una pregunta de Aurora)
             return {"reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)}
 
+    @api.post("/utterance/stream")
+    def utterance_stream(u: Utterance):
+        """Igual que /utterance pero en líneas JSON: {"s": frase} según se forman y al final {"done", "reply", "awaiting"}."""
+        events: queue.Queue = queue.Queue()
+
+        def work():
+            try:
+                with lock:
+                    reply, asked = _answer(u, lambda sentence: events.put({"s": sentence}))
+                    events.put({"done": True, "reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)})
+            except Exception:  # el cliente siempre debe recibir un cierre legible
+                events.put({"done": True, "reply": "Tuve un problema al responder. Intenta de nuevo.", "awaiting": False})
+
+        threading.Thread(target=work, daemon=True).start()
+
+        def lines():
+            while True:
+                e = events.get()
+                yield json.dumps(e, ensure_ascii=False) + "\n"
+                if e.get("done"):
+                    return
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
+
     @api.post("/briefing")
     def briefing():
         with lock:
@@ -99,7 +126,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         agent.remember_turn(u.text, reply)  # el agente debe saber cómo terminó el borrador para no contradecirse luego
         return reply
 
-    def _answer(u: Utterance) -> tuple[str, bool]:
+    def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         dropped = False
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
             kind = gate.answer(u.text)
@@ -112,7 +139,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 ok, detail = res
                 return _noted(u, gate.last_ok if ok else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
-        reply = agent.handle(u.text, voice=u.voice)
+        if dropped and on_text:
+            on_text("Descarté el borrador.")  # se dice antes, igual que si fuera parte de la respuesta
+        reply = agent.handle(u.text, voice=u.voice, on_text=on_text)
         return (f"Descarté el borrador. {reply}" if dropped else reply), agent.asked
 
     return api

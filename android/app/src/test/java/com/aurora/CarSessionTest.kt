@@ -190,3 +190,89 @@ class CarSessionTest {
         assertEquals(CarState.WAITING, s.state)
     }
 }
+
+class CarSessionStreamingTest {
+    private class Rig {
+        val said = mutableListOf<String>()
+        val sayDone = mutableListOf<() -> Unit>()
+        val states = mutableListOf<CarState>()
+        var wakeCb: (() -> Unit)? = null
+        var onText: ((String?) -> Unit)? = null
+        var sentence: ((String) -> Unit)? = null
+        var done: ((String, Boolean) -> Unit)? = null
+        var listens = 0
+        val session = CarSession(
+            object : WakeEngine { override fun start(onWake: () -> Unit) { wakeCb = onWake }; override fun stop() {} },
+            object : SpeechInput {
+                override fun listen(onText: (String?) -> Unit, onError: (String) -> Unit) { listens++; this@Rig.onText = onText }
+                override fun cancel() {}
+            },
+            object : HubPort {
+                override fun ask(text: String, done: (String, Boolean) -> Unit) { this@Rig.done = done }
+                override fun askStreaming(text: String, onSentence: (String) -> Unit, done: (String, Boolean) -> Unit) {
+                    sentence = onSentence; this@Rig.done = done
+                }
+            },
+            object : Speaker { override fun say(text: String, done: () -> Unit) { said += text; sayDone += done }; override fun stop() {} },
+            object : AudioFocusPort { override fun acquire() {}; override fun release() {} },
+            object : Cue { override fun beep() {} },
+        ) { states += it }
+
+        fun ask() { session.start(); wakeCb!!(); onText!!("cuéntame") }
+        fun finishSaying() { sayDone.removeAt(0)() }
+    }
+
+    @Test fun speaksTheFirstSentenceBeforeTheReplyIsComplete() {
+        val r = Rig(); r.ask()
+        assertEquals(CarState.THINKING, r.session.state)
+        r.sentence!!("Claro.")
+        assertEquals(CarState.SPEAKING, r.session.state)
+        assertEquals(listOf("Claro."), r.said)
+    }
+
+    @Test fun sentencesAreSpokenInOrderOneAtATime() {
+        val r = Rig(); r.ask()
+        r.sentence!!("Uno."); r.sentence!!("Dos.")
+        assertEquals(listOf("Uno."), r.said)          // la segunda espera a que termine la primera
+        r.finishSaying()
+        assertEquals(listOf("Uno.", "Dos."), r.said)
+    }
+
+    @Test fun returnsToWaitingOnlyAfterTheLastSentenceAndTheEndOfTheReply() {
+        val r = Rig(); r.ask()
+        r.sentence!!("Uno.")
+        r.finishSaying()
+        assertEquals(CarState.SPEAKING, r.session.state)  // el hub aún no cierra: puede llegar otra frase
+        r.sentence!!("Dos.")
+        r.done!!("Uno. Dos.", false)
+        assertEquals(CarState.SPEAKING, r.session.state)  // falta leer «Dos.»
+        r.finishSaying()
+        assertEquals(CarState.WAITING, r.session.state)
+        assertEquals(listOf("Uno.", "Dos."), r.said)      // la respuesta completa no se vuelve a leer
+    }
+
+    @Test fun listensAgainWhenTheStreamedReplyAsksSomething() {
+        val r = Rig(); r.ask()
+        r.sentence!!("¿Lo envío?")
+        r.done!!("¿Lo envío?", true)
+        r.finishSaying()
+        assertEquals(CarState.LISTENING, r.session.state)
+        assertEquals(2, r.listens)
+    }
+
+    @Test fun replyWithoutSentencesIsReadWhole() {
+        val r = Rig(); r.ask()
+        r.done!!("No llego al hub.", false)
+        assertEquals(listOf("No llego al hub."), r.said)
+    }
+
+    @Test fun hushDropsTheRestOfTheReply() {
+        val r = Rig(); r.ask()
+        r.sentence!!("Uno."); r.sentence!!("Dos.")
+        r.session.hush()
+        r.sentence!!("Tres."); r.done!!("Uno. Dos. Tres.", false)
+        r.sayDone[0]()
+        assertEquals(listOf("Uno."), r.said)
+        assertEquals(CarState.WAITING, r.session.state)
+    }
+}

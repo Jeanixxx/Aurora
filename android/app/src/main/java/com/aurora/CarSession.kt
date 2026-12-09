@@ -8,7 +8,12 @@ interface WakeEngine { fun start(onWake: () -> Unit); fun stop() }
 interface SpeechInput { fun listen(onText: (String?) -> Unit, onError: (String) -> Unit); fun cancel() }
 
 /** [done] recibe la respuesta (o un error ya legible) y si el hub espera una contestación (p. ej. "¿lo envío?"). */
-interface HubPort { fun ask(text: String, done: (reply: String, awaiting: Boolean) -> Unit) }
+interface HubPort {
+    fun ask(text: String, done: (reply: String, awaiting: Boolean) -> Unit)
+
+    /** Igual que [ask], pero entrega cada frase en [onSentence] en cuanto está lista. Sin streaming, solo llega [done]. */
+    fun askStreaming(text: String, onSentence: (String) -> Unit, done: (reply: String, awaiting: Boolean) -> Unit) = ask(text, done)
+}
 
 interface Speaker { fun say(text: String, done: () -> Unit); fun stop() }
 interface AudioFocusPort { fun acquire(); fun release() }
@@ -34,6 +39,13 @@ class CarSession(
     private var awaitingNext = false  // el hub espera una contestación: se escucha sin pedir la palabra otra vez
     private var followUps = 0
     private var silences = 0   // silencios seguidos mientras Aurora esperaba tu respuesta
+    // respuesta en vivo: las frases se encolan y se leen una tras otra mientras el hub sigue escribiendo
+    private val queue = ArrayDeque<String>()
+    private var streamed = false
+    private var talking = false
+    private var replyDone = false
+
+    private fun resetStream() { queue.clear(); streamed = false; talking = false; replyDone = false }
 
     private fun set(s: CarState) { state = s; onState(s) }
 
@@ -52,6 +64,7 @@ class CarSession(
         awaitingNext = false
         followUps = 0
         silences = 0
+        resetStream()
         input.cancel()
         speaker.stop()
         wake.stop()
@@ -74,8 +87,9 @@ class CarSession(
         if (g != gen || state != CarState.LISTENING) return
         if (text.isNullOrBlank()) { onSilence(g); return }
         silences = 0
+        resetStream()
         set(CarState.THINKING)
-        hub.ask(text) { reply, awaiting -> onReply(g, reply, awaiting) }
+        hub.askStreaming(text, { s -> onSentence(g, s) }) { reply, awaiting -> onReply(g, reply, awaiting) }
     }
 
     /** Si Aurora esperaba tu respuesta, no se rinde al primer silencio: pregunta si sigues ahí y espera otra vez. */
@@ -95,6 +109,7 @@ class CarSession(
     @Synchronized fun hush() {
         if (state != CarState.SPEAKING) return
         gen++
+        resetStream()
         speaker.stop()
         backToWaiting()
     }
@@ -113,10 +128,38 @@ class CarSession(
         speak(g, msg)
     }
 
+    /** Llega una frase de la respuesta: Aurora empieza a hablar con la primera, sin esperar el final. */
+    @Synchronized private fun onSentence(g: Int, sentence: String) {
+        if (g != gen || (state != CarState.THINKING && state != CarState.SPEAKING)) return
+        streamed = true
+        queue.addLast(sentence)
+        if (state == CarState.THINKING) set(CarState.SPEAKING)
+        if (!talking) sayNext(g)
+    }
+
+    private fun sayNext(g: Int) {
+        val next = queue.removeFirstOrNull() ?: return
+        talking = true
+        speaker.say(next) { onChunkSpoken(g) }
+    }
+
+    @Synchronized private fun onChunkSpoken(g: Int) {
+        if (g != gen || state != CarState.SPEAKING) return
+        talking = false
+        if (queue.isNotEmpty()) sayNext(g) else if (replyDone) finishSpeaking(g)
+    }
+
     @Synchronized private fun onReply(g: Int, reply: String, awaiting: Boolean) {
-        if (g != gen || state != CarState.THINKING) return
+        if (g != gen || (state != CarState.THINKING && state != CarState.SPEAKING)) return
         awaitingNext = awaiting
-        speak(g, reply)
+        if (!streamed) { speak(g, reply); return }   // sin frases en vivo (error, confirmación): se lee completa
+        replyDone = true
+        if (!talking && queue.isEmpty()) finishSpeaking(g)
+    }
+
+    private fun finishSpeaking(g: Int) {
+        resetStream()
+        onSpoken(g)
     }
 
     private fun speak(g: Int, text: String) {

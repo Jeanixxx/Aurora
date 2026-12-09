@@ -75,3 +75,9 @@ Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (a
 - **Red** (`HubUrlPolicy.kt`): `http` solo hacia redes privadas o Tailscale; hacia internet pública exige `https`. La app lo explica en vez de fallar callada.
 - **Arranque del hub**: `hub/install-autostart.ps1` crea una tarea programada al iniciar sesión (`-Remove` la quita).
 - Pendiente a propósito: respuestas en streaming (cambia la máquina de estados de `CarSession`, merece fase propia), cacheo de prompt, alertas proactivas de agenda, fijar Actions por SHA y checksum del modelo Vosk.
+
+## 0.12.0: respuestas en vivo (streaming)
+Aurora empieza a hablar con la primera frase mientras Claude sigue escribiendo, en vez de esperar la respuesta entera.
+- **Hub**: `POST /utterance/stream` devuelve una línea JSON por frase (`{"s": "..."}`) y un cierre `{"done": true, "reply", "awaiting"}`. `Agent.handle(..., on_text=)` pide la respuesta con `messages.stream` y `SentenceSplitter` (`sentences.py`) corta en frases completas (une las muy cortas). `/utterance` sigue igual (el chat escrito no cambia). Las confirmaciones (sí/no) y los errores llegan solo en el cierre.
+- **App**: `HubPort.askStreaming` (con respaldo a `ask`, así los ddobles de prueba no cambian). `CarSession` encola las frases y las lee una a una; vuelve a esperar solo cuando se leyó la última **y** el hub cerró; si el cierre pide contestar, escucha. Un toque (`hush`) descarta el resto. Si el hub es anterior y responde 404, la app usa `/utterance` como antes.
+- Limitaciones: si la red se corta a media respuesta, Aurora lo dice con voz; el texto completo queda en el chat al cierre.

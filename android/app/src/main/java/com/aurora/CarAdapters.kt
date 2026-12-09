@@ -88,8 +88,39 @@ class AndroidSpeech(ctx: Context) : SpeechInput {
 
 /** Habla con el hub como voz y deja cada turno en la conversación que muestra la pantalla. */
 class HubAdapter : HubPort {
+    /** Frases en vivo: la voz empieza con la primera y el chat muestra la respuesta completa al cerrar. */
+    override fun askStreaming(text: String, onSentence: (String) -> Unit, done: (String, Boolean) -> Unit) {
+        Conversation.add(Conversation.Msg(true, text))
+        Thread {
+            var closed: StreamLines.Done? = null
+            var spoke = false
+            val r = HubClient.callLines("/utterance/stream", JSONObject().put("text", text).put("voice", true).toString()) { line ->
+                when (val e = StreamLines.parse(line)) {
+                    is String -> { spoke = true; onSentence(e) }
+                    is StreamLines.Done -> closed = e
+                }
+            }
+            val end = closed
+            if (end != null) {
+                Conversation.add(Conversation.Msg(false, end.reply, true))
+                done(end.reply, end.awaiting)
+            } else {
+                // el hub no cerró bien (corte de red, hub viejo sin streaming): se dice lo que falte con un texto legible
+                if (r.code == 404 && !spoke) { legacy(text, done); return@Thread }   // hub anterior: sin respuestas en vivo
+                val msg = if (r.code == 200) "Se cortó la conexión con el hub a media respuesta." else HubClient.explain(r.copy(ok = false))
+                Conversation.add(Conversation.Msg(false, msg, false))
+                if (spoke) onSentence(msg)
+                done(msg, false)
+            }
+        }.start()
+    }
+
     override fun ask(text: String, done: (String, Boolean) -> Unit) {
         Conversation.add(Conversation.Msg(true, text))
+        legacy(text, done)
+    }
+
+    private fun legacy(text: String, done: (String, Boolean) -> Unit) {
         HubClient.post("/utterance", JSONObject().put("text", text).put("voice", true).toString()) { r ->
             val reply = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault(r.body) else HubClient.explain(r)
             val awaiting = r.ok && runCatching { JSONObject(r.body).optBoolean("awaiting", false) }.getOrDefault(false)
@@ -97,6 +128,21 @@ class HubAdapter : HubPort {
             done(reply, awaiting)
         }
     }
+}
+
+/** Lee las líneas del hub: «{"s": frase}» mientras escribe y «{"done": true, "reply", "awaiting"}» al cerrar. */
+object StreamLines {
+    class Done(val reply: String, val awaiting: Boolean)
+
+    /** Una frase, el cierre, o null si la línea no se entiende. */
+    fun parse(line: String): Any? = runCatching {
+        val o = JSONObject(line)
+        when {
+            o.has("s") -> o.getString("s")
+            o.optBoolean("done", false) -> Done(o.optString("reply", ""), o.optBoolean("awaiting", false))
+            else -> null
+        }
+    }.getOrNull()
 }
 
 /** Pide el resumen al subir al coche; no lo anota como si el usuario hubiera hablado. */
