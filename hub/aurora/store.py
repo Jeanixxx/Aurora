@@ -18,7 +18,17 @@ class Store:
             "id INTEGER PRIMARY KEY, text TEXT NOT NULL, due TEXT NOT NULL, done INTEGER DEFAULT 0)"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
         self._db.commit()
+
+    def add_note(self, text: str) -> None:
+        if text.strip():
+            self._db.execute("INSERT INTO notes (text) VALUES (?)", (text.strip(),))
+            self._db.commit()
+
+    def notes(self, limit: int = 10) -> list[str]:
+        rows = self._db.execute("SELECT text FROM notes ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [t for (t,) in reversed(rows)]
 
     def add_memory(self, text: str) -> None:
         text = text.strip()

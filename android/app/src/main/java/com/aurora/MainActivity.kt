@@ -239,6 +239,7 @@ class MainActivity : Activity() {
     /** Estado de la voz de Aurora. Si el motor aún se está preparando, vuelve a mirar en vez de dar una falsa alarma. */
     private fun refreshVoice(attempt: Int = 0) {
         val list = AuroraVoice.voices()
+        if (AuroraVoice.failed) { setConn(voiceRow, DotState.WARN, "El motor de voz del teléfono no arrancó. Toca para reintentar"); return }
         when (VoiceStatus.kind(AuroraVoice.isReady, list.size, AuroraVoice.spanishWorks())) {
             VoiceStatus.Kind.LISTED -> {
                 val i = list.indexOfFirst { it.name == AuroraVoice.chosenName() }.coerceAtLeast(0)
@@ -395,6 +396,7 @@ class MainActivity : Activity() {
         if (grantResults.any { it != PackageManager.PERMISSION_GRANTED }) {
             if (requestCode == 2) deniedOnce.add("mic")
             if (requestCode == 3) deniedOnce.add("cal")
+            if (requestCode == 4) deniedOnce.add("calls")
         }
         refreshStatus()
     }
@@ -711,6 +713,9 @@ class MainActivity : Activity() {
                     8,
                 )
             })
+            addView(pill("Permitir llamadas y contactos", violet) {
+                askPermission("calls", arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 4)
+            })
             addView(briefPill)
             addView(carToggle)
         }
@@ -729,6 +734,7 @@ class MainActivity : Activity() {
             })
         }
         voiceRow = connRow(Glyph.VOICE, "Voz de Aurora") {
+            if (AuroraVoice.failed) AuroraVoice.retry()
             refreshVoice()
             voiceForm.visibility = if (voiceForm.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }

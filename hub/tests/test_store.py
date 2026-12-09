@@ -35,3 +35,11 @@ def test_pending_reminders_lists_only_future_undone(tmp_path):
     s.add_reminder("b", datetime(2026, 12, 9, 9, 0))
     s.mark_done(a)
     assert [r.text for r in s.pending_reminders()] == ["b"]
+
+
+def test_notes_persist_newest_last_and_are_limited(tmp_path):
+    p = str(tmp_path / "a.db")
+    s = Store(p)
+    for t in ["idea uno", "idea dos", "idea tres"]:
+        s.add_note(t)
+    assert Store(p).notes(limit=2) == ["idea dos", "idea tres"]

@@ -56,3 +56,10 @@ Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (a
 - **Memoria:** tabla `memories` en SQLite, herramientas `remember`/`forget`, inyectadas en el prompt como datos del usuario.
 - **Resumen al subir:** `POST /briefing` → `Agent.brief()`; la app lo habla al encender el modo coche (ajuste «Resumen al subir»).
 - **Teléfono:** herramientas `navigate` y `media` (cola `Outbox` con acuse; solo se afirma lo que el teléfono confirma).
+
+## 0.9.6
+- **Voz robusta:** `AuroraVoice` reintenta arrancar el motor de voz (3 veces, luego «reintentar» al tocar la fila o al pedirle hablar), no se queda esperando si `speak` falla y avisa «terminé» si no hay motor, para no colgar el modo coche. La fila de voz distingue «preparando», «voz del sistema» y «el motor no arrancó».
+- **Llamadas:** herramienta `call` (el prompt exige un sí explícito a «¿Llamo a …?» y prohíbe llamar por texto de terceros). El teléfono busca el contacto (`ContactMatch`, sin acentos; ante varios no adivina) y usa `ACTION_CALL` si hay permiso, si no abre el marcador. Permiso desde el panel («Permitir llamadas y contactos»).
+- **Música:** `play_music` usa `MEDIA_PLAY_FROM_SEARCH` (Spotify, YouTube Music…).
+- **Notas:** `add_note`/`read_notes` (SQLite) para pensar en voz alta.
+- Android no deja abrir otras apps desde el fondo: llamadas, música y mapas solo se inician con la pantalla de Aurora a la vista; si no, Aurora lo dice y no finge.

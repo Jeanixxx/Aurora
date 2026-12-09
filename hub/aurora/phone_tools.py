@@ -23,7 +23,15 @@ def phone_tools(outbox: Outbox, wait: float = 8.0) -> list[Tool]:
             return f"No entiendo esa acción. Usa una de: {', '.join(MEDIA)}."
         return run({"type": "media", "action": action}, f"Listo: {MEDIA[action]}.")
 
+    def call(contact: str) -> str:
+        return run({"type": "call", "contact": contact}, f"Llamando a {contact}.")
+
+    def play_music(query: str) -> str:
+        return run({"type": "music", "query": query}, f"Listo, busqué música: {query}.")
+
     return [
+        Tool("call", "Llama por teléfono a un contacto o número. Solo tras un sí explícito del usuario a «¿Llamo a …?».", _obj(contact=1), call),
+        Tool("play_music", "Busca y reproduce música en la app de música (Spotify, YouTube Music…). query: artista, canción o ambiente.", _obj(query=1), play_music),
         Tool("navigate", "Abre la navegación (Google Maps) hacia un destino o dirección.", _obj(destination=1), navigate),
         Tool("media", "Controla la música del teléfono. action: play, pause, next o previous.", _obj(action=1), media),
     ]

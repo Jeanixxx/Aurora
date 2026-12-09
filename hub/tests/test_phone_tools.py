@@ -38,3 +38,22 @@ def test_media_accepts_only_known_actions():
     t = tools(o)["media"]
     assert "listo" in t.fn(action="next").lower()
     assert "no entiendo" in t.fn(action="borrar todo").lower()
+
+
+def test_call_goes_to_the_phone_and_reports_ambiguity_honestly():
+    o = Outbox()
+    answer(o, True)
+    assert "llamando" in tools(o)["call"].fn(contact="Rosa").lower()
+    cmd = o.pop_all()[0]
+    assert cmd["type"] == "call" and cmd["contact"] == "Rosa"
+    o = Outbox()
+    answer(o, False, "hay varios: Rosa López, Rosa Pérez")
+    out = tools(o)["call"].fn(contact="Rosa")
+    assert "no pude" in out.lower() and "Rosa Pérez" in out
+
+
+def test_play_music_sends_the_search():
+    o = Outbox()
+    answer(o, True)
+    assert "música" in tools(o)["play_music"].fn(query="algo tranquilo").lower()
+    assert o.pop_all()[0] == {"type": "music", "query": "algo tranquilo", "id": o.last_id}

@@ -30,6 +30,7 @@ class CarActivity : Activity() {
 
         orb = AuroraOrb(this).apply { alpha = 0f; layoutParams = LinearLayout.LayoutParams(dp(300), dp(300)) }
         status = TextView(this).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE // TalkBack anuncia «Te escucho», «Pensando…»
             textSize = 26f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             gravity = Gravity.CENTER
         }
@@ -59,6 +60,7 @@ class CarActivity : Activity() {
         if (s == CarState.STOPPED) { finish(); return }
         status.text = CarScreen.label(s)
         orb.state = CarScreen.orb(s)
+        orb.contentDescription = if (CarScreen.symbolVisible(s)) "Aurora te está escuchando" else null
         orb.animate().alpha(if (CarScreen.symbolVisible(s)) 1f else 0f).setDuration(280).start()
         val last = Conversation.all().lastOrNull { !it.mine }
         reply.text = if (s == CarState.SPEAKING || s == CarState.WAITING) last?.text.orEmpty() else ""

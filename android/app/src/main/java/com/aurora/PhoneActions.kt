@@ -7,7 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.view.KeyEvent
 
 /** Acciones que el hub pide al teléfono. Cada una devuelve (ok, detalle) para que Aurora solo diga lo que de verdad pasó. */
@@ -50,5 +54,49 @@ object PhoneActions {
                 .build(),
         )
         return false to "la pantalla no estaba a la vista; te dejé un aviso para tocar y navegar"
+    }
+
+    private fun canLaunch() = CarActivity.visible || MainActivity.visible
+
+    private fun granted(ctx: Context, perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+
+    private fun contactNames(ctx: Context): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null,
+        )?.use { c -> while (c.moveToNext()) out.putIfAbsent(c.getString(0) ?: continue, c.getString(1) ?: continue) }
+        return out
+    }
+
+    /** Llama a un contacto o número. Ante varios contactos parecidos no adivina: los dice para que el usuario elija. */
+    fun call(ctx: Context, who: String): Pair<Boolean, String> {
+        val number: String
+        if (ContactMatch.isNumber(who)) number = who.filter { it.isDigit() || it == '+' } else {
+            if (!granted(ctx, Manifest.permission.READ_CONTACTS)) return false to "falta el permiso de contactos (actívalo en el panel de la app)"
+            val all = contactNames(ctx)
+            when (val r = ContactMatch.pick(who, all.keys.toList())) {
+                is ContactMatch.Result.None -> return false to "no encontré a «$who» en tus contactos"
+                is ContactMatch.Result.Many -> return false to "hay varios: ${r.names.joinToString(", ")}"
+                is ContactMatch.Result.One -> number = all.getValue(r.name)
+            }
+        }
+        val direct = granted(ctx, Manifest.permission.CALL_PHONE)
+        val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!canLaunch()) return false to "Android no deja llamar con la pantalla apagada; abre Aurora y vuelve a pedirlo"
+        return runCatching { ctx.startActivity(intent); true to (if (direct) "ok" else "ok, abrí el marcador: toca llamar") }
+            .getOrElse { false to "Android no me dejó iniciar la llamada" }
+    }
+
+    /** Pide a la app de música (Spotify, YouTube Music…) que busque y reproduzca. */
+    fun music(ctx: Context, query: String): Pair<Boolean, String> {
+        val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .putExtra(android.app.SearchManager.QUERY, query)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(ctx.packageManager) == null) return false to "no encontré una app de música que acepte búsquedas"
+        if (!canLaunch()) return false to "Android no deja abrir la música con la pantalla apagada; abre Aurora y vuelve a pedirlo"
+        return runCatching { ctx.startActivity(intent); true to "ok" }.getOrElse { false to "la app de música no respondió" }
     }
 }

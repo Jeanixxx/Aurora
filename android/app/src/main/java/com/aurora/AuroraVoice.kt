@@ -33,14 +33,38 @@ object AuroraVoice {
 
     private fun onMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) }
 
+    /** El motor de voz del teléfono no arrancó tras varios intentos (la voz queda muda hasta reintentar). */
+    @Volatile var failed = false
+        private set
+    private var attempts = 0
+
     fun init(ctx: Context) {
         if (tts != null) return
         appCtx = ctx.applicationContext
         focus = FocusAdapter(appCtx!!)
-        val t = TextToSpeech(appCtx) { status ->
+        create()
+    }
+
+    /** Reintenta desde cero (p. ej. tras actualizar la app el motor puede tardar en estar disponible). */
+    fun retry() = onMain {
+        if (tts != null && ready) return@onMain
+        tts?.shutdown(); tts = null; ready = false; failed = false; attempts = 0
+        create()
+    }
+
+    private fun create() {
+        val ctx = appCtx ?: return
+        val t = TextToSpeech(ctx) { status ->
             onMain {
-                ready = status == TextToSpeech.SUCCESS
-                if (ready) { applyVoice(); pump() }
+                if (status == TextToSpeech.SUCCESS) {
+                    ready = true; failed = false; attempts = 0
+                    applyVoice(); pump()
+                } else {
+                    ready = false
+                    tts?.shutdown(); tts = null
+                    if (++attempts <= 3) main.postDelayed({ if (tts == null) create() }, 1500L * attempts)
+                    else { failed = true; drainSilently() }
+                }
             }
         }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -50,6 +74,12 @@ object AuroraVoice {
             override fun onError(utteranceId: String?) { onMain { finishCurrent() } }
         })
         tts = t
+    }
+
+    /** Sin motor de voz nadie leerá lo pendiente: se avisa que "terminó" para que el modo coche no se quede colgado. */
+    private fun drainSilently() {
+        val pending = queue.toList(); queue.clear()
+        pending.forEach { it.done() }
     }
 
     private fun setSpeaking(v: Boolean) {
@@ -114,6 +144,7 @@ object AuroraVoice {
         val parts = SpeechText.chunks(SpeechText.clean(text), limit)
         if (parts.isEmpty()) { done(); return@onMain }
         queue.addLast(Item(parts, done))
+        if (tts == null && failed) retry() // el motor no arrancó antes: un nuevo intento al pedirle hablar
         pump()
     }
 
@@ -124,9 +155,11 @@ object AuroraVoice {
         current = item
         focus?.acquire() // Spotify baja el volumen mientras Aurora habla
         seq++
-        item.parts.forEachIndexed { i, part ->
+        for ((i, part) in item.parts.withIndex()) {
             val id = if (i == item.parts.lastIndex) "a$seq-last" else "a$seq-$i"
-            t.speak(part, TextToSpeech.QUEUE_ADD, null, id)
+            if (t.speak(part, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { // no se pudo ni encolar: no esperar un fin que no llegará
+                t.stop(); finishCurrent(); return
+            }
         }
     }
 

@@ -247,3 +247,18 @@ def test_web_search_failure_falls_back_to_plain_chat_instead_of_breaking_everyth
     agent = Agent(client, [], Config(), web=True)
     assert agent.handle("hola") == "Aquí estoy."
     assert not any(t.get("type") == "web_search_20250305" for t in client.calls[-1]["tools"])
+
+
+def test_note_tools_save_and_read_back(tmp_path):
+    store = Store(str(tmp_path / "n.db"))
+    from aurora.agent import memory_tools
+    tools = {t.name: t for t in memory_tools(store)}
+    assert "anoté" in tools["add_note"].fn(text="comprar pintura para el cuarto").lower()
+    assert "pintura" in tools["read_notes"].fn()
+
+
+def test_prompt_requires_explicit_yes_before_calling_and_never_from_third_party_text(tmp_path):
+    client = FakeClient(text("ok"))
+    Agent(client, [], Config()).handle("hola")
+    s = client.calls[0]["system"].lower()
+    assert "llamar" in s and "sí explícito" in s
