@@ -33,4 +33,11 @@ class VoicePickTest {
     @Test fun underscoreLocaleIsAccepted() {
         assertEquals("mx", VoicePick.best(listOf(v("mx", "es_MX")))?.name)
     }
+
+    @Test fun voiceStatusDoesNotCryWolfWhileEngineWarmsUpOrWhenSpanishWorks() {
+        assertEquals(VoiceStatus.Kind.LISTED, VoiceStatus.kind(true, 2, true))
+        assertEquals(VoiceStatus.Kind.PREPARING, VoiceStatus.kind(false, 0, false))
+        assertEquals(VoiceStatus.Kind.SYSTEM_SPANISH, VoiceStatus.kind(true, 0, true))
+        assertEquals(VoiceStatus.Kind.MISSING, VoiceStatus.kind(true, 0, false))
+    }
 }

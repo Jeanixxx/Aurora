@@ -236,15 +236,21 @@ class MainActivity : Activity() {
         updateCount()
     }
 
-    /** Estado de la voz de Aurora: cuál se usa y cuántas hay en español. */
-    private fun refreshVoice() {
+    /** Estado de la voz de Aurora. Si el motor aún se está preparando, vuelve a mirar en vez de dar una falsa alarma. */
+    private fun refreshVoice(attempt: Int = 0) {
         val list = AuroraVoice.voices()
-        val name = AuroraVoice.chosenName()
-        if (list.isEmpty()) {
-            setConn(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
-        } else {
-            val i = list.indexOfFirst { it.name == name }.coerceAtLeast(0)
-            setConn(voiceRow, DotState.ON, "Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
+        when (VoiceStatus.kind(AuroraVoice.isReady, list.size, AuroraVoice.spanishWorks())) {
+            VoiceStatus.Kind.LISTED -> {
+                val i = list.indexOfFirst { it.name == AuroraVoice.chosenName() }.coerceAtLeast(0)
+                setConn(voiceRow, DotState.ON, "Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
+            }
+            VoiceStatus.Kind.SYSTEM_SPANISH -> setConn(voiceRow, DotState.ON, "Voz del sistema en español. Gratis")
+            VoiceStatus.Kind.PREPARING -> {
+                setConn(voiceRow, DotState.CHECKING, "Preparando la voz…")
+                if (attempt < 10) chat.postDelayed({ refreshVoice(attempt + 1) }, 1000)
+                else setConn(voiceRow, DotState.WARN, "El motor de voz no respondió. Revisa Ajustes de voz")
+            }
+            VoiceStatus.Kind.MISSING -> setConn(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
         }
     }
 

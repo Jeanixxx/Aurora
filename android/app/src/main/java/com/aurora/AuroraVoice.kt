@@ -58,6 +58,16 @@ object AuroraVoice {
         onSpeaking?.invoke(v)
     }
 
+    val isReady get() = ready
+
+    /** ¿El motor sabe hablar español? Vale aunque no liste voces sueltas (algunos teléfonos las marcan "no instaladas"). */
+    fun spanishWorks(): Boolean {
+        val t = tts ?: return false
+        return listOf(Locale("es", "MX"), Locale("es", "US"), Locale("es", "ES"), Locale("es")).any {
+            runCatching { t.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+        }
+    }
+
     /** Voces en español realmente instaladas, de mejor a peor. */
     fun voices(): List<VoiceInfo> = VoicePick.ranked(installed().map(::info))
 

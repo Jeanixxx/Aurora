@@ -20,3 +20,16 @@ object VoicePick {
 
     fun best(voices: List<VoiceInfo>): VoiceInfo? = ranked(voices).firstOrNull()
 }
+
+/** Qué decir de la voz según lo que el motor de voz reporta. Separado para poder probarlo sin Android. */
+object VoiceStatus {
+    enum class Kind { PREPARING, LISTED, SYSTEM_SPANISH, MISSING }
+
+    /** [listed]: voces en español instaladas; [spanishWorks]: el motor dice que sabe hablar español aunque no las liste. */
+    fun kind(engineReady: Boolean, listed: Int, spanishWorks: Boolean): Kind = when {
+        listed > 0 -> Kind.LISTED
+        !engineReady -> Kind.PREPARING
+        spanishWorks -> Kind.SYSTEM_SPANISH
+        else -> Kind.MISSING
+    }
+}
