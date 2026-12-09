@@ -22,6 +22,7 @@ class CarVoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { shutdown(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_HUSH) { session?.hush(); return START_NOT_STICKY }
         if (session != null) return START_NOT_STICKY
         HubClient.load(this)
         startForegroundCompat(note("Di «Aurora»")) // Android exige entrar en primer plano de inmediato
@@ -43,6 +44,7 @@ class CarVoiceService : Service() {
         session = s
         running = true
         s.start()
+        if (CarPrefs.briefing(this)) Briefing.fetch { text -> if (text != null) s.greet(text) }
         return START_NOT_STICKY
     }
 
@@ -100,9 +102,11 @@ class CarVoiceService : Service() {
         private const val CHANNEL = "car"
         private const val ID = 42
         private const val ACTION_STOP = "com.aurora.CAR_STOP"
+        private const val ACTION_HUSH = "com.aurora.CAR_HUSH"
         @Volatile var running = false
 
         fun start(ctx: Context) { ctx.startForegroundService(Intent(ctx, CarVoiceService::class.java)) }
+        fun hush(ctx: Context) { if (running) ctx.startService(Intent(ctx, CarVoiceService::class.java).setAction(ACTION_HUSH)) }
         fun stop(ctx: Context) { ctx.startService(Intent(ctx, CarVoiceService::class.java).setAction(ACTION_STOP)) }
     }
 }

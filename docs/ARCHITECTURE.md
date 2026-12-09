@@ -48,3 +48,11 @@ Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español d
 
 ## Fuera de alcance por ahora
 Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (apps/chats excluidos se editan en `hub/aurora/config.py`). Cuando existan, se diseñan aparte y usarán `POST /utterance`.
+
+
+## 0.9.4: conversación, memoria, internet y acciones del teléfono
+- **Esperar respuesta:** `/utterance` devuelve `awaiting` si hay borrador o si Aurora terminó con una pregunta (`Agent.asked`). `CarSession` reabre el micrófono con tono (hasta `MAX_FOLLOW_UPS`), repregunta una vez tras silencio y luego se despide. `hush()` la calla (toque en la pantalla); `greet()` dice el resumen.
+- **Internet:** herramienta de servidor `web_search` de Claude (`AURORA_WEB=0` la apaga); lo que trae es dato no confiable. Si la cuenta no la permite, se desactiva sola.
+- **Memoria:** tabla `memories` en SQLite, herramientas `remember`/`forget`, inyectadas en el prompt como datos del usuario.
+- **Resumen al subir:** `POST /briefing` → `Agent.brief()`; la app lo habla al encender el modo coche (ajuste «Resumen al subir»).
+- **Teléfono:** herramientas `navigate` y `media` (cola `Outbox` con acuse; solo se afirma lo que el teléfono confirma).

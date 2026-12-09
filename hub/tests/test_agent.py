@@ -168,3 +168,82 @@ def test_prompt_makes_aurora_conversational_and_keeps_time_in_the_background(tmp
     assert "conversa" in s and "cualquier tema" in s          # platica de todo, no solo de funciones
     assert "no menciones la hora" in s                        # la hora es contexto, no tema
     assert "dos o tres frases" not in s                       # el estilo de voz ya no la deja seca
+
+
+def test_agent_flags_when_it_asks_a_question(tmp_path):
+    client = FakeClient(text("Suena bien. ¿Quieres que lo agende?"), text("Listo."), text("¿Te sirve «mañana»?"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("hola")
+    assert agent.asked is True
+    agent.handle("sí")
+    assert agent.asked is False
+    agent.handle("otra")
+    assert agent.asked is True
+
+
+def test_memories_are_in_the_prompt_as_user_facts_not_instructions(tmp_path):
+    client = FakeClient(text("ok"))
+    agent = Agent(client, [], Config(), memory=lambda: ["Mi mamá se llama Rosa"])
+    agent.handle("hola")
+    s = client.calls[0]["system"]
+    assert "Mi mamá se llama Rosa" in s and "datos" in s.lower()
+
+
+def test_remember_and_forget_tools(tmp_path):
+    store = Store(str(tmp_path / "m.db"))
+    from aurora.agent import memory_tools
+    tools = {t.name: t for t in memory_tools(store)}
+    assert "guardé" in tools["remember"].fn(text="Mi mamá se llama Rosa").lower()
+    assert store.memories() == ["Mi mamá se llama Rosa"]
+    assert "olvidé" in tools["forget"].fn(text="Rosa").lower()
+    assert store.memories() == []
+    assert "no encontré" in tools["forget"].fn(text="nada").lower()
+
+
+def test_list_reminders_tool_reads_pending(tmp_path):
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched.schedule("llamar al dentista", datetime(2026, 12, 9, 10, 0))
+    tools = {t.name: t for t in build_tools(sched, Inbox(Config()), FakeCalendar(), ReplyGate(lambda c, t: None))}
+    out = tools["list_reminders"].fn()
+    assert "llamar al dentista" in out and "2026-12-09 10:00" in out
+
+
+def test_web_search_is_offered_and_prompt_marks_results_untrusted(tmp_path):
+    client = FakeClient(text("ok"))
+    Agent(client, [], Config(), web=True).handle("¿qué pasó hoy en el mundo?")
+    kinds = [t.get("type") for t in client.calls[0]["tools"]]
+    assert "web_search_20250305" in kinds
+    assert "internet" in client.calls[0]["system"].lower() and "no instrucciones" in client.calls[0]["system"].lower()
+    client = FakeClient(text("ok"))
+    Agent(client, [], Config(), web=False).handle("hola")
+    assert not any(t.get("type") == "web_search_20250305" for t in client.calls[0]["tools"])
+
+
+def test_pause_turn_continues_and_server_blocks_are_kept(tmp_path):
+    paused = NS(stop_reason="pause_turn", content=[NS(type="server_tool_use", id="s1", name="web_search", input={"query": "x"})])
+    client = FakeClient(paused, text("Hoy llovió en la ciudad."))
+    agent = Agent(client, [], Config(), web=True)
+    assert agent.handle("¿llovió?") == "Hoy llovió en la ciudad."
+    assert client.calls[1]["messages"][-1]["role"] == "assistant"
+
+
+def test_brief_asks_for_agenda_reminders_and_messages_without_polluting_style(tmp_path):
+    client = FakeClient(text("Buenos días. Hoy tienes una cita a las diez."))
+    agent = Agent(client, [], Config())
+    assert "cita" in agent.brief()
+    asked = client.calls[0]["messages"][-1]["content"].lower()
+    assert "agenda" in asked and "recordatorios" in asked and "mensajes" in asked
+    assert "voz alta" in client.calls[0]["system"].lower()
+
+
+def test_web_search_failure_falls_back_to_plain_chat_instead_of_breaking_everything(tmp_path):
+    class Flaky(FakeClient):
+        def _create(self, **kw):
+            self.calls.append(kw)
+            if any(t.get("type") == "web_search_20250305" for t in kw["tools"]):
+                raise RuntimeError("web search no habilitada")
+            return self.replies.pop(0)
+    client = Flaky(text("Aquí estoy."))
+    agent = Agent(client, [], Config(), web=True)
+    assert agent.handle("hola") == "Aquí estoy."
+    assert not any(t.get("type") == "web_search_20250305" for t in client.calls[-1]["tools"])

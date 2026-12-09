@@ -114,17 +114,72 @@ class CarSessionTest {
         assertEquals(CarState.LISTENING, s.state)
         assertEquals(2, f.listens)
         assertEquals(1, f.log.count { it == "wake.start" }) // la palabra no se reanudó todavía
+        assertEquals(2, f.log.count { it == "beep" })       // suena de nuevo al abrir el micrófono para tu respuesta
         f.onText!!("sí"); f.hubDone!!("Enviado.", false); f.sayDone!!()
         assertEquals(CarState.WAITING, s.state)
         assertEquals(2, f.log.count { it == "wake.start" })
     }
 
-    @Test fun followUpSilenceReturnsToWaiting() {
+    @Test fun followUpSilenceAsksOnceMoreThenGivesUpPolitely() {
         val f = Fakes(); val s = f.session()
         s.start(); f.wakeCb!!(); f.onText!!("x"); f.hubDone!!("¿La envío?", true); f.sayDone!!()
-        f.onText!!(null)
+        f.onText!!(null)                                   // primer silencio: no se rinde, pregunta si sigues ahí
+        assertEquals(CarState.SPEAKING, s.state)
+        assertEquals("¿Sigues ahí? Te escucho.", f.said.last())
+        f.sayDone!!()
+        assertEquals(CarState.LISTENING, s.state)
+        f.onText!!(null)                                   // segundo silencio: se despide sin enviar nada
+        assertEquals(CarState.SPEAKING, s.state)
+        assertTrue(f.said.last().startsWith("Está bien"))
+        f.sayDone!!()
         assertEquals(CarState.WAITING, s.state)
         assertTrue(f.log.contains("focus.release"))
+    }
+
+    @Test fun answeringAfterTheReminderStillWorks() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("x"); f.hubDone!!("¿La envío?", true); f.sayDone!!()
+        f.onText!!(null); f.sayDone!!()
+        f.onText!!("sí")
+        assertEquals("sí", f.hubAsked)
+        f.hubDone!!("Enviado.", false); f.sayDone!!()
+        assertEquals(CarState.WAITING, s.state)
+    }
+
+    @Test fun tapToHushStopsSpeechAndWaitsForTheWakeWord() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); f.onText!!("cuéntame algo"); f.hubDone!!("Había una vez...", false)
+        s.hush()
+        assertTrue(f.log.contains("speaker.stop"))
+        assertEquals(CarState.WAITING, s.state)
+        f.sayDone!!()                                      // un fin de voz tardío no debe romper nada
+        assertEquals(CarState.WAITING, s.state)
+        assertEquals(2, f.log.count { it == "wake.start" })
+    }
+
+    @Test fun hushIsIgnoredWhenNotSpeaking() {
+        val f = Fakes(); val s = f.session()
+        s.start(); s.hush()
+        assertEquals(CarState.WAITING, s.state)
+        assertFalse(f.log.contains("speaker.stop"))
+    }
+
+    @Test fun greetSpeaksTheBriefingThenReturnsToWaiting() {
+        val f = Fakes(); val s = f.session()
+        s.start(); s.greet("Buenos días, hoy tienes una cita.")
+        assertEquals(CarState.SPEAKING, s.state)
+        assertEquals(listOf("Buenos días, hoy tienes una cita."), f.said)
+        assertTrue(f.log.contains("focus.acquire"))
+        f.sayDone!!()
+        assertEquals(CarState.WAITING, s.state)
+    }
+
+    @Test fun greetIsSkippedIfTheUserAlreadySpoke() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!()
+        s.greet("Buenos días")
+        assertTrue(f.said.isEmpty())
+        assertEquals(CarState.LISTENING, s.state)
     }
 
     @Test fun followUpsAreLimited() {

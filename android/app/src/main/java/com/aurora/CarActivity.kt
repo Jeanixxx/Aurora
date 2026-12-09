@@ -48,6 +48,7 @@ class CarActivity : Activity() {
         }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(0xFF05060F.toInt())
+            setOnClickListener { CarVoiceService.hush(this@CarActivity) } // un toque calla a Aurora
             addView(center, FrameLayout.LayoutParams(-1, -1))
             addView(stop, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
         })
@@ -65,13 +66,17 @@ class CarActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        visible = true
         CarBus.listener = { s -> runOnUiThread { show(s) } }
         // el servicio arranca en paralelo: hasta que avise, se muestra «Di Aurora»; solo cierra con su aviso de apagado
         show(CarBus.state.takeIf { it != CarState.STOPPED } ?: CarState.WAITING)
     }
 
     override fun onStop() {
+        visible = false
         CarBus.listener = null
         super.onStop()
     }
+
+    companion object { @Volatile var visible = false }
 }

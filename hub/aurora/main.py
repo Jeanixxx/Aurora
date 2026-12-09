@@ -8,7 +8,8 @@ from datetime import datetime
 import anthropic
 import uvicorn
 
-from .agent import Agent, build_tools
+from .agent import Agent, build_tools, memory_tools
+from .phone_tools import phone_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
 from .config import Config
@@ -34,11 +35,14 @@ def build_app(db_path: str = "aurora.db"):
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
-    sched = Scheduler(Store(db_path), lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
+    store = Store(db_path)
+    sched = Scheduler(store, lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE", "google_token.json"), tz=cfg.timezone)
-    tools = build_tools(sched, inbox, PhoneCalendar(outbox), gate) + notion.tools() + google.tools()
-    agent = Agent(anthropic.Anthropic(), tools, cfg)
+    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + phone_tools(outbox)
+             + notion.tools() + google.tools())
+    web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
+    agent = Agent(anthropic.Anthropic(), tools, cfg, memory=store.memories, web=web)
 
     def loop():
         while True:

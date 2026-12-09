@@ -23,6 +23,10 @@ object CarPrefs {
     fun setLastError(ctx: Context, v: String) { prefs(ctx).edit().putString("car_error", v).apply() }
 
     /** Qué falta para encender el modo coche, o null si todo está listo (con Picovoice o con Vosk). */
+    /** ¿Aurora da un resumen al encender el modo coche? Encendido por defecto. */
+    fun briefing(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).getBoolean("briefing", true)
+    fun setBriefing(ctx: Context, on: Boolean) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).edit().putBoolean("briefing", on).apply()
+
     fun missing(ctx: Context): String? = when {
         WakeEngines.usingPicovoice(ctx) -> null
         VoskModel.ready(ctx) -> null
@@ -91,6 +95,17 @@ class HubAdapter : HubPort {
             val awaiting = r.ok && runCatching { JSONObject(r.body).optBoolean("awaiting", false) }.getOrDefault(false)
             Conversation.add(Conversation.Msg(false, reply, r.ok))
             done(reply, awaiting)
+        }
+    }
+}
+
+/** Pide el resumen al subir al coche; no lo anota como si el usuario hubiera hablado. */
+object Briefing {
+    fun fetch(done: (String?) -> Unit) {
+        HubClient.post("/briefing", "{}") { r ->
+            val text = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrNull() else null
+            if (text != null) Conversation.add(Conversation.Msg(false, text))
+            done(text)
         }
     }
 }

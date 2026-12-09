@@ -145,3 +145,15 @@ def test_other_topic_after_draft_is_answered_and_draft_dropped(tmp_path):
     r = c.post("/utterance", json={"text": "qué notificaciones tengo"}).json()
     assert "Descarté el borrador" in r["reply"] and "No tienes notificaciones." in r["reply"]
     assert r["awaiting"] is False and c.get("/commands").json() == []
+
+
+def test_question_from_aurora_keeps_the_mic_open(tmp_path):
+    c = make(tmp_path, FakeClient(text("Qué buen plan. ¿Te lo agendo?"), text("Listo.")))
+    assert c.post("/utterance", json={"text": "mañana voy al dentista", "voice": True}).json()["awaiting"] is True
+    assert c.post("/utterance", json={"text": "sí", "voice": True}).json()["awaiting"] is False
+
+
+def test_briefing_endpoint_speaks_a_summary_and_is_not_awaiting(tmp_path):
+    c = make(tmp_path, FakeClient(text("Buenos días. Hoy no tienes nada pendiente.")))
+    r = c.post("/briefing").json()
+    assert r == {"reply": "Buenos días. Hoy no tienes nada pendiente.", "awaiting": False}

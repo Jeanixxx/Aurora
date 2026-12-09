@@ -17,7 +17,29 @@ class Store:
             "CREATE TABLE IF NOT EXISTS reminders ("
             "id INTEGER PRIMARY KEY, text TEXT NOT NULL, due TEXT NOT NULL, done INTEGER DEFAULT 0)"
         )
+        self._db.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
         self._db.commit()
+
+    def add_memory(self, text: str) -> None:
+        text = text.strip()
+        if text and text.lower() not in [m.lower() for m in self.memories()]:
+            self._db.execute("INSERT INTO memories (text) VALUES (?)", (text,))
+            self._db.commit()
+
+    def memories(self) -> list[str]:
+        return [t for (t,) in self._db.execute("SELECT text FROM memories ORDER BY id")]
+
+    def forget_memory(self, fragment: str) -> int:
+        frag = fragment.strip().lower()
+        ids = [i for i, t in self._db.execute("SELECT id, text FROM memories") if frag and frag in t.lower()]
+        for i in ids:
+            self._db.execute("DELETE FROM memories WHERE id = ?", (i,))
+        self._db.commit()
+        return len(ids)
+
+    def pending_reminders(self) -> list[Reminder]:
+        rows = self._db.execute("SELECT id, text, due FROM reminders WHERE done = 0 ORDER BY due").fetchall()
+        return [Reminder(i, t, datetime.fromisoformat(d)) for i, t, d in rows]
 
     def add_reminder(self, text: str, due: datetime) -> int:
         cur = self._db.execute("INSERT INTO reminders (text, due) VALUES (?, ?)", (text, due.isoformat()))

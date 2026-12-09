@@ -18,3 +18,6 @@ class Scheduler:
             self._notify(r)
             self._store.mark_done(r.id)
         return len(due)
+
+    def pending(self) -> list[Reminder]:
+        return self._store.pending_reminders()

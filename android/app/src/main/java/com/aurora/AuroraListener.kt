@@ -69,6 +69,14 @@ class AuroraListener : NotificationListenerService() {
                     JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
                 )
             }
+            "navigate" -> {
+                val (ok, detail) = PhoneActions.navigate(applicationContext, c.getString("destination"))
+                report(c.getString("id"), ok, detail)
+            }
+            "media" -> {
+                val (ok, detail) = PhoneActions.media(applicationContext, c.getString("action"))
+                report(c.getString("id"), ok, detail)
+            }
             "speak" -> {
                 val text = c.optString("text")
                 Notifier.reminder(applicationContext, text)

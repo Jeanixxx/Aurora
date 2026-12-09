@@ -16,3 +16,22 @@ def test_done_reminder_not_returned(tmp_path):
     rid = s.add_reminder("x", due)
     s.mark_done(rid)
     assert s.due_reminders(due + timedelta(hours=1)) == []
+
+
+def test_memories_persist_forget_and_dedupe(tmp_path):
+    p = str(tmp_path / "a.db")
+    s = Store(p)
+    s.add_memory("Mi mamá se llama Rosa")
+    s.add_memory("mi mamá se llama rosa")           # repetido: no se guarda dos veces
+    s.add_memory("Prefiere reuniones por la tarde")
+    assert Store(p).memories() == ["Mi mamá se llama Rosa", "Prefiere reuniones por la tarde"]
+    assert s.forget_memory("reuniones") == 1
+    assert s.memories() == ["Mi mamá se llama Rosa"]
+
+
+def test_pending_reminders_lists_only_future_undone(tmp_path):
+    s = Store(str(tmp_path / "a.db"))
+    a = s.add_reminder("a", datetime(2026, 12, 9, 8, 0))
+    s.add_reminder("b", datetime(2026, 12, 9, 9, 0))
+    s.mark_done(a)
+    assert [r.text for r in s.pending_reminders()] == ["b"]

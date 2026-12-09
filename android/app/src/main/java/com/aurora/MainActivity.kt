@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private lateinit var voiceRow: ConnRow
     private lateinit var voiceForm: LinearLayout
     private lateinit var wakeForm: LinearLayout
+    private lateinit var briefPill: TextView
     private lateinit var keyField: EditText
     private lateinit var carToggle: TextView
     private lateinit var connectorRows: LinearLayout
@@ -688,6 +689,11 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         carToggle = pill("Encender modo coche", teal) { toggleCar() }
+        fun briefLabel() = if (CarPrefs.briefing(this)) "Resumen al subir: SÍ" else "Resumen al subir: NO"
+        briefPill = pill(briefLabel(), teal) {
+            CarPrefs.setBriefing(this, !CarPrefs.briefing(this))
+            briefPill.text = briefLabel()
+        }
         wakeForm = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -699,6 +705,7 @@ class MainActivity : Activity() {
                     8,
                 )
             })
+            addView(briefPill)
             addView(carToggle)
         }
         voiceForm = LinearLayout(this).apply {

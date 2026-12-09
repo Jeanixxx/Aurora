@@ -9,7 +9,7 @@ object CarScreen {
         CarState.WAITING -> "Di «Aurora»"
         CarState.LISTENING -> "Te escucho"
         CarState.THINKING -> "Pensando…"
-        CarState.SPEAKING -> ""
+        CarState.SPEAKING -> "Toca para callarme"
         CarState.STOPPED -> ""
     }
 

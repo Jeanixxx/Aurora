@@ -33,10 +33,11 @@ class CarSession(
     private var gen = 0
     private var awaitingNext = false  // el hub espera una contestación: se escucha sin pedir la palabra otra vez
     private var followUps = 0
+    private var silences = 0   // silencios seguidos mientras Aurora esperaba tu respuesta
 
     private fun set(s: CarState) { state = s; onState(s) }
 
-    companion object { const val MAX_FOLLOW_UPS = 2 }
+    companion object { const val MAX_FOLLOW_UPS = 6 }
 
     @Synchronized fun start() {
         if (state != CarState.STOPPED) return
@@ -50,6 +51,7 @@ class CarSession(
         gen++
         awaitingNext = false
         followUps = 0
+        silences = 0
         input.cancel()
         speaker.stop()
         wake.stop()
@@ -70,9 +72,40 @@ class CarSession(
 
     @Synchronized private fun onText(g: Int, text: String?) {
         if (g != gen || state != CarState.LISTENING) return
-        if (text.isNullOrBlank()) { backToWaiting(); return }
+        if (text.isNullOrBlank()) { onSilence(g); return }
+        silences = 0
         set(CarState.THINKING)
         hub.ask(text) { reply, awaiting -> onReply(g, reply, awaiting) }
+    }
+
+    /** Si Aurora esperaba tu respuesta, no se rinde al primer silencio: pregunta si sigues ahí y espera otra vez. */
+    private fun onSilence(g: Int) {
+        if (followUps == 0) { backToWaiting(); return }
+        silences++
+        if (silences == 1) {
+            awaitingNext = true
+            speak(g, "¿Sigues ahí? Te escucho.")
+        } else {
+            awaitingNext = false
+            speak(g, "Está bien, lo dejamos aquí. Dime Aurora cuando quieras.")
+        }
+    }
+
+    /** Un toque en la pantalla calla a Aurora y la deja esperando la palabra. */
+    @Synchronized fun hush() {
+        if (state != CarState.SPEAKING) return
+        gen++
+        speaker.stop()
+        backToWaiting()
+    }
+
+    /** Dice algo por iniciativa propia (el resumen al subir al coche) si nadie está hablando con ella. */
+    @Synchronized fun greet(text: String) {
+        if (state != CarState.WAITING) return
+        wake.stop()
+        focus.acquire()
+        awaitingNext = false
+        speak(gen, text)
     }
 
     @Synchronized private fun onSpeechError(g: Int, msg: String) {
@@ -96,6 +129,7 @@ class CarSession(
         if (awaitingNext && followUps < MAX_FOLLOW_UPS) { // contestar "sí/no" sin decir "Aurora" otra vez
             awaitingNext = false
             followUps++
+            cue.beep() // aviso sonoro: con los ojos en el camino hay que saber que el micrófono se abrió
             set(CarState.LISTENING)
             input.listen({ text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
         } else {
@@ -106,6 +140,7 @@ class CarSession(
     private fun backToWaiting() {
         awaitingNext = false
         followUps = 0
+        silences = 0
         focus.release()
         set(CarState.WAITING)
         wake.start(onWakeFor(gen))
