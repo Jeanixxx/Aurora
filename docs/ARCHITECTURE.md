@@ -68,3 +68,10 @@ Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (a
 - **Confirmación en código:** `ReplyGate` ahora guarda cualquier acción con efecto (`propose`): mensajes y llamadas solo ocurren tras un sí explícito. El modelo solo la propone.
 - **Módulos del hub:** `prompts.py` (textos), `tools.py` (herramientas de agenda/mensajes/memoria), `phone_tools.py` (acciones del teléfono), `agent.py` (bucle y memoria de la conversación), `api.py` (HTTP), `throttle.py`, `env.py`.
 - **Defensas:** límites de entrada, freno a contraseñas equivocadas (429), contraseña mínima, candado en SQLite, poda de `Outbox`, `GET /status`.
+
+## 0.11.0: fase 3 (noche, llave y red)
+- **Tema oscuro automático** (`Palette.kt`): la app sigue el modo del teléfono. Las dos paletas cumplen contraste AA (≥ 4.5) y una prueba lo verifica (`PaletteTest`, con `Contrast.ratio`). Los colores de la aurora no cambian; cambian papel, tinta y superficies. El naranja de estado en texto pasó a #975800 (el anterior no llegaba a 4.5).
+- **Contraseña cifrada** (`TokenCipher.kt`): AES-GCM con una llave del Keystore de Android. Se migra sola desde el guardado anterior. Si el Keystore falla, no se pierde (cae al guardado simple); si la llave desaparece, la app vuelve a pedir la contraseña.
+- **Red** (`HubUrlPolicy.kt`): `http` solo hacia redes privadas o Tailscale; hacia internet pública exige `https`. La app lo explica en vez de fallar callada.
+- **Arranque del hub**: `hub/install-autostart.ps1` crea una tarea programada al iniciar sesión (`-Remove` la quita).
+- Pendiente a propósito: respuestas en streaming (cambia la máquina de estados de `CarSession`, merece fase propia), cacheo de prompt, alertas proactivas de agenda, fijar Actions por SHA y checksum del modelo Vosk.

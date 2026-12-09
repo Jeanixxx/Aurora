@@ -43,7 +43,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(ui.dp(12), ui.dp(9), ui.dp(14), ui.dp(9))
-        background = ui.fill(0xFFFFFFFF.toInt(), 22, Palette.line)
+        background = ui.fill(Palette.surface, 22, Palette.line)
         contentDescription = "Conexiones"
         addView(GlyphView(act).apply {
             glyph = Glyph.NETWORK

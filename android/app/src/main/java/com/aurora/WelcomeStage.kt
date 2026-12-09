@@ -18,7 +18,7 @@ class WelcomeStage(ctx: Context, private val ui: Ui, private val onSuggestion: (
         textSize = 14f
         setTextColor(Palette.ink)
         setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(10))
-        background = ui.fill(0xFFFFFFFF.toInt(), 20, Palette.line)
+        background = ui.fill(Palette.surface, 20, Palette.line)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) }
         setOnClickListener { onSuggestion(text, sendNow) }
     }

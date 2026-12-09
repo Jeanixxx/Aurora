@@ -88,7 +88,7 @@ class AuroraOrb(context: Context) : View(context) {
         // perla luminosa: blanca arriba, con un reflejo lila hacia abajo; y un halo suave alrededor
         body.shader = RadialGradient(
             cx, cy - r * 0.35f, r * 1.4f,
-            intArrayOf(Color.argb(255, 255, 255, 255), Palette.alpha(Palette.lilac, 60)),
+            intArrayOf(Palette.orbCore, Palette.alpha(Palette.lilac, 60)),
             null, Shader.TileMode.CLAMP,
         )
         glow.shader = RadialGradient(

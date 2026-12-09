@@ -138,7 +138,7 @@ class MainActivity : Activity() {
         background = GradientDrawable().apply {
             gradientType = GradientDrawable.RADIAL_GRADIENT
             gradientRadius = ui.dp(size / 2).toFloat()
-            setColors(intArrayOf(Palette.alpha(color, 120), Palette.alpha(color, 0)))
+            setColors(intArrayOf(Palette.alpha(color, Palette.glowAlpha), Palette.alpha(color, 0)))
         }
         layoutParams = FrameLayout.LayoutParams(ui.dp(size), ui.dp(size)).apply { leftMargin = ui.dp(x); topMargin = ui.dp(y) }
     }
@@ -174,10 +174,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubClient.load(this)
+        Palette.follow(this)
         ui = Ui(this)
-        window.statusBarColor = Palette.paper
-        window.navigationBarColor = Palette.dawn
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.paintBars()
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             add(Manifest.permission.RECORD_AUDIO)
