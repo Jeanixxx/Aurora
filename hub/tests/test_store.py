@@ -43,3 +43,16 @@ def test_notes_persist_newest_last_and_are_limited(tmp_path):
     for t in ["idea uno", "idea dos", "idea tres"]:
         s.add_note(t)
     assert Store(p).notes(limit=2) == ["idea dos", "idea tres"]
+
+
+def test_store_is_safe_with_the_scheduler_thread_and_requests_writing_at_once(tmp_path):
+    import threading
+    s = Store(str(tmp_path / "a.db"))
+    def work(n):
+        for i in range(60):
+            s.add_reminder(f"r{n}-{i}", datetime(2026, 12, 9, 8, 0))
+            s.add_memory(f"m{n}-{i}")
+            s.due_reminders(datetime(2030, 1, 1))
+    ts = [threading.Thread(target=work, args=(n,)) for n in range(6)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(s.pending_reminders()) == 360 and len(s.memories()) == 360

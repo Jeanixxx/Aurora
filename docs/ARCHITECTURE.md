@@ -63,3 +63,8 @@ Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (a
 - **Música:** `play_music` usa `MEDIA_PLAY_FROM_SEARCH` (Spotify, YouTube Music…).
 - **Notas:** `add_note`/`read_notes` (SQLite) para pensar en voz alta.
 - Android no deja abrir otras apps desde el fondo: llamadas, música y mapas solo se inician con la pantalla de Aurora a la vista; si no, Aurora lo dice y no finge.
+
+## Endurecimiento (fase 1 de la auditoría total)
+- **Confirmación en código:** `ReplyGate` ahora guarda cualquier acción con efecto (`propose`): mensajes y llamadas solo ocurren tras un sí explícito. El modelo solo la propone.
+- **Módulos del hub:** `prompts.py` (textos), `tools.py` (herramientas de agenda/mensajes/memoria), `phone_tools.py` (acciones del teléfono), `agent.py` (bucle y memoria de la conversación), `api.py` (HTTP), `throttle.py`, `env.py`.
+- **Defensas:** límites de entrada, freno a contraseñas equivocadas (429), contraseña mínima, candado en SQLite, poda de `Outbox`, `GET /status`.

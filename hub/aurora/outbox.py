@@ -8,12 +8,15 @@ class Outbox:
     """Cola de órdenes para el teléfono, con acuse de recibo: el hub no afirma que algo se hizo
     hasta que el teléfono lo reporta."""
 
+    KEEP = 3600.0  # tras una hora ya nadie espera el acuse de una orden: se olvida para no crecer sin fin
+
     def __init__(self, clock=time.monotonic, reply_ttl: float = 30.0):
         self._clock = clock
         self._reply_ttl = reply_ttl
         self._q: deque = deque()
         self._events: dict[str, threading.Event] = {}
         self._results: dict[str, tuple[bool, str]] = {}
+        self._born: dict[str, float] = {}
         self._lock = threading.Lock()
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
@@ -21,6 +24,10 @@ class Outbox:
     def push(self, cmd: dict) -> str:
         cid = uuid.uuid4().hex
         with self._lock:
+            now = self._clock()
+            for old in [c for c, t in self._born.items() if now - t > self.KEEP]:
+                self._born.pop(old); self._events.pop(old, None); self._results.pop(old, None)
+            self._born[cid] = now
             self._events[cid] = threading.Event()
             self._q.append(({**cmd, "id": cid}, self._clock()))
             self.last_id = cid

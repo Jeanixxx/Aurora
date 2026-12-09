@@ -8,7 +8,7 @@ from typing import Callable
 
 import httpx
 
-from .agent import Tool, _obj
+from .tools import Tool, obj as _obj
 from .connectors import ConnectorStatus
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"

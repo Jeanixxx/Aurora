@@ -27,3 +27,13 @@ def test_reminder_commands_survive_while_phone_is_offline():
     ob.push({"type": "speak", "text": "Recordatorio: agua"})
     clk.t = 3600
     assert [c["type"] for c in ob.pop_all()] == ["speak"]
+
+
+def test_old_commands_and_acks_are_pruned_so_memory_does_not_grow_forever():
+    clock = Clock()
+    ob = Outbox(clock=clock)
+    for _ in range(50):
+        ob.push({"type": "speak", "text": "x"})
+    clock.t = 4000                       # más de una hora después
+    ob.push({"type": "speak", "text": "nuevo"})
+    assert len(ob._events) == 1

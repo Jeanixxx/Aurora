@@ -5,7 +5,7 @@ from typing import Callable
 
 import httpx
 
-from .agent import Tool, _obj
+from .tools import Tool, obj as _obj
 from .connectors import ConnectorStatus
 
 BASE = "https://api.notion.com/v1"

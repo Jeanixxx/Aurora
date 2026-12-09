@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
-from aurora.agent import Agent, build_tools
+from aurora.agent import Agent
+from aurora.tools import build_tools
 from aurora.api import create_app
 from aurora.calendar import FakeCalendar
 from aurora.config import Config

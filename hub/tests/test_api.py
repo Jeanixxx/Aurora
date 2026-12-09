@@ -1,9 +1,9 @@
 import threading
-from datetime import datetime
 
 from fastapi.testclient import TestClient
 
-from aurora.agent import Agent, build_tools
+from aurora.agent import Agent
+from aurora.tools import build_tools
 from aurora.api import create_app
 from aurora.calendar import FakeCalendar
 from aurora.config import Config
@@ -42,7 +42,7 @@ def test_commands_returns_reply_after_confirm(tmp_path):
     c = make(tmp_path, client)
     c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
     assert c.get("/commands").json() == []          # aún sin confirmar
-    r = c.post("/utterance", json={"text": "sí"})
+    c.post("/utterance", json={"text": "sí"})
     got = c.get("/commands").json()
     assert [(g["type"], g["chat"], g["text"]) for g in got] == [("reply", "Mamá", "Llego tarde")]
     assert got[0]["id"]
@@ -167,3 +167,22 @@ def test_agent_learns_how_a_draft_ended(tmp_path):
     c.post("/utterance", json={"text": "gracias"})
     texts = [m["content"] for m in client.calls[-1]["messages"] if isinstance(m["content"], str)]
     assert "Enviado." in texts
+
+
+def test_call_needs_the_users_yes_and_reports_the_phones_answer(tmp_path):
+    from aurora.phone_tools import phone_tools
+    client = FakeClient(tool("call", contact="Rosa"), text("¿Llamo a Rosa?"))
+    cfg, outbox = Config(), Outbox()
+    gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
+    orig = outbox.push
+    def push(cmd):
+        cid = orig(cmd)
+        threading.Timer(0.05, lambda: outbox.report(cid, True, "ok")).start()
+        return cid
+    outbox.push = push
+    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3)
+    c = TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.3))
+    first = c.post("/utterance", json={"text": "llama a Rosa", "voice": True}).json()
+    assert first["awaiting"] is True and outbox.pop_all() == []
+    second = c.post("/utterance", json={"text": "sí"}).json()
+    assert second["reply"] == "Llamando a Rosa." and second["awaiting"] is False

@@ -1,7 +1,8 @@
 from datetime import datetime
 from types import SimpleNamespace as NS
 
-from aurora.agent import Agent, build_tools
+from aurora.agent import Agent
+from aurora.tools import build_tools
 from aurora.calendar import FakeCalendar
 from aurora.config import Config
 from aurora.inbox import Inbox, Notification
@@ -140,7 +141,7 @@ def test_system_prompt_treats_notion_as_data_and_requires_truthful_save(tmp_path
 
 
 def test_agent_does_not_claim_saved_when_tool_fails(tmp_path):
-    from aurora.agent import Tool
+    from aurora.tools import Tool
 
     def boom(**kw):
         raise RuntimeError("Notion rechazó la petición (401).")
@@ -191,7 +192,7 @@ def test_memories_are_in_the_prompt_as_user_facts_not_instructions(tmp_path):
 
 def test_remember_and_forget_tools(tmp_path):
     store = Store(str(tmp_path / "m.db"))
-    from aurora.agent import memory_tools
+    from aurora.tools import memory_tools
     tools = {t.name: t for t in memory_tools(store)}
     assert "guardé" in tools["remember"].fn(text="Mi mamá se llama Rosa").lower()
     assert store.memories() == ["Mi mamá se llama Rosa"]
@@ -251,7 +252,7 @@ def test_web_search_failure_falls_back_to_plain_chat_instead_of_breaking_everyth
 
 def test_note_tools_save_and_read_back(tmp_path):
     store = Store(str(tmp_path / "n.db"))
-    from aurora.agent import memory_tools
+    from aurora.tools import memory_tools
     tools = {t.name: t for t in memory_tools(store)}
     assert "anoté" in tools["add_note"].fn(text="comprar pintura para el cuarto").lower()
     assert "pintura" in tools["read_notes"].fn()
@@ -261,7 +262,7 @@ def test_prompt_requires_explicit_yes_before_calling_and_never_from_third_party_
     client = FakeClient(text("ok"))
     Agent(client, [], Config()).handle("hola")
     s = client.calls[0]["system"].lower()
-    assert "llamar" in s and "sí explícito" in s
+    assert "llamar" in s and "cuando el usuario confirma" in s
 
 
 def _roles(messages):

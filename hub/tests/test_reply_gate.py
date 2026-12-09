@@ -59,3 +59,29 @@ def test_pending_draft_expires():
     g.draft("a", "b")
     now[0] = 301
     assert g.pending() is None
+
+
+def test_proposed_action_runs_only_after_an_explicit_yes():
+    ran = []
+    g = ReplyGate(lambda c, t: None)
+    assert g.propose("¿Llamo a Rosa?", lambda: ran.append(1) or "id1", ok="Llamando.", fail="No pude llamar") == "¿Llamo a Rosa?"
+    assert g.answer("sí por favor") == "sent" and ran == [1] and g.last_run_id == "id1"
+    assert (g.last_ok, g.last_fail) == ("Llamando.", "No pude llamar")
+
+
+def test_proposed_action_is_dropped_on_no_or_other_topic_and_never_runs():
+    ran = []
+    for answer, kind in [("no", "cancelled"), ("mejor dime la hora", "other"), ("sí pero a otra persona", "other")]:
+        g = ReplyGate(lambda c, t: None)
+        g.propose("¿Llamo?", lambda: ran.append(1) or "x")
+        assert g.answer(answer) == kind
+    assert ran == []
+
+
+def test_proposed_action_expires():
+    now = [0.0]
+    ran = []
+    g = ReplyGate(lambda c, t: None, clock=lambda: now[0], ttl=60)
+    g.propose("¿Llamo?", lambda: ran.append(1) or "x")
+    now[0] = 61
+    assert g.pending() is None and g.answer("sí") == "other" and ran == []

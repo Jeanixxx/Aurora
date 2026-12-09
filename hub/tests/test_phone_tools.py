@@ -5,7 +5,8 @@ from aurora.phone_tools import phone_tools
 
 
 def tools(outbox, wait=0.3):
-    return {t.name: t for t in phone_tools(outbox, wait=wait)}
+    from aurora.reply_gate import ReplyGate
+    return {t.name: t for t in phone_tools(outbox, ReplyGate(lambda c, t: None), wait=wait)}
 
 
 def answer(outbox, ok, detail=""):
@@ -40,16 +41,17 @@ def test_media_accepts_only_known_actions():
     assert "no entiendo" in t.fn(action="borrar todo").lower()
 
 
-def test_call_goes_to_the_phone_and_reports_ambiguity_honestly():
+def test_call_only_proposes_and_the_gate_places_it_after_a_yes():
+    from aurora.reply_gate import ReplyGate
     o = Outbox()
-    answer(o, True)
-    assert "llamando" in tools(o)["call"].fn(contact="Rosa").lower()
+    gate = ReplyGate(lambda c, t: None)
+    t = {x.name: x for x in phone_tools(o, gate=gate)}
+    out = t["call"].fn(contact="Rosa")
+    assert "¿Llamo a Rosa?" in out and "NO" in out        # el modelo ve que aún no se llamó
+    assert o.pop_all() == []                               # nada llega al teléfono sin confirmar
+    assert gate.answer("sí") == "sent"
     cmd = o.pop_all()[0]
-    assert cmd["type"] == "call" and cmd["contact"] == "Rosa"
-    o = Outbox()
-    answer(o, False, "hay varios: Rosa López, Rosa Pérez")
-    out = tools(o)["call"].fn(contact="Rosa")
-    assert "no pude" in out.lower() and "Rosa Pérez" in out
+    assert cmd["type"] == "call" and cmd["contact"] == "Rosa" and gate.last_run_id == cmd["id"]
 
 
 def test_play_music_sends_the_search():

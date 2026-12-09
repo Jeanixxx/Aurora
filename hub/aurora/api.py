@@ -2,26 +2,29 @@ import hmac
 import threading
 from datetime import datetime
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel
+import time
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from .agent import Agent
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .outbox import Outbox
 from .reply_gate import ReplyGate
+from .throttle import AuthThrottle
 
 
 class NotificationIn(BaseModel):
-    app: str
-    chat: str | None = None
-    text: str | None = None
-    key: str
+    app: str = Field(max_length=200)
+    chat: str | None = Field(default=None, max_length=300)
+    text: str | None = Field(default=None, max_length=4000)
+    key: str = Field(max_length=500)
     ts: datetime
 
 
 class Utterance(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=2000)
     voice: bool = False  # la respuesta se leerá en voz alta
 
 
@@ -32,9 +35,17 @@ class ResultIn(BaseModel):
 
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
-               result_timeout: float = 12.0, connectors: list[Connector] = ()) -> FastAPI:
-    def auth(authorization: str | None = Header(default=None)):
-        if token is not None and not hmac.compare_digest(authorization or "", f"Bearer {token}"):
+               result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None) -> FastAPI:
+    throttle, started = AuthThrottle(), time.monotonic()
+
+    def auth(request: Request, authorization: str | None = Header(default=None)):
+        who = request.client.host if request.client else "?"
+        if token is None:
+            return
+        if throttle.blocked(who):
+            raise HTTPException(status_code=429, detail="demasiados intentos; espera un minuto")
+        if not hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):
+            throttle.failed(who)
             raise HTTPException(status_code=401, detail="token inválido")
 
     api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)])
@@ -42,6 +53,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     @api.get("/ping")
     def ping():
         return {"ok": True}
+
+    @api.get("/status")
+    def status():
+        return {"ok": True, "uptime_s": int(time.monotonic() - started), **(info or {})}
 
     @api.get("/connectors")
     def list_connectors():
@@ -91,11 +106,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada."), False
             if kind == "sent":
-                res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
+                res = outbox.wait(gate.last_run_id or outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
                 if res is None:
-                    return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."), False
+                    return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
-                return _noted(u, "Enviado." if ok else f"No pude enviarlo: {detail}"), False
+                return _noted(u, gate.last_ok if ok else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
         reply = agent.handle(u.text, voice=u.voice)
         return (f"Descarté el borrador. {reply}" if dropped else reply), agent.asked

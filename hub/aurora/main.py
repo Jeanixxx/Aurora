@@ -8,11 +8,13 @@ from datetime import datetime
 import anthropic
 import uvicorn
 
-from .agent import Agent, build_tools, memory_tools
+from .agent import Agent
+from .tools import build_tools, memory_tools
 from .phone_tools import phone_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
 from .config import Config
+from .env import load_env
 from .google import GoogleConnector
 from .inbox import Inbox
 from .notion import NotionConnector
@@ -30,7 +32,12 @@ def _require(name: str, hint: str) -> str:
 
 
 def build_app(db_path: str = "aurora.db"):
-    token = _require("AURORA_TOKEN", 'En PowerShell: $env:AURORA_TOKEN = Read-Host "Contraseña del hub"')
+    load_env(os.path.join(os.path.dirname(os.path.abspath(db_path)), ".env"))  # opcional: hub/.env con las claves
+    token = _require("AURORA_TOKEN", 'En PowerShell: $env:AURORA_TOKEN = Read-Host "Contraseña del hub" (o ponla en hub/.env)')
+    if not token.isascii():
+        raise SystemExit("La contraseña del hub debe ir sin acentos ni ñ (viaja en una cabecera HTTP).")
+    if len(token) < 8:
+        raise SystemExit("La contraseña del hub (AURORA_TOKEN) es muy corta: usa al menos 8 caracteres.")
     _require("ANTHROPIC_API_KEY", 'En PowerShell: $env:ANTHROPIC_API_KEY = Read-Host "Clave de Claude"')
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
@@ -39,7 +46,7 @@ def build_app(db_path: str = "aurora.db"):
     sched = Scheduler(store, lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE", "google_token.json"), tz=cfg.timezone)
-    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + phone_tools(outbox)
+    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + phone_tools(outbox, gate)
              + notion.tools() + google.tools())
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     agent = Agent(anthropic.Anthropic(), tools, cfg, memory=store.memories, web=web)
@@ -53,7 +60,8 @@ def build_app(db_path: str = "aurora.db"):
             time.sleep(15)
 
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google])  # obligatorio: el hub escucha en la red local
+    return create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google],
+                      info={"model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
 
 
 if __name__ == "__main__":
