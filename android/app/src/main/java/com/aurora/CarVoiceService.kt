@@ -34,7 +34,7 @@ class CarVoiceService : Service() {
         }
         CarPrefs.setLastError(this, "")
         val s = CarSession(
-            PorcupineWake(this) { problem ->
+            WakeEngines.create(this) { problem ->
                 CarPrefs.setLastError(this, problem)
                 shutdown()
             },
@@ -60,6 +60,7 @@ class CarVoiceService : Service() {
     private fun shutdown() {
         session?.stop()
         session = null
+        VoskWake.release()
         running = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

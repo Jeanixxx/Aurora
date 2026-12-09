@@ -40,7 +40,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 `ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`).
 
 ## Datos en el teléfono
-Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
+Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
 
 ## Pruebas
 - Hub: `cd hub && python -m pytest` (CI: `.github/workflows/hub.yml`).

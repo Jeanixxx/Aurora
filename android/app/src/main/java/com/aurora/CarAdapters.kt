@@ -22,11 +22,12 @@ object CarPrefs {
     fun lastError(ctx: Context): String = prefs(ctx).getString("car_error", "") ?: ""
     fun setLastError(ctx: Context, v: String) { prefs(ctx).edit().putString("car_error", v).apply() }
 
-    /** Qué falta para encender el modo coche, o null si todo está listo. */
+    /** Qué falta para encender el modo coche, o null si todo está listo (con Picovoice o con Vosk). */
     fun missing(ctx: Context): String? = when {
-        accessKey(ctx).isEmpty() -> "Falta la clave de Picovoice"
-        !hasKeyword(ctx) -> "Falta el archivo de la palabra"
-        else -> null
+        WakeEngines.usingPicovoice(ctx) -> null
+        VoskModel.ready(ctx) -> null
+        VoskModel.downloading -> "Descargando la voz de la palabra: ${VoskModel.progress}%"
+        else -> "Falta descargar la voz de la palabra (40 MB)"
     }
 }
 

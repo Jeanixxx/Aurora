@@ -252,12 +252,29 @@ class MainActivity : Activity() {
         val err = CarPrefs.lastError(this)
         val missing = CarPrefs.missing(this)
         when {
-            CarVoiceService.running -> setConn(wakeRow, DotState.ON, "Escuchando «Aurora»")
+            CarVoiceService.running -> setConn(wakeRow, DotState.ON,
+                if (WakeEngines.usingPicovoice(this)) "Escuchando «Aurora» (Picovoice)" else "Escuchando «Aurora» (Vosk, sin cuenta)")
             err.isNotEmpty() -> setConn(wakeRow, DotState.WARN, err)
             missing != null -> setConn(wakeRow, DotState.WARN, missing)
             else -> setConn(wakeRow, DotState.WARN, "Apagado. Tócala para encenderla")
         }
         carToggle.text = if (CarVoiceService.running) "Apagar modo coche" else "Encender modo coche"
+    }
+
+    /** Baja el modelo de Vosk y refresca el estado mientras avanza. */
+    private fun downloadWakeVoice() {
+        if (VoskModel.ready(this) || VoskModel.downloading) { refreshWake(); return }
+        CarPrefs.setLastError(this, "")
+        VoskModel.download(applicationContext)
+        fun tick() {
+            runOnUiThread {
+                if (VoskModel.progress == -2) CarPrefs.setLastError(this, VoskModel.lastError)
+                else if (VoskModel.ready(this)) CarPrefs.setLastError(this, "")
+                refreshWake()
+                if (VoskModel.downloading) carToggle.postDelayed({ tick() }, 700)
+            }
+        }
+        tick()
     }
 
     private fun toggleCar() {
@@ -666,13 +683,14 @@ class MainActivity : Activity() {
         micRow = connRow(Glyph.MIC, "Micrófono") {
             askPermission("mic", arrayOf(Manifest.permission.RECORD_AUDIO), 2)
         }
-        keyField = field("Clave de Picovoice (AccessKey)", CarPrefs.accessKey(this)).apply {
+        keyField = field("Opcional: clave de Picovoice (más preciso)", CarPrefs.accessKey(this)).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         carToggle = pill("Encender modo coche", teal) { toggleCar() }
         wakeForm = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            addView(pill("Descargar la voz de la palabra (40 MB, gratis)", pink) { downloadWakeVoice() })
             addView(keyField)
             addView(pill("Elegir archivo de la palabra", violet) {
                 startActivityForResult(
