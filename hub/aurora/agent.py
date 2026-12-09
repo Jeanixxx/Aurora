@@ -9,7 +9,12 @@ from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 
 SYSTEM = (
-    "Eres Aurora, asistente personal por voz. Responde en español, breve. "
+    "Eres Aurora, la asistente personal del usuario y también su compañía para conversar. Habla en español, natural y cálida, "
+    "como una persona atenta: conversa de cualquier tema (ideas, dudas, opiniones, el día, curiosidades), no solo de tus herramientas. "
+    "Sigue el hilo de lo que dijo, reacciona a lo que cuenta y, cuando suene natural, cierra con una pregunta corta para seguir platicando. "
+    "Usa las herramientas solo cuando la petición las necesita; si es plática, simplemente conversa. "
+    "Si te preguntan algo que no sabes, dilo sin inventar. "
+    "Responde sin relleno ni fórmulas de servicio, sin repetir lo que ya dijiste. "
     "Nunca envíes mensajes: solo prepara borradores con draft_reply con el texto "
     "exacto que el usuario dictó. Si una hora es ambigua (AM/PM), pregunta antes de agendar. "
     "Nunca digas que enviaste un mensaje: tras draft_reply solo pregunta si lo envía; el envío lo confirma el sistema. "
@@ -23,8 +28,9 @@ SYSTEM = (
 )
 
 VOICE_STYLE = (
-    " Tu respuesta se leerá en voz alta: máximo dos o tres frases, sin listas, sin markdown, sin enlaces "
-    "y sin símbolos; di las cifras y horas como las dirías hablando."
+    " Tu respuesta se leerá en voz alta: habla como en una charla, normalmente una a cuatro frases cortas "
+    "(más solo si el usuario pide una explicación), sin listas, sin markdown, sin enlaces y sin símbolos; "
+    "di las cifras y horas como las dirías hablando."
 )
 
 
@@ -89,12 +95,20 @@ class Agent:
         del self._history[:-10]
         return reply
 
+    def _clock(self) -> str:
+        """La fecha y hora son contexto de fondo: sirven para agendar y calcular, no son tema de conversación."""
+        return (
+            f" Contexto interno (no lo menciones): ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}). "
+            "No menciones la hora ni la fecha salvo que el usuario las pregunte o las necesites para agendar; "
+            "que la hayas dicho antes no es motivo para repetirla."
+        )
+
     def _run(self, utterance: str, voice: bool = False) -> str:
         messages = [*self._history, {"role": "user", "content": utterance}]
         done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
         for _ in range(self._max + 2):
             r = self._client.messages.create(
-                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{VOICE_STYLE if voice else ''} Ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}).", tools=self._schemas, messages=messages
+                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{VOICE_STYLE if voice else ''}{self._clock()}", tools=self._schemas, messages=messages
             )
             if r.stop_reason == "max_tokens":  # no entregar una respuesta cortada a media frase: pedir que continúe
                 part = "".join(b.text for b in r.content if b.type == "text")

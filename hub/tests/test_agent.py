@@ -159,3 +159,12 @@ def test_system_prompt_covers_gmail_drive_as_untrusted_and_drafts_only(tmp_path)
     agent.handle("hola")
     s = client.calls[0]["system"].lower()
     assert "gmail" in s and "drive" in s and "borrador" in s
+
+
+def test_prompt_makes_aurora_conversational_and_keeps_time_in_the_background(tmp_path):
+    client = FakeClient(text("ok"))
+    Agent(client, [], Config(), now=lambda: datetime(2026, 12, 8, 21, 30)).handle("cuéntame algo", voice=True)
+    s = client.calls[0]["system"].lower()
+    assert "conversa" in s and "cualquier tema" in s          # platica de todo, no solo de funciones
+    assert "no menciones la hora" in s                        # la hora es contexto, no tema
+    assert "dos o tres frases" not in s                       # el estilo de voz ya no la deja seca

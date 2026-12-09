@@ -30,6 +30,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".CarActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:screenOrientation="unspecified" />
+
         <service
             android:name=".CarVoiceService"
             android:exported="false"

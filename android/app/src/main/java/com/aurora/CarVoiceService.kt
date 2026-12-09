@@ -47,6 +47,7 @@ class CarVoiceService : Service() {
     }
 
     private fun update(state: CarState) {
+        CarBus.publish(state)
         val text = when (state) {
             CarState.WAITING -> "Di «Aurora»"
             CarState.LISTENING -> "Te escucho…"
@@ -62,6 +63,7 @@ class CarVoiceService : Service() {
         session = null
         VoskWake.release()
         running = false
+        CarBus.publish(CarState.STOPPED)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -83,7 +85,7 @@ class CarVoiceService : Service() {
             this, 0, Intent(this, CarVoiceService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 1, Intent(this, CarActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setContentTitle("Aurora, modo coche")
             .setContentText(text)

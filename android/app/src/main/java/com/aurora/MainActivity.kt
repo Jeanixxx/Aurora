@@ -289,6 +289,7 @@ class MainActivity : Activity() {
         if (!granted(Manifest.permission.RECORD_AUDIO)) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2); return }
         CarPrefs.setLastError(this, "")
         CarVoiceService.start(this)
+        startActivity(Intent(this, CarActivity::class.java))
         carToggle.postDelayed({ refreshWake(); refreshStatus() }, 900)
     }
 
