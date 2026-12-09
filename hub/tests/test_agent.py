@@ -262,3 +262,63 @@ def test_prompt_requires_explicit_yes_before_calling_and_never_from_third_party_
     Agent(client, [], Config()).handle("hola")
     s = client.calls[0]["system"].lower()
     assert "llamar" in s and "sí explícito" in s
+
+
+def _roles(messages):
+    return [(m["role"], [b["type"] if isinstance(b, dict) else b.type for b in m["content"]] if isinstance(m["content"], list) else "text") for m in messages]
+
+
+def test_history_keeps_the_real_tool_trace_so_aurora_does_not_doubt_herself(tmp_path):
+    client = FakeClient(tool("set_reminder", text="x", due_iso="2026-12-11T09:00:00"), text("Listo."), text("ok"))
+    agent, *_ = world(tmp_path, client)
+    agent.handle("recuérdame x el viernes")
+    agent.handle("gracias")
+    msgs = client.calls[2]["messages"]
+    kinds = _roles(msgs)
+    assert ("assistant", ["tool_use"]) in kinds and ("user", ["tool_result"]) in kinds
+    result = next(m for m in msgs if isinstance(m["content"], list) and m["content"][0].get("type") == "tool_result")
+    assert "Recordatorio creado" in result["content"][0]["content"]
+
+
+def test_old_turns_are_dropped_whole_never_splitting_tool_calls_from_results(tmp_path):
+    replies = []
+    for _ in range(12):
+        replies += [tool("read_notifications"), text("nada")]
+    client = FakeClient(*replies, text("fin"))
+    agent, *_ = world(tmp_path, client)
+    for i in range(12):
+        agent.handle(f"turno {i}")
+    agent.handle("último")
+    msgs = client.calls[-1]["messages"]
+    assert msgs[0]["role"] == "user" and isinstance(msgs[0]["content"], str)
+    for i, m in enumerate(msgs):
+        if isinstance(m["content"], list) and m["content"] and m["content"][0].get("type") == "tool_use":
+            assert msgs[i + 1]["content"][0]["type"] == "tool_result"
+    assert len(msgs) < 40
+
+
+def test_huge_tool_results_are_trimmed_in_history(tmp_path):
+    client = FakeClient(tool("read_notifications"), text("hecho"), text("ok"))
+    agent, _, inbox, *_ = world(tmp_path, client)
+    for i in range(300):
+        inbox.ingest(Notification("wa", f"chat{i}", "x" * 50, f"k{i}", datetime(2026, 12, 8)))
+    agent.handle("mis mensajes")
+    agent.handle("otra")
+    res = next(m for m in client.calls[2]["messages"] if isinstance(m["content"], list) and m["content"][0].get("type") == "tool_result")
+    assert len(res["content"][0]["content"]) <= 1600
+
+
+def test_prompt_demands_consistency_with_what_was_already_done(tmp_path):
+    client = FakeClient(text("ok"))
+    Agent(client, [], Config()).handle("hola")
+    s = client.calls[0]["system"].lower()
+    assert "coherente" in s and "no te corrijas" in s
+
+
+def test_remember_turn_adds_outcomes_that_did_not_go_through_the_model(tmp_path):
+    client = FakeClient(text("ok"))
+    agent = Agent(client, [], Config())
+    agent.remember_turn("sí", "Enviado.")
+    agent.handle("hola")
+    msgs = client.calls[0]["messages"]
+    assert msgs[0] == {"role": "user", "content": "sí"} and msgs[1] == {"role": "assistant", "content": "Enviado."}

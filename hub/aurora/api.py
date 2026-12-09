@@ -80,18 +80,22 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         with lock:
             return {"reply": agent.brief(), "awaiting": False}
 
+    def _noted(u: Utterance, reply: str) -> str:
+        agent.remember_turn(u.text, reply)  # el agente debe saber cómo terminó el borrador para no contradecirse luego
+        return reply
+
     def _answer(u: Utterance) -> tuple[str, bool]:
         dropped = False
         if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
             kind = gate.answer(u.text)
             if kind == "cancelled":
-                return "Cancelado, no envié nada.", False
+                return _noted(u, "Cancelado, no envié nada."), False
             if kind == "sent":
                 res = outbox.wait(outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
                 if res is None:
-                    return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado.", False
+                    return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya enviado."), False
                 ok, detail = res
-                return ("Enviado." if ok else f"No pude enviarlo: {detail}"), False
+                return _noted(u, "Enviado." if ok else f"No pude enviarlo: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
         reply = agent.handle(u.text, voice=u.voice)
         return (f"Descarté el borrador. {reply}" if dropped else reply), agent.asked

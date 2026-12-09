@@ -157,3 +157,13 @@ def test_briefing_endpoint_speaks_a_summary_and_is_not_awaiting(tmp_path):
     c = make(tmp_path, FakeClient(text("Buenos días. Hoy no tienes nada pendiente.")))
     r = c.post("/briefing").json()
     assert r == {"reply": "Buenos días. Hoy no tienes nada pendiente.", "awaiting": False}
+
+
+def test_agent_learns_how_a_draft_ended(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"), text("De nada."))
+    c = make(tmp_path, client, report=(True, "ok"))
+    c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
+    c.post("/utterance", json={"text": "sí"})
+    c.post("/utterance", json={"text": "gracias"})
+    texts = [m["content"] for m in client.calls[-1]["messages"] if isinstance(m["content"], str)]
+    assert "Enviado." in texts

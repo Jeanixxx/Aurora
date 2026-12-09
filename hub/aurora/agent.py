@@ -15,6 +15,9 @@ SYSTEM = (
     "Sigue el hilo de lo que dijo, reacciona a lo que cuenta y, cuando suene natural, cierra con una pregunta corta para seguir platicando. "
     "Usa las herramientas solo cuando la petición las necesita; si es plática, simplemente conversa. "
     "Si te preguntan algo que no sabes, dilo sin inventar. "
+    "Sé coherente: tu conversación anterior incluye las herramientas que de verdad usaste y sus resultados; lo que hiciste y dijiste "
+    "antes fue real. No te corrijas por costumbre ni digas que algo anterior «no era real»; corrígete solo ante un error concreto que veas "
+    "en los resultados, y entonces hazlo en una frase. Mantén siempre el mismo carácter, nombre y tono. "
     "Responde sin relleno ni fórmulas de servicio, sin repetir lo que ya dijiste. "
     "Nunca envíes mensajes: solo prepara borradores con draft_reply con el texto "
     "exacto que el usuario dictó. Si una hora es ambigua (AM/PM), pregunta antes de agendar. "
@@ -50,6 +53,9 @@ BRIEF_PROMPT = (
     "Voy a empezar a manejar. Dame mi resumen breve: la agenda de hoy, mis recordatorios pendientes y si hay mensajes "
     "sin leer. Usa tus herramientas, sé natural y cálida, y si no hay nada de algo no lo menciones."
 )
+
+RESULT_KEEP = 1500   # lo que se conserva de cada resultado de herramienta en la memoria de la conversación
+KEEP_TURNS = 8       # turnos completos que Aurora recuerda (cada uno con sus herramientas)
 
 VOICE_STYLE = (
     " Tu respuesta se leerá en voz alta: habla como en una charla, normalmente una a cuatro frases cortas "
@@ -135,6 +141,20 @@ def memory_tools(store) -> list[Tool]:
     ]
 
 
+def _plain(content) -> list[dict]:
+    """Bloques de un turno en forma simple y reenviable: texto y herramientas propias (sin bloques internos del servidor)."""
+    out = []
+    for b in content:
+        d = b if isinstance(b, dict) else {k: getattr(b, k) for k in ("type", "text", "id", "name", "input") if hasattr(b, k)}
+        if d.get("type") == "text":
+            out.append({"type": "text", "text": d["text"]})
+        elif d.get("type") == "tool_use":
+            out.append({"type": "tool_use", "id": d["id"], "name": d["name"], "input": d["input"]})
+        elif d.get("type") == "tool_result":
+            out.append({**d, "content": str(d["content"])[:RESULT_KEEP]})
+    return out
+
+
 class Agent:
     def __init__(self, client, tools: list[Tool], config: Config, max_steps: int = 6, now: Callable[[], datetime] = datetime.now,
                  memory: Callable[[], list[str]] | None = None, web: bool = False):
@@ -142,7 +162,8 @@ class Agent:
         self._memory = memory
         self._web = web
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
-        self._history: list[dict] = []
+        self._trace: list[dict] = []
+        self._turns: list[list[dict]] = []  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
         if web:
@@ -167,9 +188,14 @@ class Agent:
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
             return f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
         self.asked = reply.rstrip().rstrip("\"»”)").endswith("?")
-        self._history += [{"role": "user", "content": remembered_as or utterance}, {"role": "assistant", "content": reply}]
-        del self._history[:-10]
+        self._turns.append([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
+        del self._turns[:-KEEP_TURNS]
         return reply
+
+    def remember_turn(self, user: str, reply: str) -> None:
+        """Anota un intercambio que no pasó por el modelo (p. ej. «sí» → «Enviado.») para que no se contradiga después."""
+        self._turns.append([{"role": "user", "content": user}, {"role": "assistant", "content": reply}])
+        del self._turns[:-KEEP_TURNS]
 
     def _known(self) -> str:
         facts = self._memory() if self._memory else []
@@ -184,7 +210,8 @@ class Agent:
         )
 
     def _run(self, utterance: str, voice: bool = False) -> str:
-        messages = [*self._history, {"role": "user", "content": utterance}]
+        messages = [m for turn in self._turns for m in turn] + [{"role": "user", "content": utterance}]
+        self._trace: list[dict] = []
         done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
         for _ in range(self._max + 2):
             r = self._client.messages.create(
@@ -201,6 +228,7 @@ class Agent:
             if r.stop_reason != "tool_use":
                 return done + "".join(b.text for b in r.content if b.type == "text")
             messages.append({"role": "assistant", "content": r.content})
+            self._trace.append({"role": "assistant", "content": _plain(r.content)})
             results = []
             for b in r.content:
                 if b.type != "tool_use":
@@ -211,4 +239,5 @@ class Agent:
                     out = f"Error: {e}"
                 results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
             messages.append({"role": "user", "content": results})
+            self._trace.append({"role": "user", "content": _plain(results)})
         return "No pude completar eso."
