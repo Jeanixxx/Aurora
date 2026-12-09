@@ -1,0 +1,358 @@
+package com.aurora
+
+import android.Manifest
+import android.animation.LayoutTransition
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * Todo lo que Aurora necesita para funcionar, en una sola tarjeta: una fila por servicio con su estado
+ * (hub, notificaciones, calendario, micrófono, voz, palabra «Aurora» y los conectores que informe el hub).
+ */
+class ConnectionsPanel(private val act: Activity, private val ui: Ui, private val onChanged: () -> Unit) {
+    private class Row(val root: View, val dot: StatusDot, val status: TextView)
+
+    companion object {
+        const val REQ_MIC = 2
+        const val REQ_CAL = 3
+        const val REQ_CALLS = 4
+        const val REQ_KEYWORD_FILE = 8
+    }
+
+    private val extraRows = mutableListOf<Row>()
+    private val deniedOnce = mutableSetOf<String>()
+
+    private val countText = TextView(act).apply {
+        text = "0 de 6"
+        textSize = 13f
+        setTextColor(Palette.ink)
+        setPadding(ui.dp(6), 0, 0, 0)
+    }
+    val chip = LinearLayout(act).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(ui.dp(12), ui.dp(9), ui.dp(14), ui.dp(9))
+        background = ui.fill(0xFFFFFFFF.toInt(), 22, Palette.line)
+        contentDescription = "Conexiones"
+        addView(GlyphView(act).apply {
+            glyph = Glyph.NETWORK
+            tint = Palette.ink
+            layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18))
+        })
+        addView(countText)
+        setOnClickListener { toggle() }
+    }
+
+    // ---- formularios
+
+    private val urlField = ui.field("http://nombre-del-hub:8765", HubClient.base)
+    private val tokenField = ui.field("Contraseña del hub", HubClient.token)
+    private val keyField: EditText = ui.field("Opcional: clave de Picovoice (más preciso)", CarPrefs.accessKey(act)).apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    }
+    private val carToggle = ui.button("Encender modo coche", Palette.mint, primary = true) { toggleCar() }
+    private val briefPill: TextView = ui.button(briefLabel(), Palette.mint) {
+        CarPrefs.setBriefing(act, !CarPrefs.briefing(act))
+        briefPill.text = briefLabel()
+    }
+
+    private fun briefLabel() = if (CarPrefs.briefing(act)) "Resumen al subir: sí" else "Resumen al subir: no"
+
+    private val hubForm = form(
+        HubClient.token.isEmpty(),
+        urlField, tokenField,
+        ui.button("Guardar y probar conexión", Palette.mint, primary = true) {
+            HubClient.save(act, urlField.text.toString().trim(), tokenField.text.toString().trim())
+            refresh()
+        },
+    )
+    private val voiceForm = form(
+        false,
+        ui.button("Probar voz", Palette.mint) { AuroraVoice.sample() },
+        ui.button("Siguiente voz", Palette.lilac) { AuroraVoice.next(); refreshVoice(); AuroraVoice.sample() },
+        ui.button("Descargar más voces", Palette.rose) {
+            runCatching { act.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                .onFailure { act.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        },
+    )
+    private val wakeForm = form(
+        false,
+        ui.button("Descargar la voz de la palabra (40 MB, gratis)", Palette.rose) { downloadWakeVoice() },
+        keyField,
+        ui.button("Elegir archivo de la palabra", Palette.lilac) {
+            act.startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                REQ_KEYWORD_FILE,
+            )
+        },
+        ui.button("Permitir llamadas y contactos", Palette.lilac) {
+            askPermission("calls", arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), REQ_CALLS)
+        },
+        briefPill,
+        carToggle,
+    )
+
+    private fun form(visible: Boolean, vararg views: View) = LinearLayout(act).apply {
+        orientation = LinearLayout.VERTICAL
+        this.visibility = if (visible) View.VISIBLE else View.GONE
+        views.forEach { addView(it) }
+    }
+
+    private fun toggleForm(f: View) { f.visibility = if (f.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+
+    // ---- filas
+
+    private val hubRow = row(Glyph.NETWORK, "Hub de Aurora") { toggleForm(hubForm) }
+    private val notifRow = row(Glyph.BELL, "Notificaciones") { act.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    private val calRow = row(Glyph.CALENDAR, "Calendario") {
+        askPermission("cal", arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), REQ_CAL)
+    }
+    private val micRow = row(Glyph.MIC, "Micrófono") { askPermission("mic", arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC) }
+    private val voiceRow = row(Glyph.VOICE, "Voz de Aurora") {
+        if (AuroraVoice.failed) AuroraVoice.retry()
+        refreshVoice()
+        toggleForm(voiceForm)
+    }
+    private val wakeRow = row(Glyph.MIC, "Palabra «Aurora»") { toggleForm(wakeForm) }
+    private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow) + extraRows
+
+    private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
+        val tile = GlyphView(act).apply {
+            this.glyph = glyph
+            tint = Palette.ink
+            setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
+            background = ui.fill(Palette.alpha(Palette.lilac, 40), 12)
+            layoutParams = LinearLayout.LayoutParams(ui.dp(40), ui.dp(40))
+        }
+        val nameTv = TextView(act).apply { text = name; textSize = 15f; setTextColor(Palette.ink); typeface = ui.medium }
+        val status = TextView(act).apply { textSize = 12f; setTextColor(Palette.mist) }
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(nameTv)
+            addView(status)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(12) }
+        }
+        val dot = StatusDot(act).apply { layoutParams = LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)) }
+        val root = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(2), ui.dp(8), ui.dp(2), ui.dp(8))
+            contentDescription = name
+            addView(tile)
+            addView(col)
+            addView(dot)
+            setOnClickListener { onClick() }
+        }
+        return Row(root, dot, status)
+    }
+
+    private fun setRow(row: Row, s: DotState, text: String) {
+        row.dot.state = s
+        row.status.text = text
+        row.status.setTextColor(
+            when (s) {
+                DotState.WARN -> Palette.warnText
+                DotState.OFF -> Palette.badText
+                else -> Palette.mist
+            },
+        )
+        countText.text = "${allRows().count { it.dot.state == DotState.ON }} de ${allRows().size}"
+    }
+
+    private fun granted(p: String) = act.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    // ---- el panel
+
+    private val inner = LinearLayout(act).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(10))
+        layoutTransition = LayoutTransition().apply {
+            enableTransitionType(LayoutTransition.CHANGING)
+            setDuration(220)
+        }
+        addView(TextView(act).apply { text = "Conexiones"; textSize = 14f; setTextColor(Palette.mist); setPadding(ui.dp(2), 0, 0, ui.dp(4)) })
+        addView(hubRow.root); addView(hubForm)
+        addView(notifRow.root)
+        addView(calRow.root)
+        addView(micRow.root)
+        addView(voiceRow.root); addView(voiceForm)
+        addView(wakeRow.root); addView(wakeForm)
+        addView(connectorRows)
+    }
+    val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
+        isVerticalScrollBarEnabled = false
+        addView(inner)
+        background = ui.card(24)
+        ui.lift(this)
+        visibility = if (HubClient.token.isEmpty()) View.VISIBLE else View.GONE
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }
+    }
+
+    fun toggle() {
+        val show = panel.visibility != View.VISIBLE
+        panel.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        allRows().forEachIndexed { i, r ->
+            r.root.alpha = 0f
+            r.root.translationY = ui.dp(10).toFloat()
+            r.root.animate().alpha(1f).translationY(0f).setStartDelay(50L * i + 40L).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    // ---- estado
+
+    /** Conectores del hub (Notion, Google…): una fila por cada uno, con el estado que informa el hub. */
+    private fun loadConnectors() {
+        HubClient.get("/connectors") { r ->
+            if (!r.ok) return@get
+            val list = runCatching { org.json.JSONArray(r.body) }.getOrNull() ?: return@get
+            act.runOnUiThread {
+                clearConnectors()
+                for (i in 0 until list.length()) {
+                    val o = list.getJSONObject(i)
+                    val row = row(Glyph.NETWORK, o.optString("name")) {}
+                    connectorRows.addView(row.root)
+                    extraRows.add(row)
+                    val state = when (o.optString("state")) { "on" -> DotState.ON; "warn" -> DotState.WARN; else -> DotState.OFF }
+                    setRow(row, state, o.optString("detail"))
+                    row.root.alpha = 0f
+                    row.root.translationY = ui.dp(10).toFloat()
+                    row.root.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(260).start()
+                }
+            }
+        }
+    }
+
+    private fun clearConnectors() { connectorRows.removeAllViews(); extraRows.clear() }
+
+    fun refresh() {
+        HubClient.load(act)
+        val access = Settings.Secure.getString(act.contentResolver, "enabled_notification_listeners")?.contains(act.packageName) == true
+        setRow(notifRow, if (access) DotState.ON else DotState.WARN, if (access) "Lee WhatsApp y tus demás apps" else "Falta el acceso. Tócalo para darlo")
+        val cal = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR)
+        setRow(calRow, if (cal) DotState.ON else DotState.WARN, if (cal) "Agenda citas en tu teléfono" else "Falta el permiso. Tócalo para darlo")
+        val mic = granted(Manifest.permission.RECORD_AUDIO)
+        setRow(micRow, if (mic) DotState.ON else DotState.WARN, if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo")
+        refreshWake()
+        refreshVoice()
+        if (HubClient.token.isEmpty()) {
+            clearConnectors()
+            setRow(hubRow, DotState.WARN, "Falta la contraseña. Tócalo para escribirla")
+            return
+        }
+        setRow(hubRow, DotState.CHECKING, "Conectando…")
+        HubClient.get("/ping") { r ->
+            act.runOnUiThread {
+                val host = Uri.parse(HubClient.base).host ?: HubClient.base
+                when {
+                    r.ok -> { setRow(hubRow, DotState.ON, "Conectada a $host"); loadConnectors() }
+                    r.code == 401 -> setRow(hubRow, DotState.WARN, "Contraseña incorrecta")
+                    else -> { setRow(hubRow, DotState.OFF, "Sin conexión con $host"); clearConnectors() }
+                }
+            }
+        }
+    }
+
+    /** Estado de la voz. Si el motor aún se está preparando, vuelve a mirar en vez de dar una falsa alarma. */
+    fun refreshVoice(attempt: Int = 0) {
+        val list = AuroraVoice.voices()
+        if (AuroraVoice.failed) { setRow(voiceRow, DotState.WARN, "El motor de voz del teléfono no arrancó. Toca para reintentar"); return }
+        when (VoiceStatus.kind(AuroraVoice.isReady, list.size, AuroraVoice.spanishWorks())) {
+            VoiceStatus.Kind.LISTED -> {
+                val i = list.indexOfFirst { it.name == AuroraVoice.chosenName() }.coerceAtLeast(0)
+                setRow(voiceRow, DotState.ON, "Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
+            }
+            VoiceStatus.Kind.SYSTEM_SPANISH -> setRow(voiceRow, DotState.ON, "Voz del sistema en español. Gratis")
+            VoiceStatus.Kind.PREPARING -> {
+                setRow(voiceRow, DotState.CHECKING, "Preparando la voz…")
+                if (attempt < 10) panel.postDelayed({ refreshVoice(attempt + 1) }, 1000)
+                else setRow(voiceRow, DotState.WARN, "El motor de voz no respondió. Revisa Ajustes de voz")
+            }
+            VoiceStatus.Kind.MISSING -> setRow(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
+        }
+    }
+
+    /** Estado de la palabra «Aurora» (modo coche). */
+    fun refreshWake() {
+        val err = CarPrefs.lastError(act)
+        val missing = CarPrefs.missing(act)
+        when {
+            CarVoiceService.running -> setRow(wakeRow, DotState.ON,
+                if (WakeEngines.usingPicovoice(act)) "Escuchando «Aurora» (Picovoice)" else "Escuchando «Aurora» (Vosk, sin cuenta)")
+            err.isNotEmpty() -> setRow(wakeRow, DotState.WARN, err)
+            missing != null -> setRow(wakeRow, DotState.WARN, missing)
+            else -> setRow(wakeRow, DotState.WARN, "Apagada. Tócala para encenderla")
+        }
+        carToggle.text = if (CarVoiceService.running) "Apagar modo coche" else "Encender modo coche"
+    }
+
+    /** Baja el modelo de Vosk y refresca el estado mientras avanza. */
+    private fun downloadWakeVoice() {
+        if (VoskModel.ready(act) || VoskModel.downloading) { refreshWake(); return }
+        CarPrefs.setLastError(act, "")
+        VoskModel.download(act.applicationContext)
+        fun tick() {
+            act.runOnUiThread {
+                if (VoskModel.progress == -2) CarPrefs.setLastError(act, VoskModel.lastError)
+                else if (VoskModel.ready(act)) CarPrefs.setLastError(act, "")
+                refreshWake()
+                if (VoskModel.downloading) carToggle.postDelayed({ tick() }, 700)
+            }
+        }
+        tick()
+    }
+
+    private fun toggleCar() {
+        if (CarVoiceService.running) {
+            CarVoiceService.stop(act)
+            carToggle.postDelayed({ refreshWake(); onChanged() }, 500)
+            return
+        }
+        CarPrefs.setAccessKey(act, keyField.text.toString())
+        val missing = CarPrefs.missing(act)
+        if (missing != null) { CarPrefs.setLastError(act, missing); refreshWake(); return }
+        if (!granted(Manifest.permission.RECORD_AUDIO)) { act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return }
+        CarPrefs.setLastError(act, "")
+        CarVoiceService.start(act)
+        act.startActivity(Intent(act, CarActivity::class.java))
+        carToggle.postDelayed({ refreshWake(); refresh(); onChanged() }, 900)
+    }
+
+    // ---- permisos y archivos
+
+    private fun askPermission(key: String, perms: Array<String>, code: Int) {
+        if (perms.all { granted(it) }) return
+        if (key in deniedOnce) act.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}")))
+        else act.requestPermissions(perms, code)
+    }
+
+    fun onPermissionResult(code: Int, grants: IntArray) {
+        if (grants.any { it != PackageManager.PERMISSION_GRANTED }) {
+            when (code) { REQ_MIC -> deniedOnce.add("mic"); REQ_CAL -> deniedOnce.add("cal"); REQ_CALLS -> deniedOnce.add("calls") }
+        }
+        refresh()
+    }
+
+    /** El usuario eligió su archivo `.ppn` de Picovoice. */
+    fun onKeywordFile(uri: Uri) {
+        runCatching {
+            act.contentResolver.openInputStream(uri)?.use { i -> CarPrefs.keywordFile(act).outputStream().use { o -> i.copyTo(o) } }
+        }.onFailure { CarPrefs.setLastError(act, "No pude leer el archivo de la palabra") }
+        CarPrefs.setAccessKey(act, keyField.text.toString())
+        if (CarPrefs.hasKeyword(act)) CarPrefs.setLastError(act, "")
+        refreshWake()
+    }
+}

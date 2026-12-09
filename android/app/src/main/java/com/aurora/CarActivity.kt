@@ -31,15 +31,15 @@ class CarActivity : Activity() {
         orb = AuroraOrb(this).apply { alpha = 0f; layoutParams = LinearLayout.LayoutParams(dp(300), dp(300)) }
         status = TextView(this).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE // TalkBack anuncia «Te escucho», «Pensando…»
-            textSize = 26f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            textSize = 26f; setTextColor(Palette.ink); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             gravity = Gravity.CENTER
         }
         reply = TextView(this).apply {
-            textSize = 17f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER
+            textSize = 17f; setTextColor(Palette.mist); gravity = Gravity.CENTER
             setPadding(dp(28), dp(16), dp(28), 0); maxLines = 6
         }
         val stop = TextView(this).apply {
-            text = "Apagar modo coche"; textSize = 16f; setTextColor(0xFFFF8FAB.toInt()); gravity = Gravity.CENTER
+            text = "Apagar modo coche"; textSize = 16f; setTextColor(Palette.badText); gravity = Gravity.CENTER
             setPadding(dp(24), dp(16), dp(24), dp(16))
             setOnClickListener { CarVoiceService.stop(this@CarActivity) }
         }
@@ -48,12 +48,12 @@ class CarActivity : Activity() {
             addView(orb); addView(status); addView(reply)
         }
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(0xFF05060F.toInt())
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.paper, Palette.dawn))
             setOnClickListener { CarVoiceService.hush(this@CarActivity) } // un toque calla a Aurora
             addView(center, FrameLayout.LayoutParams(-1, -1))
             addView(stop, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
         })
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
     }
 
     private fun show(s: CarState) {

@@ -27,12 +27,12 @@ import kotlin.math.sin
  */
 
 private val TAU = (2.0 * PI).toFloat()
-private val TEAL = 0xFF2DE2B4.toInt()
-private val VIOLET = 0xFF8B5CF6.toInt()
-private val PINK = 0xFFFF6AB5.toInt()
-private val GREEN = 0xFF4ADE80.toInt()
-private val AMBER = 0xFFFBBF24.toInt()
-private val RED = 0xFFF87171.toInt()
+private val TEAL = Palette.mint
+private val VIOLET = Palette.lilac
+private val PINK = Palette.rose
+private val GREEN = Palette.ok
+private val AMBER = Palette.warn
+private val RED = Palette.bad
 
 private fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
@@ -73,7 +73,8 @@ class AuroraOrb(context: Context) : View(context) {
     private val clip = Path()
     private val wave = Path()
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(120, 255, 255, 255) }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Palette.alpha(Palette.lilac, 110) }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val ribbons = Array(3) { Paint(Paint.ANTI_ALIAS_FLAG) }
@@ -84,10 +85,16 @@ class AuroraOrb(context: Context) : View(context) {
         r = min(w, h) / 2f * 0.74f
         clip.rewind()
         clip.addCircle(cx, cy, r, Path.Direction.CW)
+        // perla luminosa: blanca arriba, con un reflejo lila hacia abajo; y un halo suave alrededor
         body.shader = RadialGradient(
-            cx, cy - r * 0.3f, r * 1.25f,
-            intArrayOf(Color.argb(70, 255, 255, 255), Color.argb(10, 255, 255, 255)),
+            cx, cy - r * 0.35f, r * 1.4f,
+            intArrayOf(Color.argb(255, 255, 255, 255), Palette.alpha(Palette.lilac, 60)),
             null, Shader.TileMode.CLAMP,
+        )
+        glow.shader = RadialGradient(
+            cx, cy, r * 1.34f,
+            intArrayOf(Palette.alpha(Palette.lilac, 70), Palette.alpha(Palette.mint, 30), Palette.alpha(Palette.rose, 0)),
+            floatArrayOf(0.62f, 0.82f, 1f), Shader.TileMode.CLAMP,
         )
         for (i in 0..2) {
             val base = cy + (i - 1) * r * 0.3f
@@ -127,6 +134,7 @@ class AuroraOrb(context: Context) : View(context) {
         }
         amp += (target - amp) * min(1f, dt * 9f)
 
+        canvas.drawCircle(cx, cy, r * 1.34f * (1f + 0.04f * amp), glow)
         canvas.drawCircle(cx, cy, r, body)
         canvas.save()
         canvas.clipPath(clip)
@@ -214,7 +222,7 @@ enum class Glyph { MIC, STOP, SEND, NETWORK, CALENDAR, BELL, CHEVRON, CLOSE, VOI
 class GlyphView(context: Context) : View(context) {
     var glyph: Glyph = Glyph.MIC
         set(v) { field = v; invalidate() }
-    var tint: Int = Color.WHITE
+    var tint: Int = Palette.ink
         set(v) { field = v; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val path = Path()
@@ -340,7 +348,7 @@ class StatusDot(context: Context) : View(context) {
         stroke.strokeWidth = 1.6f * d
         when (state) {
             DotState.CHECKING -> {
-                stroke.color = Color.argb(190, 255, 255, 255)
+                stroke.color = Palette.alpha(Palette.mist, 200)
                 rect.set(cx - 7f * d, cy - 7f * d, cx + 7f * d, cy + 7f * d)
                 canvas.drawArc(rect, phase * 360f * 1.2f, 100f, false, stroke)
             }
@@ -390,12 +398,12 @@ class SendMark(context: Context) : View(context) {
         p.strokeWidth = 1.6f * d
         when (state) {
             MarkState.SENDING -> {
-                p.color = Color.argb(170, 255, 255, 255)
+                p.color = Palette.alpha(Palette.mist, 190)
                 rect.set(s * 0.18f, s * 0.18f, s * 0.82f, s * 0.82f)
                 canvas.drawArc(rect, phase * 420f, 110f, false, p)
             }
             MarkState.DONE -> {
-                p.color = TEAL
+                p.color = GREEN
                 src.rewind()
                 src.moveTo(s * 0.2f, s * 0.54f)
                 src.lineTo(s * 0.43f, s * 0.77f)
