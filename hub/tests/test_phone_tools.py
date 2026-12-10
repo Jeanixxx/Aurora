@@ -59,3 +59,10 @@ def test_play_music_sends_the_search():
     answer(o, True)
     assert "música" in tools(o)["play_music"].fn(query="algo tranquilo").lower()
     assert o.pop_all()[0] == {"type": "music", "query": "algo tranquilo", "app": "spotify", "id": o.last_id}
+
+
+def test_a_half_done_action_is_reported_as_such():
+    from aurora.outbox import partial
+    assert partial("ok") is None and partial("ok|nombre=Rosa") is None
+    assert partial("ok, abrí Spotify pero no aceptó la búsqueda; busca «jazz» ahí") == "Abrí Spotify pero no aceptó la búsqueda; busca «jazz» ahí."
+    assert partial("ok, abrí el marcador: toca llamar|nombre=Rosa") == "Abrí el marcador: toca llamar."

@@ -27,6 +27,7 @@ object PhoneActions {
     fun media(ctx: Context, action: String): Pair<Boolean, String> {
         val code = mediaKey(action) ?: return false to "acción desconocida"
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (action == "pause" && !am.isMusicActive) return true to "ok, no había nada sonando"
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         return true to "ok"
@@ -42,6 +43,8 @@ object PhoneActions {
             return runCatching { ctx.startActivity(maps); true to "ok" }.getOrElse { false to "Android no me dejó abrir Maps" }
         }
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled())   // el aviso se perdería en silencio
+            return false to "la pantalla no estaba a la vista y las notificaciones de Aurora están apagadas; abre Aurora y vuelve a pedirlo"
         nm.createNotificationChannel(NotificationChannel("nav", "Navegación", NotificationManager.IMPORTANCE_HIGH))
         nm.notify(
             destination.hashCode(),
@@ -68,7 +71,10 @@ object PhoneActions {
         val out = linkedMapOf<String, String>()
         ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null,
+            // con varios números gana el que la persona marcó como predeterminado, luego el principal, luego el celular
+            "${ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY} DESC, ${ContactsContract.CommonDataKinds.Phone.IS_PRIMARY} DESC, " +
+                "CASE WHEN ${ContactsContract.CommonDataKinds.Phone.TYPE} = ${ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE} THEN 0 ELSE 1 END",
         )?.use { c -> while (c.moveToNext()) out.putIfAbsent(c.getString(0) ?: continue, c.getString(1) ?: continue) }
         return out
     }
@@ -109,7 +115,8 @@ object PhoneActions {
         if (!canLaunch(ctx)) return false to "Android no deja abrir la música con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
         return runCatching { ctx.startActivity(intent); true to "ok" }
             .recoverCatching {   // respaldo: abrir la misma app aunque no acepte la búsqueda directa
-                ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(app.pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true to "ok"
+                ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(app.pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true to "ok, abrí ${app.label} pero no aceptó la búsqueda; busca «$query» ahí"
             }
             .getOrElse { false to "${app.label} no respondió" }
     }

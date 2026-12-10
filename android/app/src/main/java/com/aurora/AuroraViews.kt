@@ -3,7 +3,6 @@ package com.aurora
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -33,8 +32,6 @@ private val PINK = Palette.rose
 private val GREEN = Palette.ok
 private val AMBER = Palette.warn
 private val RED = Palette.bad
-
-private fun withAlpha(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
 
 /** Tiempo transcurrido entre cuadros, con tope para que un salto largo no dispare la animación. */
 private class FrameClock {
@@ -100,7 +97,7 @@ class AuroraOrb(context: Context) : View(context) {
             val base = cy + (i - 1) * r * 0.3f
             ribbons[i].shader = LinearGradient(
                 0f, base - r * 0.4f, 0f, base + r * 0.9f,
-                intArrayOf(withAlpha(colors[i], 210), withAlpha(colors[i], 0)),
+                intArrayOf(Palette.alpha(colors[i], 210), Palette.alpha(colors[i], 0)),
                 null, Shader.TileMode.CLAMP,
             )
         }
@@ -109,7 +106,7 @@ class AuroraOrb(context: Context) : View(context) {
         arc.strokeWidth = 2.5f * d
         arc.shader = SweepGradient(
             cx, cy,
-            intArrayOf(withAlpha(TEAL, 0), TEAL, VIOLET, withAlpha(VIOLET, 0)),
+            intArrayOf(Palette.alpha(TEAL, 0), TEAL, VIOLET, Palette.alpha(VIOLET, 0)),
             floatArrayOf(0f, 0.5f, 0.8f, 1f),
         )
     }
@@ -173,7 +170,7 @@ class AuroraOrb(context: Context) : View(context) {
         if (state == OrbState.LISTENING || state == OrbState.SPEAKING) {
             for (k in 0..1) {
                 val t = (phase * 0.6f + k * 0.5f) % 1f
-                ring.color = withAlpha(TEAL, ((1f - t) * (0.15f + 0.6f * amp) * 255f).toInt())
+                ring.color = Palette.alpha(TEAL, ((1f - t) * (0.15f + 0.6f * amp) * 255f).toInt())
                 canvas.drawCircle(cx, cy, r * (1.04f + 0.4f * t * (0.5f + amp)), ring)
             }
         }
@@ -216,7 +213,7 @@ class VoiceWave(context: Context) : View(context) {
     }
 }
 
-enum class Glyph { MIC, STOP, SEND, NETWORK, CALENDAR, BELL, CHEVRON, CLOSE, VOICE }
+enum class Glyph { MIC, STOP, SEND, NETWORK, CALENDAR, BELL, VOICE }
 
 /** Íconos de trazo dibujados en una cuadrícula de 24 unidades (sin emojis ni fuentes de íconos). */
 class GlyphView(context: Context) : View(context) {
@@ -288,13 +285,6 @@ class GlyphView(context: Context) : View(context) {
                 rect.set(10f, 17.5f, 14f, 21f)
                 canvas.drawArc(rect, 0f, 180f, false, p)
             }
-            Glyph.CHEVRON -> {
-                path.rewind()
-                path.moveTo(7f, 10f)
-                path.lineTo(12f, 15f)
-                path.lineTo(17f, 10f)
-                canvas.drawPath(path, p)
-            }
             Glyph.VOICE -> {
                 path.rewind()
                 path.moveTo(4f, 9.5f)
@@ -309,10 +299,6 @@ class GlyphView(context: Context) : View(context) {
                 canvas.drawArc(rect, -50f, 100f, false, p)
                 rect.set(9f, 4.5f, 22f, 19.5f)
                 canvas.drawArc(rect, -45f, 90f, false, p)
-            }
-            Glyph.CLOSE -> {
-                canvas.drawLine(6f, 6f, 18f, 18f, p)
-                canvas.drawLine(18f, 6f, 6f, 18f, p)
             }
         }
         canvas.restore()
@@ -356,7 +342,7 @@ class StatusDot(context: Context) : View(context) {
                 fill.color = GREEN
                 canvas.drawCircle(cx, cy, core, fill)
                 val t = (phase * 0.42f) % 1f
-                stroke.color = withAlpha(GREEN, ((1f - t) * 140f).toInt())
+                stroke.color = Palette.alpha(GREEN, ((1f - t) * 140f).toInt())
                 canvas.drawCircle(cx, cy, core + t * 5f * d, stroke)
             }
             DotState.WARN -> { fill.color = AMBER; canvas.drawCircle(cx, cy, core, fill) }

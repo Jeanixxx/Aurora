@@ -9,7 +9,18 @@ def money(v) -> str:
 
 
 def _when(ms) -> datetime:
-    return datetime.fromtimestamp(ms / 1000)
+    ms = float(ms)
+    return datetime.fromtimestamp(ms / 1000 if ms > 1e11 else ms)   # tolera segundos además de milisegundos
+
+
+def _clean(m) -> dict | None:
+    """Un movimiento con forma inesperada se salta: nunca tumba el resumen entero."""
+    try:
+        return {**m, "at": float(m["at"]), "amount": abs(float(m.get("amount") or 0)),
+                "direction": m.get("direction") or "", "description": m.get("description") or "",
+                "kind": m.get("category") or m.get("type") or "general"}
+    except (TypeError, ValueError, KeyError):
+        return None
 
 
 def _since(periodo: str, now: datetime) -> datetime | None:
@@ -46,7 +57,9 @@ def describe(snap: dict, now: datetime, periodo: str = "mes", categoria: str = "
 
     since = _since(periodo, now)
     cat, text = categoria.strip().lower(), buscar.strip().lower()
-    moves = [m for m in snap.get("movements", [])
+    clean = [c for c in map(_clean, snap.get("movements") or []) if c is not None]
+    clean.sort(key=lambda m: m["at"], reverse=True)   # «los más recientes» de verdad, venga como venga el orden
+    moves = [m for m in clean
              if (since is None or _when(m["at"]) >= since)
              and (not cat or cat in str(m.get("category", "")).lower())
              and (not text or text in str(m.get("description", "")).lower())]
@@ -66,5 +79,5 @@ def describe(snap: dict, now: datetime, periodo: str = "mes", categoria: str = "
     lines.append(f"Los {min(SHOWN, len(moves))} más recientes:")
     for m in moves[:SHOWN]:
         sign = "+" if m["direction"] == "in" else "-" if m["direction"] == "out" else "~"
-        lines.append(f"{_when(m['at']):%d/%m} {m['description']} {sign}{money(m['amount'])} ({m.get('category') or m['type']}, {m.get('account', '')})")
+        lines.append(f"{_when(m['at']):%d/%m} {m['description']} {sign}{money(m['amount'])} ({m['kind']}, {m.get('account', '')})")
     return "\n".join(lines)

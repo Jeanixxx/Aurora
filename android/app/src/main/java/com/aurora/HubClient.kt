@@ -7,6 +7,7 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 
 data class Resp(val ok: Boolean, val body: String, val code: Int)
@@ -33,9 +34,9 @@ object HubClient {
         val p = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
         base = p.getString("base", base) ?: base
         val enc = p.getString("token_enc", null)
-        val legacy = p.getString("token", null)          // versiones anteriores la guardaban sin cifrar
+        val legacy = p.getString("token", null)          // sin cifrar: versiones anteriores, o un teléfono cuyo Keystore falló
         token = when {
-            enc != null -> cipher.decrypt(enc).orEmpty()  // llave perdida o dato alterado: se pide de nuevo
+            enc != null -> cipher.decrypt(enc) ?: legacy.orEmpty()  // llave perdida o dato alterado: la copia simple, o se pide de nuevo
             legacy != null -> { save(ctx, base, legacy); legacy }
             else -> token
         }
@@ -44,55 +45,74 @@ object HubClient {
     fun save(ctx: Context, newBase: String, newToken: String) {
         val e = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).edit().putString("base", newBase)
         val sealed = runCatching { cipher.encrypt(newToken) }.getOrNull()
-        if (sealed != null) e.putString("token_enc", sealed).remove("token") else e.putString("token", newToken)  // sin Keystore, nunca se pierde
+        // sin Keystore se guarda simple y se borra la cifrada vieja: si no, al reiniciar ganaría la contraseña anterior
+        if (sealed != null) e.putString("token_enc", sealed).remove("token") else e.putString("token", newToken).remove("token_enc")
         e.apply()
         base = newBase
         token = newToken
     }
 
-    /** Llamada bloqueante: usar fuera del hilo principal. */
-    fun call(method: String, path: String, json: String? = null): Resp = HubUrlPolicy.problem(base)?.let { Resp(false, it, -1) } ?: try {
+    /** Conexión ya autorizada por la política de direcciones; null + motivo si no se debe usar esta dirección. */
+    private fun open(method: String, path: String): Pair<HttpURLConnection?, String?> {
+        HubUrlPolicy.problem(base)?.let { return null to it }
+        HubUrlPolicy.resolvedProblem(base) { h -> InetAddress.getAllByName(h).mapNotNull { it.hostAddress } }?.let { return null to it }
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 5000
         c.readTimeout = 120000
         c.setRequestProperty("Authorization", "Bearer $token")
-        if (json != null) {
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(json.toByteArray()) }
+        return c to null
+    }
+
+    /** Llamada bloqueante: usar fuera del hilo principal. */
+    fun call(method: String, path: String, json: String? = null): Resp {
+        var c: HttpURLConnection? = null
+        return try {
+            val (conn, why) = open(method, path)
+            c = conn ?: return Resp(false, why.orEmpty(), -1)
+            if (json != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(json.toByteArray()) }
+            }
+            val code = conn.responseCode
+            val body = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            Resp(code in 200..299, body, code)
+        } catch (e: Exception) {
+            Resp(false, e.message ?: "sin conexión", 0)
+        } finally {
+            c?.disconnect()
         }
-        val code = c.responseCode
-        val body = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-        c.disconnect()
-        Resp(code in 200..299, body, code)
-    } catch (e: Exception) {
-        Resp(false, e.message ?: "sin conexión", 0)
     }
 
     /**
      * Llamada que entrega el cuerpo línea por línea (JSON por línea) según llega. Bloqueante, fuera del hilo principal.
-     * Devuelve el código de respuesta; en error, el cuerpo completo llega como una sola línea.
+     * Devuelve el código de respuesta; en error, el cuerpo completo llega como una sola línea. Si el hub ya respondió
+     * y la respuesta se corta a medias, el código es [CUT] (el hub sí recibió el pedido), no 0 («no llego al hub»).
      */
-    fun callLines(path: String, json: String, onLine: (String) -> Unit): Resp = HubUrlPolicy.problem(base)?.let { Resp(false, it, -1) } ?: try {
-        val c = URL(base + path).openConnection() as HttpURLConnection
-        c.requestMethod = "POST"
-        c.connectTimeout = 5000
-        c.readTimeout = 120000
-        c.setRequestProperty("Authorization", "Bearer $token")
-        c.setRequestProperty("Content-Type", "application/json")
-        c.doOutput = true
-        c.outputStream.use { it.write(json.toByteArray()) }
-        val code = c.responseCode
+    fun callLines(path: String, json: String, onLine: (String) -> Unit): Resp {
+        var c: HttpURLConnection? = null
+        var code = 0
         val body = StringBuilder()
-        (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { r ->
-            r.forEachLine { l -> if (l.isNotBlank()) { body.append(l); if (code < 400) onLine(l) } }
+        return try {
+            val (conn, why) = open("POST", path)
+            c = conn ?: return Resp(false, why.orEmpty(), -1)
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            conn.outputStream.use { it.write(json.toByteArray()) }
+            code = conn.responseCode
+            (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r ->
+                r.forEachLine { l -> if (l.isNotBlank()) { body.append(l); if (code < 400) onLine(l) } }
+            }
+            Resp(code in 200..299, body.toString(), code)
+        } catch (e: Exception) {
+            if (code in 200..299) Resp(false, body.toString(), CUT) else Resp(false, e.message ?: "sin conexión", 0)
+        } finally {
+            c?.disconnect()
         }
-        c.disconnect()
-        Resp(code in 200..299, body.toString(), code)
-    } catch (e: Exception) {
-        Resp(false, e.message ?: "sin conexión", 0)
     }
+
+    const val CUT = -2
 
     fun request(method: String, path: String, json: String? = null, done: (Resp) -> Unit = {}) {
         Thread { done(call(method, path, json)) }.start()
@@ -106,6 +126,7 @@ object HubClient {
         r.ok -> r.body
         r.code == -1 -> r.body
         r.code == 401 -> "La contraseña no coincide con la del hub. Revísala en ajustes."
+        r.code == CUT -> "El hub recibió tu pedido, pero la respuesta se cortó a medias."
         r.code == 0 -> "No llego al hub. ¿Está encendido y Tailscale activo?"
         else -> "El hub respondió con un error (${r.code})."
     }

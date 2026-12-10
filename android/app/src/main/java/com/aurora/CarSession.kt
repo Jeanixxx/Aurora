@@ -44,6 +44,9 @@ class CarSession(
     private var streamed = false
     private var talking = false
     private var replyDone = false
+    // cada pregunta al hub es un turno: frases o cierres que lleguen tarde, repetidos o de otro turno se ignoran
+    private var turn = 0
+    private var answered = false
 
     private fun resetStream() { queue.clear(); streamed = false; talking = false; replyDone = false }
 
@@ -88,8 +91,10 @@ class CarSession(
         if (text.isNullOrBlank()) { onSilence(g); return }
         silences = 0
         resetStream()
+        val t = ++turn
+        answered = false
         set(CarState.THINKING)
-        hub.askStreaming(text, { s -> onSentence(g, s) }) { reply, awaiting -> onReply(g, reply, awaiting) }
+        hub.askStreaming(text, { s -> onSentence(g, t, s) }) { reply, awaiting -> onReply(g, t, reply, awaiting) }
     }
 
     /** Si Aurora esperaba tu respuesta, no se rinde al primer silencio: pregunta si sigues ahí y espera otra vez. */
@@ -129,8 +134,8 @@ class CarSession(
     }
 
     /** Llega una frase de la respuesta: Aurora empieza a hablar con la primera, sin esperar el final. */
-    @Synchronized private fun onSentence(g: Int, sentence: String) {
-        if (g != gen || (state != CarState.THINKING && state != CarState.SPEAKING)) return
+    @Synchronized private fun onSentence(g: Int, t: Int, sentence: String) {
+        if (g != gen || t != turn || answered || (state != CarState.THINKING && state != CarState.SPEAKING)) return
         streamed = true
         queue.addLast(sentence)
         if (state == CarState.THINKING) set(CarState.SPEAKING)
@@ -149,8 +154,9 @@ class CarSession(
         if (queue.isNotEmpty()) sayNext(g) else if (replyDone) finishSpeaking(g)
     }
 
-    @Synchronized private fun onReply(g: Int, reply: String, awaiting: Boolean) {
-        if (g != gen || (state != CarState.THINKING && state != CarState.SPEAKING)) return
+    @Synchronized private fun onReply(g: Int, t: Int, reply: String, awaiting: Boolean) {
+        if (g != gen || t != turn || answered || (state != CarState.THINKING && state != CarState.SPEAKING)) return
+        answered = true
         awaitingNext = awaiting
         if (!streamed) { speak(g, reply); return }   // sin frases en vivo (error, confirmación): se lee completa
         replyDone = true

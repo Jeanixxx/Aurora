@@ -54,56 +54,31 @@ class AuroraListener : NotificationListenerService() {
     }
 
     private fun execute(c: JSONObject) {
-        when (c.optString("type")) {
-            "reply" -> {
-                val (ok, detail) = ReplyExecutor.reply(applicationContext, c.getString("chat"), c.getString("text"))
-                HubClient.post(
-                    "/results",
-                    JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
-                )
-            }
-            "event" -> {
-                val (ok, detail) = CalendarWriter.add(applicationContext, c.getString("title"), c.getString("start"), c.getString("end"))
-                HubClient.post(
-                    "/results",
-                    JSONObject().put("id", c.getString("id")).put("ok", ok).put("detail", detail).toString(),
-                )
-            }
-            "navigate" -> {
-                val (ok, detail) = PhoneActions.navigate(applicationContext, c.getString("destination"))
-                report(c.getString("id"), ok, detail)
-            }
-            "call" -> {
-                val (ok, detail) = PhoneActions.call(applicationContext, c.getString("contact"))
-                report(c.getString("id"), ok, detail)
-            }
-            "music" -> {
-                val (ok, detail) = PhoneActions.music(applicationContext, c.getString("query"), c.optString("app", "spotify"))
-                report(c.getString("id"), ok, detail)
-            }
-            "open_app" -> {
-                val (ok, detail) = PhoneActions.openApp(applicationContext, c.getString("name"))
-                report(c.getString("id"), ok, detail)
-            }
-            "media" -> {
-                val (ok, detail) = PhoneActions.media(applicationContext, c.getString("action"))
-                report(c.getString("id"), ok, detail)
-            }
-            "abaco" -> {
-                val (ok, detail) = AbacoReader.read(applicationContext)   // solo lectura de la copia que Ábaco comparte
-                report(c.getString("id"), ok, detail)
-            }
+        val ctx = applicationContext
+        val result: Pair<Boolean, String> = when (c.optString("type")) {
+            "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"))
+            "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
+            "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
+            "call" -> PhoneActions.call(ctx, c.getString("contact"))
+            "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
+            "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
+            "media" -> PhoneActions.media(ctx, c.getString("action"))
+            "abaco" -> AbacoReader.read(ctx)   // solo lectura de la copia que Ábaco comparte
             "speak" -> {
                 val text = c.optString("text")
-                Notifier.reminder(applicationContext, text)
+                Notifier.reminder(ctx, text)
                 Conversation.add(Conversation.Msg(false, text)) // queda también en el chat
                 // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
                 if (CarVoiceService.running || MainActivity.visible) {
-                    AuroraVoice.init(applicationContext)
+                    AuroraVoice.init(ctx)
                     AuroraVoice.say(text)
                 }
+                return   // un recordatorio no espera acuse
             }
+            // hub más nuevo que la app: se dice en vez de callar, para que el hub no espere en vano
+            else -> false to "esta versión de Aurora no sabe hacer «${c.optString("type")}»; actualiza la app"
         }
+        report(c.getString("id"), result.first, result.second)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

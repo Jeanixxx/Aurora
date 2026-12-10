@@ -39,14 +39,29 @@ def test_post_notification_unread(tmp_path):
 
 def test_commands_returns_reply_after_confirm(tmp_path):
     client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
-    c = make(tmp_path, client)
+    c = make(tmp_path, client, wait=1.0)
     c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
     assert c.get("/commands").json() == []          # aún sin confirmar
+    got, stop = [], threading.Event()
+    def phone():                                    # el teléfono consulta mientras el hub espera el acuse
+        while not stop.is_set() and not got:
+            got.extend(c.get("/commands").json())
+            stop.wait(0.02)
+    t = threading.Thread(target=phone); t.start()
     c.post("/utterance", json={"text": "sí"})
-    got = c.get("/commands").json()
+    stop.set(); t.join()
     assert [(g["type"], g["chat"], g["text"]) for g in got] == [("reply", "Mamá", "Llego tarde")]
     assert got[0]["id"]
     assert c.get("/commands").json() == []          # se entrega una sola vez
+
+
+def test_confirmed_reply_the_phone_never_collected_is_withdrawn(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Llego tarde"), text("¿La envío?"))
+    c = make(tmp_path, client, wait=0.05)
+    c.post("/utterance", json={"text": "dile a mamá que llego tarde"})
+    r = c.post("/utterance", json={"text": "sí"}).json()["reply"]
+    assert "no confirmó" in r
+    assert c.get("/commands").json() == []          # ya dijo que no pudo: no se envía tarde
 
 
 def _draft_then_yes(c):
@@ -234,3 +249,56 @@ def test_aurora_knows_which_model_runs_her_and_cleans_reminder_text_rules(tmp_pa
     c.post("/utterance", json={"text": "qué versión eres"})
     system = client.calls[0]["system"]
     assert "claude-haiku-5-5" in system and "texto limpio" in system
+
+
+def test_strip_wake_keeps_aurora_boreal():
+    from aurora.api import strip_wake
+    assert strip_wake("Aurora boreal qué es") == "Aurora boreal qué es"
+    assert strip_wake("aurora austral") == "aurora austral"
+
+
+def test_dialer_only_is_reported_honestly_and_not_learned(tmp_path):
+    from aurora.phone_tools import phone_tools
+    from aurora.learning import Habits
+    store = Store(str(tmp_path / "h.db"))
+    habits = Habits(store)
+    cfg, outbox = Config(), Outbox()
+    gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
+    orig = outbox.push
+    def push(cmd):
+        cid = orig(cmd)
+        threading.Timer(0.05, lambda: outbox.report(cid, True, "ok, abrí el marcador: toca llamar|nombre=Rosa Pérez")).start()
+        return cid
+    outbox.push = push
+    tools = build_tools(Scheduler(store, lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3, habits=habits)
+    client = FakeClient(tool("call", contact="amorcito"), text("¿Llamo a amorcito?"), tool("call", contact="amorcito"), text("¿Llamo a amorcito?"))
+    c = TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.5))
+    for _ in range(2):
+        c.post("/utterance", json={"text": "llama a amorcito", "voice": True})
+        r = c.post("/utterance", json={"text": "sí"}).json()["reply"]
+        assert r == "Abrí el marcador: toca llamar."      # no «Llamando a…»: la llamada aún no suena
+    assert store.habits() == []                            # una llamada sin hacer no enseña nada
+
+
+def test_briefing_that_proposes_something_keeps_the_phone_listening(tmp_path):
+    client = FakeClient(tool("draft_reply", chat="Mamá", text="Ya voy"), text("¿Le contesto a mamá?"))
+    c = make(tmp_path, client)
+    assert c.post("/briefing").json()["awaiting"] is True
+
+
+def test_a_request_while_another_is_stuck_answers_busy_instead_of_queuing(tmp_path):
+    release = threading.Event()
+    class Slow(FakeClient):
+        def _create(self, **kw):
+            release.wait(2)
+            return text("Listo.")
+    cfg, outbox = Config(), Outbox()
+    gate = ReplyGate(lambda c, t: None)
+    agent = Agent(Slow(), [], cfg)
+    c = TestClient(create_app(agent, Inbox(cfg), gate, outbox, busy_wait=0.1))
+    t = threading.Thread(target=lambda: c.post("/utterance", json={"text": "uno"})); t.start()
+    import time; time.sleep(0.05)
+    r = c.post("/utterance", json={"text": "dos"}).json()
+    release.set(); t.join()
+    assert "Sigo con lo anterior" in r["reply"]
+    assert c.post("/utterance", json={"text": "tres"}).json()["reply"] == "Listo."   # el candado se soltó

@@ -69,9 +69,10 @@ object AuroraVoice {
         }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { onMain { setSpeaking(true) } }
-            override fun onDone(utteranceId: String?) { if (utteranceId?.endsWith("-last") == true) onMain { finishCurrent() } }
+            // solo cuenta el fin de lo que se está diciendo AHORA: un aviso tardío de algo ya callado no adelanta la cola
+            override fun onDone(utteranceId: String?) { onMain { if (utteranceId != null && utteranceId == "a$seq-last") finishCurrent() } }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { onMain { finishCurrent() } }
+            override fun onError(utteranceId: String?) { onMain { if (utteranceId?.startsWith("a$seq-") == true) { tts?.stop(); finishCurrent() } } }
         })
         tts = t
     }
@@ -155,12 +156,29 @@ object AuroraVoice {
         current = item
         focus?.acquire() // Spotify baja el volumen mientras Aurora habla
         seq++
+        watch(seq, item)
         for ((i, part) in item.parts.withIndex()) {
             val id = if (i == item.parts.lastIndex) "a$seq-last" else "a$seq-$i"
             if (t.speak(part, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) { // no se pudo ni encolar: no esperar un fin que no llegará
                 t.stop(); finishCurrent(); return
             }
         }
+    }
+
+    /**
+     * Si el servicio de voz muere a media frase (se actualiza o Android lo cierra), nunca avisa que terminó y todo
+     * quedaría mudo y el modo coche colgado en «hablando». Con margen de sobra para la longitud del texto, se corta,
+     * se da por terminado y se rehace el motor.
+     */
+    private fun watch(id: Int, item: Item) {
+        val chars = item.parts.sumOf { it.length }
+        main.postDelayed({
+            if (current === item && seq == id) {
+                tts?.stop(); tts?.shutdown(); tts = null; ready = false
+                finishCurrent()
+                create()
+            }
+        }, 6000L + 120L * chars)
     }
 
     private fun finishCurrent() {

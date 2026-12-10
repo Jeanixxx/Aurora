@@ -31,8 +31,9 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
         items = inbox.unread()
         if not items:
             return "Sin notificaciones."
+        # con día y hora: el resumen del trayecto solo debe contar lo de hoy, no mensajes de hace días
         return "\n".join(
-            f"[{n.app}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}" for n in items
+            f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}" for n in items
         )
 
     def set_reminder(text: str, due_iso: str) -> str:
@@ -61,7 +62,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
     ]
 
 
-def memory_tools(store, habits=None) -> list[Tool]:
+def memory_tools(store) -> list[Tool]:
     def remember(text: str) -> str:
         why = check_fact(text)
         if why:

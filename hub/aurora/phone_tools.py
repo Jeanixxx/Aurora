@@ -5,7 +5,7 @@ from typing import Callable
 from .finance import describe
 from .learning import Habits, music_app, name_from
 from .tools import Tool, obj as _obj
-from .outbox import Outbox
+from .outbox import Outbox, partial
 from .reply_gate import ReplyGate
 
 MEDIA = {"play": "reproducir", "pause": "pausar", "next": "siguiente", "previous": "anterior"}
@@ -21,7 +21,9 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         if res is None:
             return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
         ok, detail = res
-        return done if ok else f"No pude hacerlo: {detail}"
+        if ok:
+            return partial(detail) or done
+        return f"No pude hacerlo: {detail}"
 
     def navigate(destination: str) -> str:
         return run({"type": "navigate", "destination": destination}, f"Abrí la navegación a {destination}.")
@@ -37,7 +39,7 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         learn = (lambda detail: habits.note_alias(contact, name_from(detail))) if habits else None
         # solo se PROPONE: la llamada se hace cuando el usuario dice sí (lo decide el código, no el modelo)
         q = gate.propose(f"¿Llamo a {target}?", lambda: outbox.push({"type": "call", "contact": target}),
-                         ok=f"Llamando a {target}.", fail="No pude llamar", learn=learn)
+                         ok=f"Llamando a {target}.", fail="No pude llamar", learn=learn, verb="call")
         return f"Llamada NO iniciada todavía. Pregúntale al usuario exactamente: {q}"
 
     APP_NAME = {"spotify": "Spotify", "youtube": "YouTube", "youtube_music": "YouTube Music"}
@@ -53,7 +55,7 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
         ok, detail = res
         if ok:
-            return f"Listo, busqué música «{query}» en {APP_NAME[chosen]}."
+            return partial(detail) or f"Listo, busqué música «{query}» en {APP_NAME[chosen]}."
         if detail.startswith("no_instalada"):
             return f"{APP_NAME[chosen]} no está instalada en el teléfono; no abrí otra app."
         return f"No pude hacerlo: {detail}"

@@ -32,4 +32,22 @@ object HubUrlPolicy {
         }
         return !h.contains('.') && !h.contains(':')       // nombre corto de Tailscale (MagicDNS): «desktop-kjg0e0q»
     }
+
+    private fun isIpLiteral(h: String) = h.contains(':') || h.split('.').let { p -> p.size == 4 && p.all { it.toIntOrNull() != null } }
+
+    /**
+     * Un nombre «privado» (corto, .local, .lan…) lo resuelve el DNS de la red en que estés: en un Wi-Fi ajeno podría
+     * apuntar a cualquier lado. Antes de mandar la contraseña sin cifrar, todas sus direcciones deben ser privadas o de
+     * Tailscale. null si se puede enviar; si no, el motivo. Si no se puede resolver, null: la conexión fallará sola.
+     */
+    fun resolvedProblem(url: String, resolve: (String) -> List<String>): String? {
+        val u = try { URI(url.trim()) } catch (e: Exception) { return null }
+        if (u.scheme?.lowercase() != "http") return null
+        val host = u.host?.removePrefix("[")?.removeSuffix("]") ?: return null
+        if (isIpLiteral(host) || host.lowercase() == "localhost") return null
+        val addrs = try { resolve(host) } catch (e: Exception) { return null }
+        if (addrs.isEmpty()) return null
+        return if (addrs.all { isPrivate(it.substringBefore('%')) && isIpLiteral(it.substringBefore('%')) }) null else
+            "«$host» apunta fuera de tu red privada o de Tailscale en esta red. No envío la contraseña sin cifrar: activa Tailscale."
+    }
 }

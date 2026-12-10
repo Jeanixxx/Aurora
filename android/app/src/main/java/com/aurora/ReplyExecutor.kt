@@ -13,7 +13,8 @@ import android.service.notification.StatusBarNotification
  * que no ocurrió.
  */
 object ReplyExecutor {
-    private val byChat = mutableMapOf<String, StatusBarNotification>()
+    // se escribe desde el hilo del lector de notificaciones y se lee desde el de órdenes
+    private val byChat = java.util.concurrent.ConcurrentHashMap<String, StatusBarNotification>()
 
     private fun hasReply(sbn: StatusBarNotification) =
         sbn.notification.actions?.any { a -> a.remoteInputs?.isNotEmpty() == true } == true
@@ -23,17 +24,13 @@ object ReplyExecutor {
         if (hasReply(sbn)) byChat[title] = sbn   // las notificaciones resumen no tienen "Responder": no las guardes
     }
 
-    private fun find(chat: String): StatusBarNotification? {
-        val q = chat.trim().lowercase()
-        byChat[chat]?.let { return it }
-        return byChat.entries.firstOrNull { (k, _) ->
-            val t = k.lowercase(); t.contains(q) || q.contains(t)
-        }?.value
-    }
-
     fun reply(context: Context, chat: String, text: String): Pair<Boolean, String> {
-        val sbn = find(chat)
-            ?: return false to "no tengo una notificación reciente de \"$chat\" con botón de responder. Solo puedo responder a un mensaje que acaba de llegar"
+        // un mensaje confirmado nunca va a «el primero que se parezca»: un solo chat claro, o no se envía
+        val sbn = when (val r = ContactMatch.pick(chat, byChat.keys.toList())) {
+            is ContactMatch.Result.One -> byChat[r.name]
+            is ContactMatch.Result.Many -> return false to "hay varios chats que encajan con \"$chat\" (${r.names.joinToString(", ")}); no envié nada para no equivocarme"
+            ContactMatch.Result.None -> null
+        } ?: return false to "no tengo una notificación reciente de \"$chat\" con botón de responder. Solo puedo responder a un mensaje que acaba de llegar"
         val action = sbn.notification.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }
             ?: return false to "esa notificación ya no tiene botón de responder"
         return try {

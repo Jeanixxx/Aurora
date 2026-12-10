@@ -27,5 +27,12 @@ object CarBus {
         private set
     @Volatile var listener: ((CarState) -> Unit)? = null
 
+    /** La respuesta que se está diciendo ahora, frase por frase (vacía fuera de una respuesta en vivo). */
+    @Volatile var live: String = ""
+        private set
+
     fun publish(s: CarState) { state = s; listener?.invoke(s) }
+
+    fun startLive() { live = "" }
+    fun addLive(sentence: String) { live = (live + " " + sentence).trim(); listener?.invoke(state) }
 }

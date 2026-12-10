@@ -18,7 +18,8 @@ import android.widget.TextView
 
 /**
  * Todo lo que Aurora necesita para funcionar, en una sola tarjeta: una fila por servicio con su estado
- * (hub, notificaciones, calendario, micrófono, voz, palabra «Aurora» y los conectores que informe el hub).
+ * (hub, notificaciones, calendario, micrófono, voz, palabra «Aurora», abrir apps con la pantalla apagada, Ábaco,
+ * «Lo que sé de ti» y los conectores que informe el hub).
  */
 class ConnectionsPanel(private val act: Activity, private val ui: Ui, private val onChanged: () -> Unit) {
     private class Row(val root: View, val dot: StatusDot, val status: TextView)
@@ -34,7 +35,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     private val deniedOnce = mutableSetOf<String>()
 
     private val countText = TextView(act).apply {
-        text = "0 de 6"
+        text = ""   // se llena al comprobar (p. ej. «7 de 9»)
         textSize = 13f
         setTextColor(Palette.ink)
         setPadding(ui.dp(6), 0, 0, 0)
@@ -239,7 +240,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
             act.runOnUiThread {
                 clearConnectors()
                 for (i in 0 until list.length()) {
-                    val o = list.getJSONObject(i)
+                    val o = list.optJSONObject(i) ?: continue   // un dato raro del hub se salta, no cierra la app
                     val row = row(Glyph.NETWORK, o.optString("name")) {}
                     connectorRows.addView(row.root)
                     extraRows.add(row)
@@ -333,8 +334,11 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                         HubClient.request("DELETE", path) { act.runOnUiThread { refreshLearned() } }
                     })
                 })
-                for (i in 0 until facts.length()) facts.getJSONObject(i).let { item(it.getString("text"), "/learned/facts/${it.getInt("id")}") }
-                for (i in 0 until habits.length()) habits.getJSONObject(i).let { item(it.getString("label"), "/learned/habits/${it.getInt("id")}") }
+                // un dato con otra forma (hub más nuevo o más viejo) se salta en vez de cerrar la app
+                for (i in 0 until facts.length()) facts.optJSONObject(i)?.takeIf { it.has("id") && it.has("text") }
+                    ?.let { item(it.optString("text"), "/learned/facts/${it.optInt("id")}") }
+                for (i in 0 until habits.length()) habits.optJSONObject(i)?.takeIf { it.has("id") && it.has("label") }
+                    ?.let { item(it.optString("label"), "/learned/habits/${it.optInt("id")}") }
                 if (total > 0) learnedBox.addView(ui.button("Olvidar todo", Palette.rose) {
                     android.app.AlertDialog.Builder(act).setMessage(LearnedText.confirmAll(total))
                         .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { act.runOnUiThread { refreshLearned() } } }
@@ -419,7 +423,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     /** El usuario eligió su archivo `.ppn` de Picovoice. */
     fun onKeywordFile(uri: Uri) {
         runCatching {
-            act.contentResolver.openInputStream(uri)?.use { i -> CarPrefs.keywordFile(act).outputStream().use { o -> i.copyTo(o) } }
+            act.contentResolver.openInputStream(uri)?.use { i -> AtomicWrite.file(CarPrefs.keywordFile(act)) { o -> i.copyTo(o) } }
         }.onFailure { CarPrefs.setLastError(act, "No pude leer el archivo de la palabra") }
         CarPrefs.setAccessKey(act, keyField.text.toString())
         if (CarPrefs.hasKeyword(act)) CarPrefs.setLastError(act, "")

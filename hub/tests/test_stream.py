@@ -116,3 +116,34 @@ def test_stream_requires_auth(tmp_path):
     agent, gate = agent_for(tmp_path, StreamClient())
     api = TestClient(create_app(agent, Inbox(Config()), gate, Outbox(), token="secreto-123"))
     assert api.post("/utterance/stream", json={"text": "hola"}).status_code == 401
+
+
+def test_splitter_does_not_cut_common_abbreviations():
+    s = SentenceSplitter()
+    out = s.feed("El Sr. López llegó a las 3:30 p. m. con la Dra. Ruiz al hospital. Luego se fue. ")
+    assert out[0] == "El Sr. López llegó a las 3:30 p. m. con la Dra. Ruiz al hospital."
+    assert (out[1:] or [s.flush()]) == ["Luego se fue."]
+
+
+def test_a_sentence_cut_by_length_is_completed_not_split_in_two(tmp_path):
+    client = StreamClient(
+        (["Primero esto. Luego va", "mos a"], final("Primero esto. Luego vamos a", stop="max_tokens")),
+        ([" la tienda."], final(" la tienda.")),
+    )
+    agent, _ = agent_for(tmp_path, client)
+    got = []
+    reply = agent.handle("plan", voice=True, on_text=got.append)
+    assert got == ["Primero esto. Luego vamos a la tienda."]   # nunca «Luego vamos a» suelto
+    assert reply == "Primero esto. Luego vamos a la tienda."
+
+
+def test_what_is_remembered_is_what_was_said_aloud(tmp_path):
+    from tests.test_agent import tool
+    client = StreamClient(
+        (["Déjame revisar. "], NS(stop_reason="tool_use", content=[NS(type="text", text="Déjame revisar. "), *tool("read_notifications").content])),
+        (["No tienes mensajes."], final("No tienes mensajes.")),
+    )
+    agent, _ = agent_for(tmp_path, client)
+    got = []
+    reply = agent.handle("¿mensajes?", voice=True, on_text=got.append)
+    assert reply == "Déjame revisar. No tienes mensajes."

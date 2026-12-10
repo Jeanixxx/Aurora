@@ -1,7 +1,6 @@
 package com.aurora
 
 import android.content.Context
-import org.json.JSONObject
 import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
@@ -53,23 +52,25 @@ object VoskModel {
                         }
                     }
                 }
-                target.deleteRecursively()
-                ZipInputStream(tmp.inputStream().buffered()).use { z ->
-                    while (true) {
-                        val e = z.nextEntry ?: break
-                        val rel = SafeZip.relative(e.name) ?: continue
-                        val out = File(target, rel)
-                        if (e.isDirectory) out.mkdirs() else {
-                            out.parentFile?.mkdirs()
-                            out.outputStream().use { z.copyTo(it) }
+                // se extrae aparte y solo al final ocupa su lugar: una extracción cortada nunca cuenta como «lista»
+                AtomicWrite.dir(target, { part ->
+                    ZipInputStream(tmp.inputStream().buffered()).use { z ->
+                        while (true) {
+                            val e = z.nextEntry ?: break
+                            val rel = SafeZip.relative(e.name) ?: continue
+                            val out = File(part, rel)
+                            if (e.isDirectory) out.mkdirs() else {
+                                out.parentFile?.mkdirs()
+                                out.outputStream().use { z.copyTo(it) }
+                            }
                         }
                     }
-                }
-                if (!ready(ctx)) throw IllegalStateException("el archivo descargado no es un modelo válido")
+                }, { part -> File(part, "am/final.mdl").exists() })
+                tmp.delete()
                 progress = 100
                 done(true)
             } catch (e: Exception) {
-                target.deleteRecursively()
+                tmp.delete()
                 lastError = "No pude descargar la voz de la palabra: ${e.message}"
                 progress = -2
                 done(false)

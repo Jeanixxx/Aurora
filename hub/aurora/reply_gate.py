@@ -5,16 +5,19 @@ from typing import Callable
 
 # Una confirmación dictada puede venir como "Sí, envíalo" o "sí por favor"; solo cuenta si TODAS las palabras
 # son de asentimiento o relleno. Cualquier otra cosa ("sí pero cámbialo") nunca envía.
-_YES = {"sí", "si", "envíalo", "envialo", "mándalo", "mandalo", "claro", "ok", "okay", "dale", "adelante",
-        "envía", "envia", "manda", "enviar", "mandar", "hazlo", "llama", "llámala", "llamala", "llámalo", "llamalo",
+_SEND = {"envíalo", "envialo", "mándalo", "mandalo", "envía", "envia", "manda", "enviar", "mandar", "envíala", "enviala", "mándala", "mandala"}
+_CALL = {"llama", "llámala", "llamala", "llámalo", "llamalo", "llamar", "márcale", "marcale"}
+# cada acción solo se confirma con SUS verbos: «llámala» ante «¿La envío?» no envía el mensaje (pide otra cosa)
+_VERBS = {"send": _SEND, "call": _CALL, "": set()}
+_YES = _SEND | _CALL | {"sí", "si", "claro", "ok", "okay", "dale", "adelante", "hazlo",
         "correcto", "exacto", "afirmativo", "vale", "va", "sale", "órale", "orale", "simón", "simon", "procede", "supuesto",
-        "quiero"}
+        "quiero", "ándale", "andale"}
 _FILLER = {"por", "favor", "gracias", "aurora", "está", "esta", "bien", "perfecto", "y", "lo", "eso", "así", "asi",
            "es", "pues", "ya", "desde", "luego", "que", "tal", "cual"}
 UNCLEAR_MAX_WORDS = 2   # una respuesta así de corta que no es sí ni no suele ser un error de reconocimiento de voz
 _QUESTION = {"qué", "que", "quién", "quien", "cuál", "cual", "cómo", "como", "cuándo", "cuando", "dónde", "donde", "cuánto", "cuanto"}
 _YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo"}
-_NO = {"no", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
+_NO = {"no", "nel", "nop", "nope", "negativo", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
 
 
 @dataclass
@@ -27,6 +30,7 @@ class Draft:
     fail: str = "No pude enviarlo"
     learn: Callable[[str], None] | None = None   # se llama con el detalle del acuse cuando el teléfono confirma que sí ocurrió
     reasked: bool = False   # ya se le pidió aclarar una vez: la segunda respuesta confusa descarta el borrador
+    verb: str = "send"   # "send" (mensaje), "call" (llamada) o "" (otra acción): qué verbos cuentan como sí
 
 
 class ReplyGate:
@@ -38,14 +42,22 @@ class ReplyGate:
         self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"
         self.last_learn: Callable[[str], None] | None = None
 
+    def _free(self) -> None:
+        d = self.pending()
+        if d is not None:   # dos preguntas en un turno: un «sí» solo podría responder a una, así que la segunda no se prepara
+            raise ValueError(f"ya hay otra acción esperando el sí del usuario ({self.reprompt()}). "
+                             "Pregunta solo por esa; esta NO quedó preparada.")
+
     def draft(self, chat: str, text: str) -> str:
+        self._free()
         self._pending, self._at = Draft(chat, text), self._clock()
         return f"Para {chat}: {text}. ¿La envío?"
 
     def propose(self, question: str, run: Callable[[], str], ok: str = "Hecho.", fail: str = "No pude hacerlo",
-                learn: Callable[[str], None] | None = None) -> str:
+                learn: Callable[[str], None] | None = None, verb: str = "") -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
-        self._pending, self._at = Draft("", question, run, ok, fail, learn), self._clock()
+        self._free()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -59,12 +71,14 @@ class ReplyGate:
         return "" if d is None else (d.text if d.run is not None else f"Para {d.chat}: {d.text}. ¿La envío?")
 
     @staticmethod
-    def _kind(answer: str) -> str:
+    def _kind(answer: str, verb: str = "send") -> str:
         words = re.sub(r"[^\wáéíóúüñ]+", " ", answer.lower()).split()
         if not words:
             return "other"
         if any(w in _NO for w in words):
             return "no"
+        if "?" in answer or any(w in (_SEND | _CALL) - _VERBS.get(verb, set()) for w in words):
+            return "other"   # «¿sí?» es una duda, y otro verbo pide otra acción
         if " ".join(words) in _YES_PHRASES:
             return "yes"
         if any(w in _YES for w in words) and all(w in _YES or w in _FILLER for w in words):
@@ -76,7 +90,7 @@ class ReplyGate:
         d = self.pending()
         if d is None:
             return "other"
-        kind = self._kind(text)
+        kind = self._kind(text, d.verb)
         if kind == "other" and not d.reasked and "?" not in text and 0 < len(text.split()) <= UNCLEAR_MAX_WORDS \
                 and not any(w in _QUESTION for w in re.sub(r"[^\wáéíóúüñ]+", " ", text.lower()).split()):
             d.reasked = True
@@ -92,6 +106,3 @@ class ReplyGate:
                 self._send(d.chat, d.text)
             return "sent"
         return "cancelled" if kind == "no" else "other"
-
-    def confirm(self, text: str) -> bool:
-        return self.answer(text) == "sent"

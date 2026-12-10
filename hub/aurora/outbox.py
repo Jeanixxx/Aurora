@@ -4,10 +4,21 @@ import uuid
 from collections import deque
 
 
+def partial(detail: str) -> str | None:
+    """El teléfono responde «ok, <nota>» cuando algo se hizo a medias (solo se abrió el marcador, la app no aceptó la
+    búsqueda…). Devuelve la nota lista para decirse, o None si se hizo completo."""
+    head = (detail or "").split("|", 1)[0].strip()
+    if not head.lower().startswith("ok,"):
+        return None
+    note = head[3:].strip().rstrip(".")
+    return note[:1].upper() + note[1:] + "." if note else None
+
+
 class Outbox:
     """Cola de órdenes para el teléfono, con acuse de recibo: el hub no afirma que algo se hizo
     hasta que el teléfono lo reporta."""
 
+    DURABLE = ("speak",)
     KEEP = 3600.0  # tras una hora ya nadie espera el acuse de una orden: se olvida para no crecer sin fin
 
     def __init__(self, clock=time.monotonic, reply_ttl: float = 30.0):
@@ -38,8 +49,9 @@ class Outbox:
     def pop_all(self) -> list[dict]:
         with self._lock:
             now = self._clock()
-            # una respuesta que el usuario ya dio por no confirmada nunca debe salir tarde
-            out = [c for c, t in self._q if c["type"] not in ("reply", "event") or now - t <= self._reply_ttl]
+            # una orden que el usuario ya dio por no confirmada (llamar, enviar, poner música…) nunca debe salir tarde
+            # los recordatorios («speak») sí esperan a que el teléfono vuelva
+            out = [c for c, t in self._q if c["type"] in self.DURABLE or now - t <= self._reply_ttl]
             self._q.clear()
         return out
 
@@ -54,6 +66,10 @@ class Outbox:
 
     def wait(self, cid: str, timeout: float) -> tuple[bool, str] | None:
         ev = self._events.get(cid)
-        if ev is None or not ev.wait(timeout):
+        if ev is None:
+            return None
+        if not ev.wait(timeout):
+            with self._lock:  # nadie espera ya el acuse: si el teléfono aún no la recogió, se retira
+                self._q = deque((c, t) for c, t in self._q if c["id"] != cid)
             return None
         return self._results.get(cid)

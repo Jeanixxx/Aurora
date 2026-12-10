@@ -38,7 +38,8 @@ class MainActivity : Activity() {
     private lateinit var headerOrb: AuroraOrb
     private lateinit var subtitle: TextView
 
-    private val ears by lazy { AuroraEars(this) }
+    private val earsLazy = lazy { AuroraEars(this) }
+    private val ears by earsLazy
     private var rendered = 0 // cuántos mensajes de Conversation ya están pintados
     private var listening = false
     private var speaking = false
@@ -105,6 +106,11 @@ class MainActivity : Activity() {
             val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
             val awaiting = json?.optBoolean("awaiting", false) == true
             runOnUiThread {
+                if (isDestroyed) {   // la pantalla se rehízo (giro, modo oscuro): la nueva la pinta desde la conversación
+                    Conversation.add(Conversation.Msg(false, reply, r.ok))
+                    if (speak) AuroraVoice.say(reply)   // se dice, pero nunca se abre el micrófono de una pantalla muerta
+                    return@runOnUiThread
+                }
                 pending--
                 chat.removeThinking(thinking)
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
@@ -113,7 +119,7 @@ class MainActivity : Activity() {
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.size()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
-                    AuroraVoice.say(reply) { if (awaiting && !listening) listen() }
+                    AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
                 }
                 refreshOrb()
             }
@@ -343,7 +349,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        ears.cancel()
+        if (earsLazy.isInitialized()) ears.cancel()   // no crear un reconocedor solo para cancelarlo
         AuroraVoice.onSpeaking = null
         super.onDestroy()
     }

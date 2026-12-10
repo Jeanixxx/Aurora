@@ -53,7 +53,7 @@ REMEMBER_NOTE = (
 
 BRIEF_PROMPT = (
     "Voy a empezar a manejar. Dame mi resumen breve (unas tres frases): la agenda de hoy, los recordatorios de hoy y mañana "
-    "(no los de días lejanos) y mensajes sin leer de personas. Ignora notificaciones de música, de apps o con texto oculto. "
+    "(no los de días lejanos) y mensajes sin leer de personas que llegaron hoy (cada uno trae su día y hora). Ignora notificaciones de música, de apps o con texto oculto. "
     "Usa tus herramientas, sé natural y cálida, y si no hay nada de algo no lo menciones ni digas que no tienes acceso."
 )
 

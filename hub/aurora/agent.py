@@ -46,19 +46,27 @@ class Agent:
                on_text: Callable[[str], None] | None = None) -> str:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final)."""
         self.asked = False
+        heard: list[str] = []   # lo que de verdad se dijo en voz alta: eso es lo que se recuerda
+        def say(s: str) -> None:
+            heard.append(s)
+            on_text(s)
+        speak = say if on_text else None
         try:
             try:
-                reply = self._run(utterance, voice, on_text)
-            except Exception:
-                if not self._web:
+                reply = self._run(utterance, voice, speak)
+            except Exception as e:
+                # solo si la cuenta rechaza la búsqueda web y aún no se hizo ni se dijo nada: repetir el turno
+                # tras una herramienta duplicaría recordatorios, eventos o música
+                if not self._web or self._trace or heard or type(e).__name__ != "BadRequestError":
                     raise
-                # lo más probable: la búsqueda web no está habilitada en la cuenta. Sin ella Aurora sigue funcionando.
                 logging.warning("Búsqueda web desactivada porque la petición falló; reintentando sin ella", exc_info=True)
                 self._web = False
                 self._schemas = [t for t in self._schemas if t.get("type") != "web_search_20250305"]
-                reply = self._run(utterance, voice, on_text)
+                reply = self._run(utterance, voice, speak)
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
             return f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
+        if heard:
+            reply = " ".join(heard)
         self.asked = reply.rstrip().rstrip("\"»”)").endswith("?")
         self._turns.append([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
         del self._turns[:-KEEP_TURNS]
@@ -93,13 +101,24 @@ class Agent:
         messages = [m for turn in self._turns for m in turn] + [{"role": "user", "content": utterance}]
         self._trace: list[dict] = []
         done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
+        splitter = SentenceSplitter()  # uno por turno: una frase cortada por longitud se completa con la continuación
         for _ in range(self._max + 2):
             args = dict(
                 model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}", tools=self._schemas, messages=messages
             )
-            r = self._stream(args, on_text) if on_text else self._client.messages.create(**args)
+            r = self._stream(args, on_text, splitter) if on_text else self._client.messages.create(**args)
+            if on_text and r.stop_reason != "max_tokens":
+                rest = splitter.flush()
+                if rest:
+                    on_text(rest)
             if r.stop_reason == "max_tokens":  # no entregar una respuesta cortada a media frase: pedir que continúe
                 part = "".join(b.text for b in r.content if b.type == "text")
+                if not part.strip():  # se cortó dentro de una herramienta: un mensaje vacío lo rechazaría la API
+                    if on_text:
+                        rest = splitter.flush()
+                        if rest:
+                            on_text(rest)
+                    return done + " No pude completar eso."
                 done += part
                 messages += [{"role": "assistant", "content": part}, {"role": "user", "content": "Continúa exactamente donde te quedaste."}]
                 continue
@@ -123,14 +142,10 @@ class Agent:
             self._trace.append({"role": "user", "content": _plain(results)})
         return "No pude completar eso."
 
-    def _stream(self, args: dict, on_text: Callable[[str], None]):
+    def _stream(self, args: dict, on_text: Callable[[str], None], splitter: SentenceSplitter):
         """Pide la respuesta en vivo y entrega cada frase completa apenas se forma."""
-        splitter = SentenceSplitter()
         with self._client.messages.stream(**args) as st:
             for chunk in st.text_stream:
                 for sentence in splitter.feed(chunk):
                     on_text(sentence)
-            rest = splitter.flush()
-            if rest:
-                on_text(rest)
             return st.get_final_message()

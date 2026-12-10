@@ -1,6 +1,6 @@
 # Aurora: conectores (Notion) y resúmenes para Claude — diseño
 
-Fecha: 2026-12-08 · Estado: pendiente de aprobación
+Fecha: 2026-12-08 · Estado: **histórico, implementado** (ver `docs/ARCHITECTURE.md`)
 
 ## Intención y porqué
 El usuario quiere (1) que Aurora se conecte a otras apps, empezando por **Notion**, y (2) que Aurora **pase resúmenes a su Claude** (la app de Claude que ya usa).

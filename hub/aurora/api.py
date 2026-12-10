@@ -4,6 +4,7 @@ import logging
 import re
 import queue
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 
 import time
@@ -15,12 +16,12 @@ from pydantic import BaseModel, Field
 from .agent import Agent
 from .connectors import Connector
 from .inbox import Inbox, Notification
-from .outbox import Outbox
+from .outbox import Outbox, partial
 from .reply_gate import ReplyGate
 from .throttle import AuthThrottle
 
 
-_WAKE = re.compile(r"^\s*aurora\b[\s,.:;!¡¿?-]*", re.IGNORECASE)
+_WAKE = re.compile(r"^\s*aurora\b(?!\s+(boreal|austral)(es)?\b)[\s,.:;!¡¿?-]*", re.IGNORECASE)  # «aurora boreal» es tema, no llamado
 
 
 def strip_wake(text: str) -> str:
@@ -48,8 +49,18 @@ class ResultIn(BaseModel):
     detail: str = Field(default="", max_length=600_000)  # la copia de Ábaco viaja aquí
 
 
+@contextmanager
+def _held(lock: threading.Lock):
+    """Suelta un candado que ya se tomó con acquire(timeout=…)."""
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
-               result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None) -> FastAPI:
+               result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
+               busy_wait: float = 20.0) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -96,10 +107,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"recorded": outbox.report(r.id, r.ok, r.detail)}
 
     lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
+    BUSY = {"reply": "Sigo con lo anterior. Intenta de nuevo en un momento.", "awaiting": False}
+    # sin espera infinita: un pedido repetido mientras el anterior sigue no debe ejecutarse minutos después en otro orden
 
     @api.post("/utterance")
     def utterance(u: Utterance):
-        with lock:
+        if not lock.acquire(timeout=busy_wait):
+            return BUSY
+        with _held(lock):
             reply, asked = _answer(u)
             # awaiting: el usuario debe contestar (sí/no de un borrador, o una pregunta de Aurora)
             return {"reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)}
@@ -110,12 +125,16 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         events: queue.Queue = queue.Queue()
 
         def work():
+            if not lock.acquire(timeout=busy_wait):
+                events.put({"done": True, **BUSY})
+                return
             try:
-                with lock:
-                    reply, asked = _answer(u, lambda sentence: events.put({"s": sentence}))
-                    events.put({"done": True, "reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)})
+                reply, asked = _answer(u, lambda sentence: events.put({"s": sentence}))
+                events.put({"done": True, "reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)})
             except Exception:  # el cliente siempre debe recibir un cierre legible
                 events.put({"done": True, "reply": "Tuve un problema al responder. Intenta de nuevo.", "awaiting": False})
+            finally:
+                lock.release()
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -148,8 +167,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     @api.post("/briefing")
     def briefing():
-        with lock:
-            return {"reply": agent.brief(), "awaiting": False}
+        if not lock.acquire(timeout=busy_wait):
+            return BUSY
+        with _held(lock):
+            reply = agent.brief()   # el resumen también puede proponer algo: el teléfono debe quedarse escuchando
+            return {"reply": reply, "awaiting": gate.pending() is not None}
 
     def _noted(u: Utterance, reply: str) -> str:
         agent.remember_turn(u.text, reply)  # el agente debe saber cómo terminó el borrador para no contradecirse luego
@@ -171,6 +193,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 if res is None:
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
+                note = partial(detail) if ok else None
+                if note:   # se hizo a medias (p. ej. solo se abrió el marcador): decir eso, no «Llamando…», y no aprender de ello
+                    return _noted(u, note), False
                 if ok and gate.last_learn:   # solo se aprende de lo que el teléfono confirmó que ocurrió
                     try:
                         gate.last_learn(detail)

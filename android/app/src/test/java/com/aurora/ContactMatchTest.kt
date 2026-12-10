@@ -34,4 +34,13 @@ class ContactMatchTest {
         assertTrue(ContactMatch.isNumber("+52 55 1234 5678"))
         assertFalse(ContactMatch.isNumber("Rosa 2"))
     }
+
+    @Test fun aNameInsideAnotherWordIsNotAMatch() {
+        assertEquals(ContactMatch.Result.None, ContactMatch.pick("Ana", listOf("Mariana", "Susana Díaz")))
+        assertEquals(ContactMatch.Result.One("Ana Sofía"), ContactMatch.pick("ana", listOf("Mariana", "Ana Sofía")))
+    }
+
+    @Test fun startOfAWordStillWorks() {
+        assertEquals(ContactMatch.Result.One("Rosa Pérez"), ContactMatch.pick("rosa p", names))
+    }
 }

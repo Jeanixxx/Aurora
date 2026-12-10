@@ -61,6 +61,7 @@ def test_hidden_text_not_invented(tmp_path):
     agent.handle("¿qué mensajes tengo?")
     result = client.calls[1]["messages"][-1]["content"][0]["content"]
     assert "texto oculto" in result and "Mamá" in result
+    assert "08/12 00:00" in result          # cuándo llegó: el resumen distingue lo de hoy
 
 
 def test_draft_reply_does_not_send(tmp_path):
@@ -237,12 +238,16 @@ def test_brief_asks_for_agenda_reminders_and_messages_without_polluting_style(tm
     assert "voz alta" in client.calls[0]["system"].lower()
 
 
+class BadRequestError(Exception):
+    """Mismo nombre que el error 400 del SDK de Anthropic."""
+
+
 def test_web_search_failure_falls_back_to_plain_chat_instead_of_breaking_everything(tmp_path):
     class Flaky(FakeClient):
         def _create(self, **kw):
             self.calls.append(kw)
             if any(t.get("type") == "web_search_20250305" for t in kw["tools"]):
-                raise RuntimeError("web search no habilitada")
+                raise BadRequestError("web search no habilitada")
             return self.replies.pop(0)
     client = Flaky(text("Aquí estoy."))
     agent = Agent(client, [], Config(), web=True)
@@ -323,3 +328,40 @@ def test_remember_turn_adds_outcomes_that_did_not_go_through_the_model(tmp_path)
     agent.handle("hola")
     msgs = client.calls[0]["messages"]
     assert msgs[0] == {"role": "user", "content": "sí"} and msgs[1] == {"role": "assistant", "content": "Enviado."}
+
+
+def test_a_failure_after_a_tool_ran_never_repeats_the_whole_turn(tmp_path):
+    ran = []
+    class FailsSecond(FakeClient):
+        def _create(self, **kw):
+            self.calls.append(kw)
+            if len(self.calls) == 2:
+                raise BadRequestError("algo falló")
+            return self.replies.pop(0)
+    from aurora.tools import Tool
+    remind = Tool("set_reminder", "x", {"type": "object", "properties": {}}, lambda: ran.append(1) or "ok")
+    client = FailsSecond(tool("set_reminder"), text("Listo."))
+    agent = Agent(client, [remind], Config(), web=True)
+    reply = agent.handle("recuérdame agua")
+    assert ran == [1]                     # el recordatorio no se duplicó
+    assert "problema" in reply
+
+
+def test_a_temporary_outage_does_not_switch_web_search_off_forever(tmp_path):
+    class Overloaded(Exception):
+        pass
+    class Down(FakeClient):
+        def _create(self, **kw):
+            self.calls.append(kw)
+            raise Overloaded()
+    agent = Agent(Down(), [], Config(), web=True)
+    assert "problema" in agent.handle("hola")
+    assert agent._web
+
+
+def test_cut_inside_a_tool_call_does_not_send_an_empty_message(tmp_path):
+    cut = NS(stop_reason="max_tokens", content=[])
+    client = FakeClient(cut)
+    agent = Agent(client, [], Config())
+    assert "No pude completar" in agent.handle("redacta algo largo")
+    assert len(client.calls) == 1

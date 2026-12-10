@@ -47,11 +47,12 @@ def build_app(db_path: str = "aurora.db"):
     habits = Habits(store)
     sched = Scheduler(store, lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
-    google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE", "google_token.json"), tz=cfg.timezone)
-    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store, habits) + phone_tools(outbox, gate, habits=habits)
+    google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE") or "google_token.json", tz=cfg.timezone)
+    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + phone_tools(outbox, gate, habits=habits)
              + notion.tools() + google.tools())
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
-    agent = Agent(anthropic.Anthropic(), tools, cfg, memory=store.memories, web=web)
+    # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
+    agent = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web)
 
     def loop():
         while True:

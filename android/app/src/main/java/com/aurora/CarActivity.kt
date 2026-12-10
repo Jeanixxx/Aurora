@@ -1,7 +1,6 @@
 package com.aurora
 
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -65,14 +64,25 @@ class CarActivity : Activity() {
         orb.contentDescription = if (CarScreen.symbolVisible(s)) "Aurora te está escuchando" else null
         orb.animate().alpha(if (CarScreen.symbolVisible(s)) 1f else 0f).setDuration(280).start()
         val last = Conversation.all().lastOrNull { !it.mine }
-        reply.text = if (s == CarState.SPEAKING || s == CarState.WAITING) last?.text.orEmpty() else ""
+        val live = CarBus.live
+        reply.text = when {
+            s == CarState.SPEAKING && live.isNotEmpty() -> live   // la respuesta en curso, no la anterior
+            s == CarState.SPEAKING || s == CarState.WAITING -> last?.text.orEmpty()
+            else -> ""
+        }
     }
 
     override fun onStart() {
         super.onStart()
         visible = true
         CarBus.listener = { s -> runOnUiThread { show(s) } }
-        // el servicio arranca en paralelo: hasta que avise, se muestra «Di Aurora»; solo cierra con su aviso de apagado
+        // el servicio arranca en paralelo: mientras arranca se muestra «Di Aurora»; si ya falló, se dice por qué y se cierra
+        if (CarBus.state == CarState.STOPPED && !CarVoiceService.starting && !CarVoiceService.running) {
+            val why = CarPrefs.lastError(this).ifBlank { "El modo coche no pudo encender." }
+            android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         show(CarBus.state.takeIf { it != CarState.STOPPED } ?: CarState.WAITING)
     }
 

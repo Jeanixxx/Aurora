@@ -12,8 +12,8 @@ def test_no_answer_never_sends():
     sent = []
     g = ReplyGate(lambda c, t: sent.append((c, t)))
     g.draft("Mamá", "Llego tarde")
-    assert g.confirm("no") is False
-    assert g.confirm("") is False
+    assert g.answer("no") != "sent"
+    assert g.answer("") != "sent"
     assert sent == [] and g.pending() is None
 
 
@@ -21,7 +21,7 @@ def test_yes_sends_exact_text():
     sent = []
     g = ReplyGate(lambda c, t: sent.append((c, t)))
     g.draft("Mamá", "Llego tarde, ¡besos!")
-    assert g.confirm("sí") is True
+    assert g.answer("sí") == "sent"
     assert sent == [("Mamá", "Llego tarde, ¡besos!")]
 
 
@@ -91,7 +91,7 @@ def test_proposed_action_expires():
 def test_more_natural_yes_phrases_confirm(said):
     ran = []
     g = ReplyGate(lambda c, t: None)
-    g.propose("¿Llamo a mamá?", lambda: ran.append(1) or "id")
+    g.propose("¿Llamo a mamá?", lambda: ran.append(1) or "id", verb="call")
     assert g.answer(said) == "sent" and ran == [1]
 
 
@@ -123,3 +123,40 @@ def test_reprompt_of_a_message_draft_includes_the_text():
     g = ReplyGate(lambda c, t: None)
     g.draft("Mamá", "voy tarde")
     assert g.reprompt() == "Para Mamá: voy tarde. ¿La envío?"
+
+
+@pytest.mark.parametrize("said,kind", [("ándale", "sent"), ("andale pues", "sent"), ("nel", "cancelled"), ("negativo", "cancelled"), ("nop", "cancelled")])
+def test_mexican_yes_and_no(said, kind):
+    g = ReplyGate(lambda c, t: None)
+    g.draft("x", "y")
+    assert g.answer(said) == kind
+
+
+def test_call_me_her_does_not_send_a_text_draft():
+    sent = []
+    g = ReplyGate(lambda c, t: sent.append(t))
+    g.draft("Rosa", "Llego tarde")
+    assert g.answer("llámala") != "sent" and sent == []      # pidió otra cosa: nada se envía
+
+
+def test_send_it_does_not_place_a_call():
+    ran = []
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a Rosa?", lambda: ran.append(1) or "id", verb="call")
+    assert g.answer("mándalo") != "sent" and ran == []
+
+
+def test_a_doubtful_si_with_question_mark_is_not_a_yes():
+    sent = []
+    g = ReplyGate(lambda c, t: sent.append(t))
+    g.draft("Rosa", "Llego tarde")
+    assert g.answer("¿sí?") != "sent" and sent == []
+
+
+def test_a_second_proposal_in_the_same_turn_is_refused_not_swapped():
+    ran = []
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a Rosa?", lambda: ran.append("rosa") or "id", verb="call")
+    with pytest.raises(ValueError):
+        g.propose("¿Llamo a Ana?", lambda: ran.append("ana") or "id", verb="call")
+    assert g.answer("sí") == "sent" and ran == ["rosa"]

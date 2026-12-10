@@ -106,3 +106,15 @@ def test_tool_without_phone_answer_does_not_invent():
     ob = Outbox()
     out = {t.name: t for t in phone_tools(ob, ReplyGate(lambda c, t: None), wait=0.05, now=lambda: NOW)}["consultar_abaco"].fn()
     assert "no confirmó" in out
+
+
+def test_odd_movements_never_break_or_mislead_the_summary():
+    snap = {**SNAP, "movements": [
+        {"at": ms(2026, 12, 3) // 1000, "description": "Uber", "amount": -120, "direction": "out", "account": "Nómina"},  # segundos, negativo, sin categoría
+        {"at": None, "description": "roto", "amount": 5, "direction": "out"},                                              # se salta
+        {"at": ms(2026, 12, 9), "type": "gasto", "description": "Café", "amount": "40", "direction": "out", "category": "comida"},
+    ]}
+    t = describe(snap, NOW, periodo="mes")
+    assert "gastos $160.00" in t and "$-" not in t
+    assert t.index("Café") < t.index("Uber")          # el más reciente primero aunque llegue en otro orden
+    assert "roto" not in t

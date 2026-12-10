@@ -22,11 +22,11 @@ object CarPrefs {
     fun lastError(ctx: Context): String = prefs(ctx).getString("car_error", "") ?: ""
     fun setLastError(ctx: Context, v: String) { prefs(ctx).edit().putString("car_error", v).apply() }
 
-    /** Qué falta para encender el modo coche, o null si todo está listo (con Picovoice o con Vosk). */
     /** ¿Aurora da un resumen al encender el modo coche? Encendido por defecto. */
-    fun briefing(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).getBoolean("briefing", true)
-    fun setBriefing(ctx: Context, on: Boolean) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).edit().putBoolean("briefing", on).apply()
+    fun briefing(ctx: Context) = prefs(ctx).getBoolean("briefing", true)
+    fun setBriefing(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("briefing", on).apply()
 
+    /** Qué falta para encender el modo coche, o null si todo está listo (con Picovoice o con Vosk). */
     fun missing(ctx: Context): String? = when {
         WakeEngines.usingPicovoice(ctx) -> null
         VoskModel.ready(ctx) -> null
@@ -36,7 +36,6 @@ object CarPrefs {
 }
 
 private val main = Handler(Looper.getMainLooper())
-private fun onMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) }
 
 /** Detector de "Aurora" con Porcupine. Al detenerse suelta el micrófono por completo. */
 class PorcupineWake(private val ctx: Context, private val onProblem: (String) -> Unit) : WakeEngine {
@@ -46,7 +45,7 @@ class PorcupineWake(private val ctx: Context, private val onProblem: (String) ->
         stop()
         try {
             val model = File(ctx.filesDir, "porcupine_params_es.pv")
-            if (!model.exists()) ctx.assets.open("porcupine_params_es.pv").use { i -> model.outputStream().use { o -> i.copyTo(o) } }
+            if (!model.exists()) ctx.assets.open("porcupine_params_es.pv").use { i -> AtomicWrite.file(model) { o -> i.copyTo(o) } }
             manager = PorcupineManager.Builder()
                 .setAccessKey(CarPrefs.accessKey(ctx))
                 .setKeywordPath(CarPrefs.keywordFile(ctx).absolutePath)
@@ -91,23 +90,26 @@ class HubAdapter : HubPort {
     /** Frases en vivo: la voz empieza con la primera y el chat muestra la respuesta completa al cerrar. */
     override fun askStreaming(text: String, onSentence: (String) -> Unit, done: (String, Boolean) -> Unit) {
         Conversation.add(Conversation.Msg(true, text))
+        CarBus.startLive()
         Thread {
             var closed: StreamLines.Done? = null
             var spoke = false
             val r = HubClient.callLines("/utterance/stream", JSONObject().put("text", text).put("voice", true).toString()) { line ->
                 when (val e = StreamLines.parse(line)) {
-                    is String -> { spoke = true; onSentence(e) }
+                    is String -> { spoke = true; CarBus.addLive(e); onSentence(e) }   // la pantalla muestra lo que se dice
                     is StreamLines.Done -> closed = e
                 }
             }
             val end = closed
             if (end != null) {
+                CarBus.startLive()   // ya está en la conversación: desde aquí se muestra desde ahí
                 Conversation.add(Conversation.Msg(false, end.reply, true))
                 done(end.reply, end.awaiting)
             } else {
                 // el hub no cerró bien (corte de red, hub viejo sin streaming): se dice lo que falte con un texto legible
                 if (r.code == 404 && !spoke) { legacy(text, done); return@Thread }   // hub anterior: sin respuestas en vivo
                 val msg = if (r.code == 200) "Se cortó la conexión con el hub a media respuesta." else HubClient.explain(r.copy(ok = false))
+                CarBus.startLive()
                 Conversation.add(Conversation.Msg(false, msg, false))
                 if (spoke) onSentence(msg)
                 done(msg, false)

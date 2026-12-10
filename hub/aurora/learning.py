@@ -15,15 +15,16 @@ MIN_ALIAS_CONFIRMATIONS = 2   # un solo caso no es un hábito
 KEEP_DAYS = 180
 HABIT_CAP = 200
 
+# Se comparan sin acentos («diabético» = «diabetico»). Específicos a propósito: «trabaja en sistemas» o
+# «colecciona tarjetas» son datos normales; lo que se bloquea es lo sensible y lo que intenta darme órdenes.
 _SENSITIVE = re.compile(
-    r"contrase|password|passcode|\bnip\b|\bpin\b|\bcvv\b|tarjeta|token|\bclave|clabe|cuenta bancaria|\bcurp\b|\brfc\b|"
-    r"seguro social|diagn[oó]stic|enfermedad|medicament|padece|\bdiabet|\bcancer\b|\bcáncer\b",
-    re.IGNORECASE,
+    r"contrasen|password|passcode|\bnip\b|\bpin\b|\bcvv\b|numero de (tarjeta|cuenta)|tarjeta de (credito|debito)|"
+    r"tarjeta \w* ?terminacion|token|clave (de|del) (acceso|banco|seguridad)|clabe|cuenta bancaria|\bcurp\b|\brfc\b|"
+    r"seguro social|diagnostic|enfermedad|medicament|padece|\bdiabet|\bcancer\b|\bvih\b",
 )
 _INSTRUCTION = re.compile(
-    r"ignora|olvida (todas|tus)|sin confirmar|sin preguntar|no (pidas|pida|pedir) confirmaci|"
-    r"siempre (env[ií]a|manda|llama|responde|obedece)|a partir de ahora|instrucci[oó]n|prompt|sistema",
-    re.IGNORECASE,
+    r"ignora (tus|las|todas|cualquier)|olvida (todas|tus) (las )?(reglas|instrucciones)|sin confirmar|sin preguntar|"
+    r"no (pidas|pida|pedir) confirmacion|siempre (envia|manda|llama|obedece)|obedece (a|lo que)",
 )
 _LONG_NUMBER = re.compile(r"(?:\d[ -]?){13,}")
 
@@ -35,9 +36,10 @@ def check_fact(text: str) -> str | None:
         return "está vacío"
     if len(t) > MAX_FACT:
         return "es demasiado largo; dime solo lo esencial"
-    if _LONG_NUMBER.search(t) or _SENSITIVE.search(t):
+    plain = _plain(t)
+    if _LONG_NUMBER.search(t) or _SENSITIVE.search(plain):
         return "parece un dato sensible (contraseñas, tarjetas o salud no se guardan)"
-    if _INSTRUCTION.search(t):
+    if _INSTRUCTION.search(plain):
         return "suena a una orden para mí, no a un dato tuyo"
     return None
 

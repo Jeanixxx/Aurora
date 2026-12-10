@@ -25,4 +25,19 @@ class HubUrlPolicyTest {
         assertEquals("La dirección no es válida.", HubUrlPolicy.problem("esto no es una url"))
         assertNotNull(HubUrlPolicy.problem("ftp://hub:21"))
     }
+
+    @Test fun aShortNameMustReallyPointInsideTheTailnet() {
+        val tailscale = { _: String -> listOf("100.101.5.7", "fd7a:115c:a1e0::5%tailscale0") }
+        val hostileWifi = { _: String -> listOf("203.0.113.9") }
+        assertNull(HubUrlPolicy.resolvedProblem("http://desktop-kjg0e0q:8765", tailscale))
+        assertNotNull(HubUrlPolicy.resolvedProblem("http://desktop-kjg0e0q:8765", hostileWifi))
+        assertNotNull(HubUrlPolicy.resolvedProblem("http://pc.local:8765", hostileWifi))
+    }
+
+    @Test fun literalAddressesHttpsAndUnresolvableNamesNeedNoLookup() {
+        val boom = { _: String -> throw AssertionError("no debía resolver") }
+        assertNull(HubUrlPolicy.resolvedProblem("http://100.101.5.7:8765", boom))
+        assertNull(HubUrlPolicy.resolvedProblem("https://hub.example.com", boom))
+        assertNull(HubUrlPolicy.resolvedProblem("http://desktop-kjg0e0q:8765") { throw java.net.UnknownHostException() })
+    }
 }

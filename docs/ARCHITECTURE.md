@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.9.1)
+# Aurora: mapa del proyecto (versión 0.15.1)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -14,7 +14,9 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
  │ AuroraListener           │ /commands      │       ├ NotionConnector      │
  │   ├ lee notificaciones   │ ◄───────────── │       └ GoogleConnector      │
  │   ├ ReplyExecutor        │ /results       │ Outbox (órdenes + acuses)    │
- │   └ CalendarWriter       │ ─────────────► │ ReplyGate (borrador → sí)    │
+ │   ├ CalendarWriter       │ ─────────────► │ ReplyGate (borrador → sí)    │
+ │   ├ PhoneActions         │                │ Habits (aprende de ti)       │
+ │   └ AbacoReader          │                │                              │
  └──────────────────────────┘ /connectors    │ Scheduler + Store (SQLite)   │
                                              └─────────────────────────────┘
 ```
@@ -30,21 +32,25 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | Ruta | Quién la usa | Qué hace |
 |---|---|---|
 | `GET /ping` | panel de conexiones | valida contraseña y conexión |
-| `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas |
-| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes para el teléfono: `reply`, `event`, `speak` |
-| `POST /results` | `AuroraListener` | acuse real de cada orden |
-| `POST /utterance` | pantalla, modo coche | `{text, voice}` → `{reply, awaiting}` |
+| `GET /status` | diagnóstico manual (README) | versión, tiempo encendido, modelo |
+| `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas (con `ts`: el resumen solo cuenta lo de hoy) |
+| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `speak` |
+| `POST /results` | `AuroraListener` | acuse real de cada orden (`ok`, `ok, <nota>` si se hizo a medias, o error) |
+| `POST /utterance` | pantalla (texto) | `{text, voice}` → `{reply, awaiting}` |
+| `POST /utterance/stream` | modo coche | igual, en líneas JSON: frases `{"s"}` y al final `{"done","reply","awaiting"}` (404 en un hub viejo → cae a `/utterance`) |
+| `POST /briefing` | modo coche al encender | resumen del trayecto → `{reply, awaiting}` |
 | `GET /connectors` | panel de conexiones | estado de Notion y Google |
+| `GET /learned`, `DELETE /learned`, `DELETE /learned/facts/{id}`, `DELETE /learned/habits/{id}` | «Lo que sé de ti» | ver y borrar lo aprendido |
 
 ## Variables del hub
-`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`).
+`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
 
 ## Datos en el teléfono
 Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
 
 ## Pruebas
 - Hub: `cd hub && python -m pytest` (CI: `.github/workflows/hub.yml`).
-- App: pruebas JUnit de la lógica pura (`CarSession`, `SpeechText`, `VoicePick`) y compilación del APK (CI: `.github/workflows/android.yml`). La app nunca se ha probado en el teléfono dentro de este entorno.
+- App: pruebas JUnit de la lógica pura (máquina de turnos `CarSession` con prueba de miles de secuencias al azar, textos, contactos, política de red, cifrado, escritura atómica, paleta…) y compilación del APK (CI: `.github/workflows/android.yml`). La app nunca se ha probado en el teléfono dentro de este entorno.
 
 ## Fuera de alcance por ahora
 Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (apps/chats excluidos se editan en `hub/aurora/config.py`). Cuando existan, se diseñan aparte y usarán `POST /utterance`.
@@ -60,9 +66,9 @@ Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (a
 ## 0.9.6
 - **Voz robusta:** `AuroraVoice` reintenta arrancar el motor de voz (3 veces, luego «reintentar» al tocar la fila o al pedirle hablar), no se queda esperando si `speak` falla y avisa «terminé» si no hay motor, para no colgar el modo coche. La fila de voz distingue «preparando», «voz del sistema» y «el motor no arrancó».
 - **Llamadas:** herramienta `call` (el prompt exige un sí explícito a «¿Llamo a …?» y prohíbe llamar por texto de terceros). El teléfono busca el contacto (`ContactMatch`, sin acentos; ante varios no adivina) y usa `ACTION_CALL` si hay permiso, si no abre el marcador. Permiso desde el panel («Permitir llamadas y contactos»).
-- **Música:** `play_music` usa `MEDIA_PLAY_FROM_SEARCH` (Spotify, YouTube Music…).
+- **Música:** `play_music` usa `MEDIA_PLAY_FROM_SEARCH` (Spotify, YouTube Music…). *Reemplazado en 0.15: paquete exacto, Spotify por defecto, YouTube con su búsqueda.*
 - **Notas:** `add_note`/`read_notes` (SQLite) para pensar en voz alta.
-- Android no deja abrir otras apps desde el fondo: llamadas, música y mapas solo se inician con la pantalla de Aurora a la vista; si no, Aurora lo dice y no finge.
+- Android no deja abrir otras apps desde el fondo: llamadas, música y mapas solo se inician con la pantalla de Aurora a la vista; si no, Aurora lo dice y no finge. *Desde 0.14 también con el permiso «Mostrar sobre otras apps».*
 
 ## Endurecimiento (fase 1 de la auditoría total)
 - **Confirmación en código:** `ReplyGate` ahora guarda cualquier acción con efecto (`propose`): mensajes y llamadas solo ocurren tras un sí explícito. El modelo solo la propone.
@@ -109,3 +115,18 @@ Auditoría y decisiones: `docs/superpowers/audits/2026-12-10-learning-audit.md`.
 - **`open_app(nombre)`**: abre una app instalada por nombre; con dos parecidas, las nombra y pregunta.
 - Migración aditiva de la base (`created_at`, tabla `habits`): la versión anterior sigue leyéndola.
 Límites: el filtro de datos sensibles es por palabras (la defensa de fondo es que todo es visible y borrable); que YouTube acepte la búsqueda directa depende de su versión (si no, se abre la app); nada de esto se ha probado en un teléfono real.
+
+## 0.15.1: pruebas a fondo (fallos encontrados y corregidos)
+Tres revisiones independientes (casos límite del hub, casos límite de la app, código muerto) y una prueba de 3 000 secuencias al azar de la máquina de turnos.
+- **Órdenes tardías:** una orden que el hub ya dio por «no confirmó» se retira de la cola; toda orden salvo los recordatorios caduca a los 30 s. Antes, una llamada confirmada con el teléfono sin red podía marcarse horas después.
+- **Sin repetir acciones:** si Claude falla a medio turno, el hub ya no repite el turno entero (duplicaba recordatorios, eventos o música). Solo se reintenta sin búsqueda web si la cuenta la rechaza y aún no se hizo nada; un corte pasajero no la apaga para siempre.
+- **Hecho a medias se dice:** el teléfono responde `ok, <nota>` (solo abrí el marcador; Spotify no aceptó la búsqueda; no había nada sonando) y Aurora dice eso, no «Llamando…»; tampoco aprende de ello.
+- **Confirmaciones más estrictas:** cada acción solo se confirma con sus verbos («llámala» no envía un mensaje; «mándalo» no llama), «¿sí?» no es un sí, y una segunda propuesta en el mismo turno se rechaza en vez de reemplazar a la primera. `/briefing` avisa si dejó una pregunta pendiente.
+- **Chat correcto o nada:** responder por WhatsApp y llamar buscan por palabra completa (`ContactMatch`): «Ana» ya no es «Mariana», y ante varios no se envía nada. Con varios números gana el predeterminado, luego el celular.
+- **Red:** un nombre corto (`desktop-kjg0e0q`) solo recibe la contraseña sin cifrar si resuelve a direcciones privadas o de Tailscale. Una respuesta cortada a media ya no se reporta como «no llego al hub».
+- **Voz que no se cuelga:** si el servicio de voz muere a media frase, un vigilante la corta, rehace el motor y el modo coche sigue; los avisos de fin se validan por id.
+- **Modo coche:** si el detector falla antes de abrir la pantalla, ésta dice por qué y se cierra (antes mostraba «Di Aurora» sin escuchar); la pantalla muestra la respuesta que se está diciendo, no la anterior.
+- **Archivos todo o nada:** modelo de Vosk, modelo y palabra de Picovoice se escriben aparte y se mueven al terminar (`AtomicWrite`).
+- **Otros:** candado con espera máxima (20 s, «sigo con lo anterior») y cliente de Claude con tiempo límite; frase cortada por longitud ya no se parte en dos; se recuerda lo que de verdad se dijo; «olvida lo de mamá» encuentra «mama»; resumen de Ábaco tolerante a datos raros; pantalla rehecha (giro, modo oscuro) ya no abre el micrófono; contraseña nueva no la tapa una cifrada vieja; datos raros del hub no cierran la app.
+- **Código muerto quitado:** `ReplyGate.confirm`, parámetro `habits` sin uso, `onMain`, `withAlpha` duplicado, iconos sin uso, imports sobrantes; `AuroraListener` usa un solo `report()` y responde ante una orden que no conoce.
+- **A propósito se queda:** la ruta `/utterance` sin streaming en el modo coche (tu hub actual aún no tiene `/utterance/stream` hasta que lo actualices) y Picovoice como detector opcional.

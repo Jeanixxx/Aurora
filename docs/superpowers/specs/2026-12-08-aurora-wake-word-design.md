@@ -1,6 +1,6 @@
 # Aurora: palabra de activación "Aurora" (modo coche) — diseño
 
-Fecha: 2026-12-08 · Estado: pendiente de aprobación · Enfoque elegido por el usuario: **A (Porcupine local)**
+Fecha: 2026-12-08 · Estado: **histórico, implementado**. Hoy el detector por defecto es Vosk (sin cuenta); Porcupine queda como opción si hay clave y `.ppn`. Ver `docs/ARCHITECTURE.md`. · Enfoque elegido entonces: **A (Porcupine local)**
 
 ## Intención y porqué
 El usuario quiere hablarle a Aurora **sin tocar el teléfono**, sobre todo manejando mientras escucha Spotify.

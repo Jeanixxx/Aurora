@@ -1,7 +1,13 @@
 import sqlite3
 import threading
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
+
+
+def _fold(s: str) -> str:
+    """Minúsculas y sin acentos: «olvida lo de mamá» debe encontrar «mama»."""
+    return "".join(c for c in unicodedata.normalize("NFD", s.strip().lower()) if unicodedata.category(c) != "Mn")
 
 
 @dataclass
@@ -91,8 +97,8 @@ class Store:
 
     def forget_habit_fragment(self, fragment: str) -> int:
         with self._lock:
-            frag = fragment.strip().lower()
-            ids = [i for i, k, v in self._db.execute("SELECT id, key, value FROM habits") if frag and (frag in k.lower() or frag in v.lower())]
+            frag = _fold(fragment)
+            ids = [i for i, k, v in self._db.execute("SELECT id, key, value FROM habits") if frag and (frag in _fold(k) or frag in _fold(v))]
             for i in ids:
                 self._db.execute("DELETE FROM habits WHERE id = ?", (i,))
             self._db.commit()
@@ -117,8 +123,8 @@ class Store:
 
     def forget_memory(self, fragment: str) -> int:
         with self._lock:
-            frag = fragment.strip().lower()
-            ids = [i for i, t in self._db.execute("SELECT id, text FROM memories") if frag and frag in t.lower()]
+            frag = _fold(fragment)
+            ids = [i for i, t in self._db.execute("SELECT id, text FROM memories") if frag and frag in _fold(t)]
             for i in ids:
                 self._db.execute("DELETE FROM memories WHERE id = ?", (i,))
             self._db.commit()
