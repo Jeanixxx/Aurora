@@ -8,3 +8,4 @@ google_token.json
 *.ppn
 .env
 hub/.env
+.coverage
