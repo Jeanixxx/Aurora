@@ -76,31 +76,58 @@ object PhoneActions {
     /** Llama a un contacto o número. Ante varios contactos parecidos no adivina: los dice para que el usuario elija. */
     fun call(ctx: Context, who: String): Pair<Boolean, String> {
         val number: String
+        var matched: String? = null   // el nombre real del contacto: el hub aprende de ahí cómo le dices («amorcito» = Rosa)
         if (ContactMatch.isNumber(who)) number = who.filter { it.isDigit() || it == '+' } else {
             if (!granted(ctx, Manifest.permission.READ_CONTACTS)) return false to "falta el permiso de contactos (actívalo en el panel de la app)"
             val all = contactNames(ctx)
             when (val r = ContactMatch.pick(who, all.keys.toList())) {
                 is ContactMatch.Result.None -> return false to "no encontré a «$who» en tus contactos"
                 is ContactMatch.Result.Many -> return false to "hay varios: ${r.names.joinToString(", ")}"
-                is ContactMatch.Result.One -> number = all.getValue(r.name)
+                is ContactMatch.Result.One -> { number = all.getValue(r.name); matched = r.name }
             }
         }
         val direct = granted(ctx, Manifest.permission.CALL_PHONE)
         val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!canLaunch(ctx)) return false to "Android no deja llamar con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
-        return runCatching { ctx.startActivity(intent); true to (if (direct) "ok" else "ok, abrí el marcador: toca llamar") }
+        val who2 = matched?.let { "|nombre=$it" }.orEmpty()
+        return runCatching { ctx.startActivity(intent); true to ((if (direct) "ok" else "ok, abrí el marcador: toca llamar") + who2) }
             .getOrElse { false to "Android no me dejó iniciar la llamada" }
     }
 
-    /** Pide a la app de música (Spotify, YouTube Music…) que busque y reproduzca. */
-    fun music(ctx: Context, query: String): Pair<Boolean, String> {
-        val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-            .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-            .putExtra(android.app.SearchManager.QUERY, query)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (intent.resolveActivity(ctx.packageManager) == null) return false to "no encontré una app de música que acepte búsquedas"
+    /** Pide la búsqueda a UNA app concreta (nunca un selector). Si no está instalada, lo dice en vez de usar otra. */
+    fun music(ctx: Context, query: String, appId: String): Pair<Boolean, String> {
+        val app = MusicApps.byId(appId) ?: return false to "app de música desconocida: $appId"
+        if (ctx.packageManager.getLaunchIntentForPackage(app.pkg) == null) return false to "no_instalada"
+        val intent = when (app.kind) {
+            // YouTube normal no reproduce por búsqueda de medios: se abre su búsqueda de resultados
+            MusicApps.Kind.YOUTUBE -> Intent(Intent.ACTION_SEARCH).putExtra("query", query)
+            else -> Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                .putExtra(android.app.SearchManager.QUERY, query)
+        }.setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!canLaunch(ctx)) return false to "Android no deja abrir la música con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
-        return runCatching { ctx.startActivity(intent); true to "ok" }.getOrElse { false to "la app de música no respondió" }
+        return runCatching { ctx.startActivity(intent); true to "ok" }
+            .recoverCatching {   // respaldo: abrir la misma app aunque no acepte la búsqueda directa
+                ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(app.pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true to "ok"
+            }
+            .getOrElse { false to "${app.label} no respondió" }
+    }
+
+    /** Abre una app instalada por su nombre. Ante varias parecidas no adivina: las dice para que el usuario elija. */
+    fun openApp(ctx: Context, name: String): Pair<Boolean, String> {
+        val pm = ctx.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(launcher, 0).associate { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        return when (val r = ContactMatch.pick(name, apps.keys.toList())) {
+            is ContactMatch.Result.None -> false to "no encontré una app llamada «$name»"
+            is ContactMatch.Result.Many -> false to "varias: ${r.names.joinToString(", ")}"
+            is ContactMatch.Result.One -> {
+                if (!canLaunch(ctx)) false to "Android no deja abrir apps con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora"
+                else runCatching {
+                    ctx.startActivity(pm.getLaunchIntentForPackage(apps.getValue(r.name))!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true to "ok"
+                }.getOrElse { false to "Android no me dejó abrir ${r.name}" }
+            }
+        }
     }
 }

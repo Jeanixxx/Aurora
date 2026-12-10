@@ -25,6 +25,7 @@ class Draft:
     run: Callable[[], str] | None = None   # devuelve el id de la orden enviada al teléfono
     ok: str = "Enviado."
     fail: str = "No pude enviarlo"
+    learn: Callable[[str], None] | None = None   # se llama con el detalle del acuse cuando el teléfono confirma que sí ocurrió
     reasked: bool = False   # ya se le pidió aclarar una vez: la segunda respuesta confusa descarta el borrador
 
 
@@ -35,14 +36,16 @@ class ReplyGate:
         self._at = 0.0
         self.last_run_id: str | None = None   # orden de la última acción confirmada, para esperar su acuse
         self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"
+        self.last_learn: Callable[[str], None] | None = None
 
     def draft(self, chat: str, text: str) -> str:
         self._pending, self._at = Draft(chat, text), self._clock()
         return f"Para {chat}: {text}. ¿La envío?"
 
-    def propose(self, question: str, run: Callable[[], str], ok: str = "Hecho.", fail: str = "No pude hacerlo") -> str:
+    def propose(self, question: str, run: Callable[[], str], ok: str = "Hecho.", fail: str = "No pude hacerlo",
+                learn: Callable[[str], None] | None = None) -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
-        self._pending, self._at = Draft("", question, run, ok, fail), self._clock()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -81,6 +84,7 @@ class ReplyGate:
         self._pending = None
         if kind == "yes":
             self.last_ok, self.last_fail = d.ok, d.fail
+            self.last_learn = d.learn
             if d.run is not None:
                 self.last_run_id = d.run()
             else:

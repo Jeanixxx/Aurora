@@ -78,7 +78,11 @@ class AuroraListener : NotificationListenerService() {
                 report(c.getString("id"), ok, detail)
             }
             "music" -> {
-                val (ok, detail) = PhoneActions.music(applicationContext, c.getString("query"))
+                val (ok, detail) = PhoneActions.music(applicationContext, c.getString("query"), c.optString("app", "spotify"))
+                report(c.getString("id"), ok, detail)
+            }
+            "open_app" -> {
+                val (ok, detail) = PhoneActions.openApp(applicationContext, c.getString("name"))
                 report(c.getString("id"), ok, detail)
             }
             "media" -> {

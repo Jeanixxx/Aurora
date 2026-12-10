@@ -4,6 +4,7 @@ from typing import Callable
 
 from .calendar import Calendar
 from .inbox import Inbox
+from .learning import check_fact
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 
@@ -60,14 +61,29 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
     ]
 
 
-def memory_tools(store) -> list[Tool]:
+def memory_tools(store, habits=None) -> list[Tool]:
     def remember(text: str) -> str:
+        why = check_fact(text)
+        if why:
+            return f"No guardo eso: {why}."
         store.add_memory(text)
         return "Guardé eso."
 
     def forget(text: str) -> str:
-        n = store.forget_memory(text)
+        n = store.forget_memory(text) + store.forget_habit_fragment(text)
         return "Olvidé eso." if n else "No encontré nada parecido para olvidar."
+
+    def what_i_know() -> str:
+        facts = [m["text"] for m in store.memory_items()]
+        learned = [h["label"] for h in store.habits()]
+        if not facts and not learned:
+            return "Todavía no sé nada tuyo: no me has pedido recordar nada ni he aprendido hábitos."
+        out = []
+        if facts:
+            out.append("Datos que guardé: " + "; ".join(facts) + ".")
+        if learned:
+            out.append("Cosas que aprendí al usarme (cómo les dices a tus contactos): " + "; ".join(learned) + ".")
+        return " ".join(out)
 
     def add_note(text: str) -> str:
         store.add_note(text)
@@ -81,5 +97,6 @@ def memory_tools(store) -> list[Tool]:
         Tool("add_note", "Anota una idea, tarea o pendiente suelto que el usuario dicta en voz alta.", obj(text=1), add_note),
         Tool("read_notes", "Lee las últimas notas del usuario.", {"type": "object", "properties": {}}, read_notes),
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),
-        Tool("forget", "Olvida los datos guardados que contengan este texto.", obj(text=1), forget),
+        Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto.", obj(text=1), forget),
+        Tool("what_i_know", "Dice qué sabes del usuario (datos guardados y hábitos aprendidos). Úsala si pregunta qué sabes de él.", {"type": "object", "properties": {}}, what_i_know),
     ]

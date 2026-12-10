@@ -58,4 +58,4 @@ def test_play_music_sends_the_search():
     o = Outbox()
     answer(o, True)
     assert "música" in tools(o)["play_music"].fn(query="algo tranquilo").lower()
-    assert o.pop_all()[0] == {"type": "music", "query": "algo tranquilo", "id": o.last_id}
+    assert o.pop_all()[0] == {"type": "music", "query": "algo tranquilo", "app": "spotify", "id": o.last_id}

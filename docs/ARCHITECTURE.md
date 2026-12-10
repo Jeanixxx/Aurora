@@ -99,3 +99,13 @@ Salió de leer una conversación real larga. Fallos encontrados y su arreglo:
 - **«Reproduce la música de mis notificaciones» buscó «notificaciones» en Spotify**: ahora se usa `media play`.
 - **Clima con «las fuentes no coinciden»**: una respuesta clara con mejor estimación. Palabras sueltas dudosas → pide repetirlas. Aurora sabe con qué modelo funciona.
 Límite honesto: el nombre mal reconocido por voz («Trébol de Nada» vs el título real) depende del reconocimiento de Android; Aurora ya lo dice cuando no puede confirmar qué suena.
+
+## 0.15.0: Aurora aprende de ti
+Auditoría y decisiones: `docs/superpowers/audits/2026-12-10-learning-audit.md`.
+- **Música por app exacta.** `play_music(query, app)` → el hub decide la app por lo que nombraste (`learning.music_app`: Spotify por defecto y fijo; «YouTube» es YouTube; «YouTube Music» solo si la nombras; otra app no se adivina). El teléfono pide la búsqueda a **ese paquete** (`MusicApps`), así Android no muestra selector. Si no está instalada, lo dice; nunca abre otra.
+- **Alias de contactos.** Tras 2 llamadas confirmadas con el mismo contacto, «amorcito» → «Rosa Pérez». Solo cambia a quién se *propone*: la pregunta nombra al contacto real y el sí sigue siendo obligatorio. Se aprende únicamente del acuse del teléfono (`ok|nombre=…`).
+- **Memoria con guardia.** `learning.check_fact` rechaza datos sensibles, órdenes disfrazadas y textos largos; los datos llevan fecha; el prompt lleva un presupuesto de 1 500 caracteres (lo más reciente).
+- **«Lo que sé de ti»** (panel de conexiones): `GET /learned`, `DELETE /learned/facts|habits/{id}`, `DELETE /learned`. «Olvidar todo» confirma con la cantidad. Por voz: `what_i_know` y `forget`.
+- **`open_app(nombre)`**: abre una app instalada por nombre; con dos parecidas, las nombra y pregunta.
+- Migración aditiva de la base (`created_at`, tabla `habits`): la versión anterior sigue leyéndola.
+Límites: el filtro de datos sensibles es por palabras (la defensa de fondo es que todo es visible y borrable); que YouTube acepte la búsqueda directa depende de su versión (si no, se abre la app); nada de esto se ha probado en un teléfono real.

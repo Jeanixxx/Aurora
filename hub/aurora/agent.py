@@ -8,6 +8,7 @@ from .prompts import BRIEF_PROMPT, MEMORY_NOTE, REMEMBER_NOTE, SYSTEM, VOICE_STY
 from .tools import Tool
 
 RESULT_KEEP = 1500   # lo que se conserva de cada resultado de herramienta en la memoria de la conversación
+MEMORY_BUDGET = 1500  # caracteres de datos del usuario que viajan en cada petición
 KEEP_TURNS = 8       # turnos completos que Aurora recuerda (cada uno con sus herramientas)
 
 def _plain(content) -> list[dict]:
@@ -70,7 +71,14 @@ class Agent:
 
     def _known(self) -> str:
         facts = self._memory() if self._memory else []
-        return MEMORY_NOTE + "; ".join(facts[-30:]) + "." if facts else ""
+        if not facts:
+            return ""
+        picked: list[str] = []
+        for f in reversed(facts):          # lo más reciente primero, dentro de un presupuesto para no inflar cada petición
+            if sum(len(x) + 2 for x in picked) + len(f) > MEMORY_BUDGET:
+                break
+            picked.append(f)
+        return MEMORY_NOTE + "; ".join(reversed(picked)) + "."
 
     def _clock(self) -> str:
         """La fecha y hora son contexto de fondo: sirven para agendar y calcular, no son tema de conversación."""

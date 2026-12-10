@@ -133,9 +133,15 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     private val abacoRow = row(Glyph.NETWORK, "Ábaco (finanzas)") {
         act.packageManager.getLaunchIntentForPackage("mx.abaco.app")?.let { runCatching { act.startActivity(it) } }
     }
+    // ---- «Lo que sé de ti»: lo aprendido, a la vista y borrable
+    private val learnedBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private val learnedRow = row(Glyph.VOICE, "Lo que sé de ti") {
+        toggleForm(learnedBox)
+        if (learnedBox.visibility == View.VISIBLE) refreshLearned()
+    }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -200,6 +206,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(wakeRow.root); addView(wakeForm)
         addView(overlayRow.root)
         addView(abacoRow.root)
+        addView(learnedRow.root); addView(learnedBox)
         addView(connectorRows)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
@@ -259,6 +266,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         refreshWake()
         refreshVoice()
         refreshAbaco()
+        if (HubClient.token.isNotEmpty()) refreshLearned()
         val overlay = android.provider.Settings.canDrawOverlays(act)
         setRow(overlayRow, if (overlay) DotState.ON else DotState.WARN,
             if (overlay) "Puede abrir Maps, Spotify o llamar aunque la pantalla esté apagada" else "Falta el permiso «Mostrar sobre otras apps». Tócalo para darlo")
@@ -296,6 +304,43 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                 else setRow(voiceRow, DotState.WARN, "El motor de voz no respondió. Revisa Ajustes de voz")
             }
             VoiceStatus.Kind.MISSING -> setRow(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
+        }
+    }
+
+    /** Pide al hub todo lo que Aurora sabe de ti y lo dibuja: una fila por cosa, con «Olvidar», y «Olvidar todo» al final. */
+    fun refreshLearned() {
+        if (HubClient.token.isEmpty()) { setRow(learnedRow, DotState.WARN, "Falta la contraseña del hub"); return }
+        HubClient.get("/learned") { r ->
+            act.runOnUiThread {
+                if (!r.ok) { setRow(learnedRow, DotState.WARN, LearnedText.status(0, serverReachable = false)); return@runOnUiThread }
+                val o = runCatching { org.json.JSONObject(r.body) }.getOrNull() ?: return@runOnUiThread
+                val facts = o.optJSONArray("facts") ?: org.json.JSONArray()
+                val habits = o.optJSONArray("habits") ?: org.json.JSONArray()
+                val total = facts.length() + habits.length()
+                setRow(learnedRow, if (total == 0) DotState.CHECKING else DotState.ON, LearnedText.status(total))
+                learnedBox.removeAllViews()
+                if (total == 0) learnedBox.addView(TextView(act).apply {
+                    text = LearnedText.EMPTY; textSize = 13f; setTextColor(Palette.mist); setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(10))
+                })
+                fun item(label: String, path: String) = learnedBox.addView(LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
+                    addView(TextView(act).apply {
+                        text = label; textSize = 14f; setTextColor(Palette.ink)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addView(ui.button("Olvidar", Palette.rose) {
+                        HubClient.request("DELETE", path) { act.runOnUiThread { refreshLearned() } }
+                    })
+                })
+                for (i in 0 until facts.length()) facts.getJSONObject(i).let { item(it.getString("text"), "/learned/facts/${it.getInt("id")}") }
+                for (i in 0 until habits.length()) habits.getJSONObject(i).let { item(it.getString("label"), "/learned/habits/${it.getInt("id")}") }
+                if (total > 0) learnedBox.addView(ui.button("Olvidar todo", Palette.rose) {
+                    android.app.AlertDialog.Builder(act).setMessage(LearnedText.confirmAll(total))
+                        .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { act.runOnUiThread { refreshLearned() } } }
+                        .setNegativeButton("Cancelar", null).show()
+                })
+            }
         }
     }
 

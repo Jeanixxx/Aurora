@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import re
 import queue
 import threading
@@ -48,7 +49,7 @@ class ResultIn(BaseModel):
 
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
-               result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None) -> FastAPI:
+               result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -127,6 +128,24 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
+    if store is not None:
+        @api.get("/learned")
+        def learned():
+            """«Lo que sé de ti»: todo lo que Aurora guardó o aprendió, para verlo y borrarlo."""
+            return {"facts": store.memory_items(), "habits": store.habits()}
+
+        @api.delete("/learned/facts/{item_id}")
+        def forget_fact(item_id: int):
+            return {"deleted": store.forget_memory_id(item_id)}
+
+        @api.delete("/learned/habits/{item_id}")
+        def forget_habit(item_id: int):
+            return {"deleted": store.forget_habit_id(item_id)}
+
+        @api.delete("/learned")
+        def forget_all():
+            return {"deleted": store.forget_everything()}
+
     @api.post("/briefing")
     def briefing():
         with lock:
@@ -152,6 +171,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 if res is None:
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
+                if ok and gate.last_learn:   # solo se aprende de lo que el teléfono confirmó que ocurrió
+                    try:
+                        gate.last_learn(detail)
+                    except Exception:
+                        logging.exception("no pude aprender del resultado")
                 return _noted(u, gate.last_ok if ok else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
