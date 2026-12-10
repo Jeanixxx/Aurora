@@ -13,6 +13,7 @@
 
     <queries>
         <provider android:authorities="mx.abaco.app.aurora" />
+        <package android:name="mx.abaco.app" />
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>

@@ -6,6 +6,16 @@ object AbacoSnapshot {
     const val DISABLED = "apagada"
     const val EMPTY = "vacia"
 
+    enum class Tone { ON, WARN, OFF }
+
+    /** Texto del panel de conexiones a partir del resultado de [interpret]. */
+    fun status(ok: Boolean, detail: String): Pair<Tone, String> = when {
+        ok -> Tone.ON to "Conectada. Aurora puede consultar tus movimientos"
+        detail == NOT_INSTALLED -> Tone.OFF to "Ábaco no está instalada en este teléfono"
+        detail == DISABLED -> Tone.WARN to "Actívalo en Ábaco: Ajustes → Compartir con Aurora. Tócalo para abrir Ábaco"
+        else -> Tone.WARN to "Abre Ábaco una vez para que deje su copia. Tócalo para abrirla"
+    }
+
     /**
      * [enabled] es null si Ábaco no respondió (no está instalada o no hay ventanilla).
      * Devuelve (ok, detalle): con ok, el detalle es la copia en JSON; si no, el motivo para que el hub lo explique.

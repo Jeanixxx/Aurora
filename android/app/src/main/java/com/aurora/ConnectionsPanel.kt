@@ -125,9 +125,12 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         toggleForm(voiceForm)
     }
     private val wakeRow = row(Glyph.MIC, "Palabra «Aurora»") { toggleForm(wakeForm) }
+    private val abacoRow = row(Glyph.NETWORK, "Ábaco (finanzas)") {
+        act.packageManager.getLaunchIntentForPackage("mx.abaco.app")?.let { runCatching { act.startActivity(it) } }
+    }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, abacoRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -190,6 +193,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(micRow.root)
         addView(voiceRow.root); addView(voiceForm)
         addView(wakeRow.root); addView(wakeForm)
+        addView(abacoRow.root)
         addView(connectorRows)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
@@ -248,6 +252,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         setRow(micRow, if (mic) DotState.ON else DotState.WARN, if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo")
         refreshWake()
         refreshVoice()
+        refreshAbaco()
         if (HubClient.token.isEmpty()) {
             clearConnectors()
             setRow(hubRow, DotState.WARN, "Falta la contraseña. Tócalo para escribirla")
@@ -283,6 +288,17 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
             }
             VoiceStatus.Kind.MISSING -> setRow(voiceRow, DotState.WARN, "Sin voz en español. Descarga una en Ajustes de voz")
         }
+    }
+
+    /** Estado de la conexión con Ábaco: solo lee el estado de su ventanilla, no los datos. */
+    private fun refreshAbaco() {
+        Thread {
+            val (ok, detail) = AbacoReader.read(act)
+            val (tone, text) = AbacoSnapshot.status(ok, detail)
+            act.runOnUiThread {
+                setRow(abacoRow, when (tone) { AbacoSnapshot.Tone.ON -> DotState.ON; AbacoSnapshot.Tone.WARN -> DotState.WARN; AbacoSnapshot.Tone.OFF -> DotState.OFF }, text)
+            }
+        }.start()
     }
 
     /** Estado de la palabra «Aurora» (modo coche). */
