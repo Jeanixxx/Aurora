@@ -104,10 +104,14 @@ class AuroraListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        if (sbn.isOngoing) return                                        // "WhatsApp Web activo", VPN, etc.
-        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = sbn.notification.extras
         val text = extras.getCharSequence("android.text")?.toString()?.takeIf { it.isNotBlank() }
+        // sin música que suena, descargas ni apps sin texto visible: solo lo que de verdad es para ti
+        if (!NotificationFilter.keep(
+                sbn.notification.category, sbn.isOngoing,
+                sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, text != null,
+            )
+        ) return
         val body = JSONObject()
             .put("app", sbn.packageName)
             .put("chat", extras.getCharSequence("android.title")?.toString())

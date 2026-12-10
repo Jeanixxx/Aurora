@@ -186,3 +186,51 @@ def test_call_needs_the_users_yes_and_reports_the_phones_answer(tmp_path):
     assert first["awaiting"] is True and outbox.pop_all() == []
     second = c.post("/utterance", json={"text": "sí"}).json()
     assert second["reply"] == "Llamando a Rosa." and second["awaiting"] is False
+
+
+def make_with_phone(tmp_path, client):
+    from aurora.phone_tools import phone_tools
+    cfg, outbox = Config(), Outbox()
+    gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
+    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.2)
+    return TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.2))
+
+
+def test_unclear_reply_keeps_the_pending_action_and_asks_again(tmp_path):
+    client = FakeClient(tool("call", contact="amorcito"), text("¿Llamo a amorcito?"))
+    c = make_with_phone(tmp_path, client)
+    c.post("/utterance", json={"text": "háblale a amorcito", "voice": True})
+    r = c.post("/utterance", json={"text": "café", "voice": True}).json()
+    assert "No te entendí" in r["reply"] and "¿Llamo a amorcito?" in r["reply"] and r["awaiting"] is True
+    assert len(client.calls) == 2                    # no se le preguntó al modelo: nadie inventa nada
+    assert c.get("/commands").json() == []
+
+
+def test_dropping_a_draft_tells_the_model_nothing_was_done(tmp_path):
+    client = FakeClient(tool("call", contact="amorcito"), text("¿Llamo a amorcito?"), text("No sé quién es."))
+    c = make_with_phone(tmp_path, client)
+    c.post("/utterance", json={"text": "háblale a amorcito", "voice": True})
+    c.post("/utterance", json={"text": "quién es amorcito", "voice": True})
+    seen = str(client.calls[-1]["messages"])
+    assert "NO se hizo" in seen                       # el modelo sabe que la llamada quedó sin hacer
+
+
+def test_wake_word_is_stripped_from_the_utterance(tmp_path):
+    client = FakeClient(text("Hola."))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "Aurora, qué hora es"})
+    assert client.calls[0]["messages"][-1]["content"] == "qué hora es"
+
+
+def test_strip_wake_keeps_a_lone_name():
+    from aurora.api import strip_wake
+    assert strip_wake("Aurora") == "Aurora" and strip_wake("aurora, dime la hora") == "dime la hora"
+    assert strip_wake("Auroras boreales") == "Auroras boreales"
+
+
+def test_aurora_knows_which_model_runs_her_and_cleans_reminder_text_rules(tmp_path):
+    client = FakeClient(text("Soy Aurora."))
+    c = make(tmp_path, client)
+    c.post("/utterance", json={"text": "qué versión eres"})
+    system = client.calls[0]["system"]
+    assert "claude-haiku-5-5" in system and "texto limpio" in system

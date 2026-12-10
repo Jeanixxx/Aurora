@@ -88,3 +88,14 @@ Aurora puede responder «¿cuánto gasté en comida este mes?» con los datos re
 - **Hub**: herramienta `consultar_abaco(periodo, categoria, buscar)` → orden `abaco` al teléfono → el acuse trae la copia → `finance.describe` la resume (totales, categorías, últimos 15 movimientos, deudas, presupuestos; avisa si la copia tiene más de 24 h). Si falta algo (Ábaco no instalada, apagada, sin copia) lo dice tal cual en vez de inventar.
 - **Solo lectura**: no hay ninguna herramienta que escriba en Ábaco. Anotar gastos desde Aurora sería otra fase y pasaría por la confirmación obligatoria.
 - **Privacidad**: la copia no incluye PIN ni identificadores; los movimientos solo llegan a Claude cuando preguntas por ellos.
+
+## 0.14.0: comprender mejor (feedback del uso real)
+Salió de leer una conversación real larga. Fallos encontrados y su arreglo:
+- **Dijo «ya queda la llamada en marcha» sin haberla iniciado.** «Sí así es» no se reconocía como sí, el borrador se descartaba y el modelo, sin contexto, inventó que se había hecho. Ahora: más formas naturales de decir sí (`así es`, `correcto`, `órale`, `por supuesto`…); una respuesta corta y confusa («café») **repite la pregunta una vez** en vez de adivinar; y si se descarta una acción, el historial anota que **NO se hizo nada**.
+- **La palabra «Aurora» se colaba en la frase** («Aurora quién es amorcito»): el hub la quita al inicio (`strip_wake`).
+- **No abría Spotify/Maps/llamadas con la pantalla apagada.** Android solo lo permite en primer plano o con «Mostrar sobre otras apps»; hay una fila nueva en el panel para darlo (`PhoneActions.canLaunch`).
+- **Resumen con ruido** (Opera sin texto, la canción que suena). `NotificationFilter` descarta música, descargas, servicios y apps sin texto visible que no sean de mensajes; el resumen pide solo hoy y mañana, tres frases.
+- **Recordatorios con la hora dentro del texto** («Salir a las 6 con 36» sonando a las 6:40): el prompt exige texto limpio y la hora en `due_iso`.
+- **«Reproduce la música de mis notificaciones» buscó «notificaciones» en Spotify**: ahora se usa `media play`.
+- **Clima con «las fuentes no coinciden»**: una respuesta clara con mejor estimación. Palabras sueltas dudosas → pide repetirlas. Aurora sabe con qué modelo funciona.
+Límite honesto: el nombre mal reconocido por voz («Trébol de Nada» vs el título real) depende del reconocimiento de Android; Aurora ya lo dice cuando no puede confirmar qué suena.

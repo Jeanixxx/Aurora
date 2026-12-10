@@ -1,5 +1,6 @@
 import hmac
 import json
+import re
 import queue
 import threading
 from datetime import datetime
@@ -16,6 +17,15 @@ from .inbox import Inbox, Notification
 from .outbox import Outbox
 from .reply_gate import ReplyGate
 from .throttle import AuthThrottle
+
+
+_WAKE = re.compile(r"^\s*aurora\b[\s,.:;!¡¿?-]*", re.IGNORECASE)
+
+
+def strip_wake(text: str) -> str:
+    """El reconocimiento de voz a veces deja la palabra «Aurora» al inicio de la frase; no es parte de lo que se pidió."""
+    rest = _WAKE.sub("", text, count=1).strip()
+    return rest or text
 
 
 class NotificationIn(BaseModel):
@@ -127,9 +137,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return reply
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
+        u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
-        if gate.pending() is not None:  # lo siguiente que dice el usuario responde a la confirmación
+        pending = gate.pending()
+        if pending is not None:  # lo siguiente que dice el usuario responde a la confirmación
+            question = gate.reprompt()
             kind = gate.answer(u.text)
+            if kind == "unclear":
+                return _noted(u, f"No te entendí. {question} Di sí o no."), False
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada."), False
             if kind == "sent":
@@ -139,6 +154,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 ok, detail = res
                 return _noted(u, gate.last_ok if ok else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
+            agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         if dropped and on_text:
             on_text("Descarté el borrador.")  # se dice antes, igual que si fuera parte de la respuesta
         reply = agent.handle(u.text, voice=u.voice, on_text=on_text)

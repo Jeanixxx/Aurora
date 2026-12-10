@@ -85,3 +85,41 @@ def test_proposed_action_expires():
     g.propose("¿Llamo?", lambda: ran.append(1) or "x")
     now[0] = 61
     assert g.pending() is None and g.answer("sí") == "other" and ran == []
+
+
+@pytest.mark.parametrize("said", ["Sí así es", "así es", "correcto", "exacto, hazlo", "sí quiero", "por supuesto", "sí, llámala por favor", "va", "órale"])
+def test_more_natural_yes_phrases_confirm(said):
+    ran = []
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a mamá?", lambda: ran.append(1) or "id")
+    assert g.answer(said) == "sent" and ran == [1]
+
+
+def test_a_short_unclear_reply_asks_again_once_and_keeps_the_draft():
+    ran = []
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a mamá?", lambda: ran.append(1) or "id")
+    assert g.answer("café") == "unclear"
+    assert g.pending() is not None and g.reprompt() == "¿Llamo a mamá?" and ran == []
+    assert g.answer("sí") == "sent" and ran == [1]
+
+
+def test_a_second_unclear_reply_drops_the_draft():
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a mamá?", lambda: "id")
+    assert g.answer("mmm") == "unclear"
+    assert g.answer("eh") == "other" and g.pending() is None
+
+
+def test_a_real_request_is_not_unclear():
+    g = ReplyGate(lambda c, t: None)
+    g.propose("¿Llamo a mamá?", lambda: "id")
+    assert g.answer("quién es amorcito") == "other" and g.pending() is None
+    g.propose("¿Llamo a mamá?", lambda: "id")
+    assert g.answer("qué hora es?") == "other"
+
+
+def test_reprompt_of_a_message_draft_includes_the_text():
+    g = ReplyGate(lambda c, t: None)
+    g.draft("Mamá", "voy tarde")
+    assert g.reprompt() == "Para Mamá: voy tarde. ¿La envío?"

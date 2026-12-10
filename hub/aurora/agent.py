@@ -77,7 +77,8 @@ class Agent:
         return (
             f" Contexto interno (no lo menciones): ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}). "
             "No menciones la hora ni la fecha salvo que el usuario las pregunte o las necesites para agendar; "
-            "que la hayas dicho antes no es motivo para repetirla."
+            "que la hayas dicho antes no es motivo para repetirla. "
+            f"Funcionas con el modelo {self._cfg.model} de Anthropic; si te preguntan qué versión o modelo eres, dilo."
         )
 
     def _run(self, utterance: str, voice: bool = False, on_text: Callable[[str], None] | None = None) -> str:

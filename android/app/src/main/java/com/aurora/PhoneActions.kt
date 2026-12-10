@@ -38,7 +38,7 @@ object PhoneActions {
             .setPackage("com.google.android.apps.maps")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (maps.resolveActivity(ctx.packageManager) == null) return false to "no encontré Google Maps en el teléfono"
-        if (CarActivity.visible || MainActivity.visible) {
+        if (canLaunch(ctx)) {
             return runCatching { ctx.startActivity(maps); true to "ok" }.getOrElse { false to "Android no me dejó abrir Maps" }
         }
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -56,7 +56,11 @@ object PhoneActions {
         return false to "la pantalla no estaba a la vista; te dejé un aviso para tocar y navegar"
     }
 
-    private fun canLaunch() = CarActivity.visible || MainActivity.visible
+    /**
+     * Android solo deja abrir otra app (Maps, Spotify, el marcador) desde el fondo si Aurora está a la vista
+     * o si la persona dio el permiso «Mostrar sobre otras apps», que existe justo para esto.
+     */
+    private fun canLaunch(ctx: Context) = CarActivity.visible || MainActivity.visible || android.provider.Settings.canDrawOverlays(ctx)
 
     private fun granted(ctx: Context, perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
@@ -84,7 +88,7 @@ object PhoneActions {
         val direct = granted(ctx, Manifest.permission.CALL_PHONE)
         val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!canLaunch()) return false to "Android no deja llamar con la pantalla apagada; abre Aurora y vuelve a pedirlo"
+        if (!canLaunch(ctx)) return false to "Android no deja llamar con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
         return runCatching { ctx.startActivity(intent); true to (if (direct) "ok" else "ok, abrí el marcador: toca llamar") }
             .getOrElse { false to "Android no me dejó iniciar la llamada" }
     }
@@ -96,7 +100,7 @@ object PhoneActions {
             .putExtra(android.app.SearchManager.QUERY, query)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(ctx.packageManager) == null) return false to "no encontré una app de música que acepte búsquedas"
-        if (!canLaunch()) return false to "Android no deja abrir la música con la pantalla apagada; abre Aurora y vuelve a pedirlo"
+        if (!canLaunch(ctx)) return false to "Android no deja abrir la música con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
         return runCatching { ctx.startActivity(intent); true to "ok" }.getOrElse { false to "la app de música no respondió" }
     }
 }

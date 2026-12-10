@@ -6,8 +6,14 @@ from typing import Callable
 # Una confirmación dictada puede venir como "Sí, envíalo" o "sí por favor"; solo cuenta si TODAS las palabras
 # son de asentimiento o relleno. Cualquier otra cosa ("sí pero cámbialo") nunca envía.
 _YES = {"sí", "si", "envíalo", "envialo", "mándalo", "mandalo", "claro", "ok", "okay", "dale", "adelante",
-        "envía", "envia", "manda", "enviar", "mandar", "hazlo", "llama", "llámala", "llamala", "llámalo", "llamalo"}
-_FILLER = {"por", "favor", "gracias", "aurora", "está", "esta", "bien", "perfecto", "y", "lo", "eso", "así", "asi"}
+        "envía", "envia", "manda", "enviar", "mandar", "hazlo", "llama", "llámala", "llamala", "llámalo", "llamalo",
+        "correcto", "exacto", "afirmativo", "vale", "va", "sale", "órale", "orale", "simón", "simon", "procede", "supuesto",
+        "quiero"}
+_FILLER = {"por", "favor", "gracias", "aurora", "está", "esta", "bien", "perfecto", "y", "lo", "eso", "así", "asi",
+           "es", "pues", "ya", "desde", "luego", "que", "tal", "cual"}
+UNCLEAR_MAX_WORDS = 2   # una respuesta así de corta que no es sí ni no suele ser un error de reconocimiento de voz
+_QUESTION = {"qué", "que", "quién", "quien", "cuál", "cual", "cómo", "como", "cuándo", "cuando", "dónde", "donde", "cuánto", "cuanto"}
+_YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo"}
 _NO = {"no", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
 
 
@@ -19,6 +25,7 @@ class Draft:
     run: Callable[[], str] | None = None   # devuelve el id de la orden enviada al teléfono
     ok: str = "Enviado."
     fail: str = "No pude enviarlo"
+    reasked: bool = False   # ya se le pidió aclarar una vez: la segunda respuesta confusa descarta el borrador
 
 
 class ReplyGate:
@@ -43,6 +50,11 @@ class ReplyGate:
             self._pending = None  # un borrador viejo no debe interceptar lo que se diga horas después
         return self._pending
 
+    def reprompt(self) -> str:
+        """La pregunta pendiente, para repetirla tal cual."""
+        d = self._pending
+        return "" if d is None else (d.text if d.run is not None else f"Para {d.chat}: {d.text}. ¿La envío?")
+
     @staticmethod
     def _kind(answer: str) -> str:
         words = re.sub(r"[^\wáéíóúüñ]+", " ", answer.lower()).split()
@@ -50,16 +62,23 @@ class ReplyGate:
             return "other"
         if any(w in _NO for w in words):
             return "no"
+        if " ".join(words) in _YES_PHRASES:
+            return "yes"
         if any(w in _YES for w in words) and all(w in _YES or w in _FILLER for w in words):
             return "yes"
         return "other"
 
     def answer(self, text: str) -> str:
-        """Consume el borrador pendiente. Devuelve "sent", "cancelled" (dijo que no) u "other" (habló de otra cosa)."""
-        d, self._pending = self.pending(), None
+        """Consume el borrador pendiente. Devuelve "sent", "cancelled" (dijo que no), "unclear" (respuesta corta y confusa: se repite la pregunta) u "other" (habló de otra cosa)."""
+        d = self.pending()
         if d is None:
             return "other"
         kind = self._kind(text)
+        if kind == "other" and not d.reasked and "?" not in text and 0 < len(text.split()) <= UNCLEAR_MAX_WORDS \
+                and not any(w in _QUESTION for w in re.sub(r"[^\wáéíóúüñ]+", " ", text.lower()).split()):
+            d.reasked = True
+            return "unclear"   # el borrador sigue pendiente: el api vuelve a preguntar en vez de adivinar
+        self._pending = None
         if kind == "yes":
             self.last_ok, self.last_fail = d.ok, d.fail
             if d.run is not None:

@@ -125,12 +125,17 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         toggleForm(voiceForm)
     }
     private val wakeRow = row(Glyph.MIC, "Palabra «Aurora»") { toggleForm(wakeForm) }
+    private val overlayRow = row(Glyph.NETWORK, "Abrir apps con la pantalla apagada") {
+        runCatching {
+            act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.packageName)))
+        }
+    }
     private val abacoRow = row(Glyph.NETWORK, "Ábaco (finanzas)") {
         act.packageManager.getLaunchIntentForPackage("mx.abaco.app")?.let { runCatching { act.startActivity(it) } }
     }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, abacoRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -193,6 +198,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(micRow.root)
         addView(voiceRow.root); addView(voiceForm)
         addView(wakeRow.root); addView(wakeForm)
+        addView(overlayRow.root)
         addView(abacoRow.root)
         addView(connectorRows)
     }
@@ -253,6 +259,9 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         refreshWake()
         refreshVoice()
         refreshAbaco()
+        val overlay = android.provider.Settings.canDrawOverlays(act)
+        setRow(overlayRow, if (overlay) DotState.ON else DotState.WARN,
+            if (overlay) "Puede abrir Maps, Spotify o llamar aunque la pantalla esté apagada" else "Falta el permiso «Mostrar sobre otras apps». Tócalo para darlo")
         if (HubClient.token.isEmpty()) {
             clearConnectors()
             setRow(hubRow, DotState.WARN, "Falta la contraseña. Tócalo para escribirla")
