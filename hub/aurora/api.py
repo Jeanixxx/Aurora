@@ -34,7 +34,7 @@ class Utterance(BaseModel):
 class ResultIn(BaseModel):
     id: str
     ok: bool
-    detail: str = ""
+    detail: str = Field(default="", max_length=600_000)  # la copia de Ábaco viaja aquí
 
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,

@@ -81,3 +81,10 @@ Aurora empieza a hablar con la primera frase mientras Claude sigue escribiendo, 
 - **Hub**: `POST /utterance/stream` devuelve una línea JSON por frase (`{"s": "..."}`) y un cierre `{"done": true, "reply", "awaiting"}`. `Agent.handle(..., on_text=)` pide la respuesta con `messages.stream` y `SentenceSplitter` (`sentences.py`) corta en frases completas (une las muy cortas). `/utterance` sigue igual (el chat escrito no cambia). Las confirmaciones (sí/no) y los errores llegan solo en el cierre.
 - **App**: `HubPort.askStreaming` (con respaldo a `ask`, así los ddobles de prueba no cambian). `CarSession` encola las frases y las lee una a una; vuelve a esperar solo cuando se leyó la última **y** el hub cerró; si el cierre pide contestar, escucha. Un toque (`hush`) descarta el resto. Si el hub es anterior y responde 404, la app usa `/utterance` como antes.
 - Limitaciones: si la red se corta a media respuesta, Aurora lo dice con voz; el texto completo queda en el chat al cierre.
+
+## 0.13.0: Ábaco (finanzas) en solo lectura
+Aurora puede responder «¿cuánto gasté en comida este mes?» con los datos reales de la app Ábaco.
+- **Cómo viaja**: Ábaco (rama `feature/aurora-share` de su repo) deja una copia resumida en su almacenamiento privado cuando la persona activa *Ajustes → Compartir con Aurora* (apagado por defecto; al apagarlo se borra). `AuroraProvider` (`content://mx.abaco.app.aurora/snapshot`) solo responde a `com.aurora`. Aurora la lee con `AbacoReader` cuando el hub lo pide.
+- **Hub**: herramienta `consultar_abaco(periodo, categoria, buscar)` → orden `abaco` al teléfono → el acuse trae la copia → `finance.describe` la resume (totales, categorías, últimos 15 movimientos, deudas, presupuestos; avisa si la copia tiene más de 24 h). Si falta algo (Ábaco no instalada, apagada, sin copia) lo dice tal cual en vez de inventar.
+- **Solo lectura**: no hay ninguna herramienta que escriba en Ábaco. Anotar gastos desde Aurora sería otra fase y pasaría por la confirmación obligatoria.
+- **Privacidad**: la copia no incluye PIN ni identificadores; los movimientos solo llegan a Claude cuando preguntas por ellos.

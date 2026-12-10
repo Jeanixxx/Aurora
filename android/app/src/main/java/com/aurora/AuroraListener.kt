@@ -85,6 +85,10 @@ class AuroraListener : NotificationListenerService() {
                 val (ok, detail) = PhoneActions.media(applicationContext, c.getString("action"))
                 report(c.getString("id"), ok, detail)
             }
+            "abaco" -> {
+                val (ok, detail) = AbacoReader.read(applicationContext)   // solo lectura de la copia que Ábaco comparte
+                report(c.getString("id"), ok, detail)
+            }
             "speak" -> {
                 val text = c.optString("text")
                 Notifier.reminder(applicationContext, text)
