@@ -30,7 +30,8 @@ class AuroraListener : NotificationListenerService() {
         // de la más vieja a la más nueva: así también se puede responder a lo que llegó antes de conectarse
         bar.sortedBy { it.postTime }.mapNotNull { sbn -> item(sbn)?.also { ReplyExecutor.remember(sbn) } }
             .takeLast(300).forEach { items.put(it) }
-        if (HubClient.call("POST", "/notifications/sync", JSONObject().put("items", items).toString()).ok) needSync = false
+        val body = JSONObject().put("items", items).put("muted", JSONArray(ReadApps.muted(applicationContext)))
+        if (HubClient.call("POST", "/notifications/sync", body.toString()).ok) needSync = false
     }
 
     override fun onListenerConnected() {
@@ -120,6 +121,8 @@ class AuroraListener : NotificationListenerService() {
     /** La notificación como la ve el hub, o null si no es para ti (música, descargas, apps sin texto…). */
     private fun item(sbn: StatusBarNotification): JSONObject? {
         if (sbn.packageName == packageName) return null
+        ReadApps.noticed(applicationContext, sbn.packageName)
+        if (sbn.packageName in ReadApps.muted(applicationContext)) return null   // nunca sale del teléfono
         val n = sbn.notification
         val extras = n.extras
         val chat = ReplyExecutor.chatOf(extras)

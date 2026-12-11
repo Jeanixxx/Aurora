@@ -20,6 +20,8 @@ import java.time.format.DateTimeFormatter
  */
 object PhoneAlarms {
     private const val KEY = "alarms"
+    private const val SNOOZED = "snoozed"   // las pospuestas desde la notificación: el hub no las conoce
+    private const val SNOOZE_MINUTES = 10L
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
@@ -30,7 +32,14 @@ object PhoneAlarms {
         if (!o.has("id") || !o.has("due")) null else AlarmPlan.Item(o.optInt("id"), o.optString("due"), o.optString("text"))
     }
 
-    private fun saved(ctx: Context) = parse(runCatching { JSONArray(prefs(ctx).getString(KEY, "[]")) }.getOrNull())
+    private fun saved(ctx: Context, key: String = KEY) = parse(runCatching { JSONArray(prefs(ctx).getString(key, "[]")) }.getOrNull())
+
+    private fun store(ctx: Context, key: String, items: List<AlarmPlan.Item>): JSONArray {
+        val json = JSONArray()
+        items.forEach { json.put(JSONObject().put("id", it.id).put("due", it.due).put("text", it.text)) }
+        prefs(ctx).edit().putString(key, json.toString()).apply()
+        return json
+    }
 
     /** Bloqueante: llamar fuera del hilo principal. */
     @Synchronized fun sync(ctx: Context) {
@@ -40,14 +49,20 @@ object PhoneAlarms {
         val now = now()
         AlarmPlan.toCancel(saved(ctx), wanted, now).forEach { cancel(ctx, it) }
         val set = AlarmPlan.toSet(wanted, now).filter { schedule(ctx, it) }
-        val json = JSONArray()
-        set.forEach { json.put(JSONObject().put("id", it.id).put("due", it.due).put("text", it.text)) }
-        prefs(ctx).edit().putString(KEY, json.toString()).apply()
+        val json = store(ctx, KEY, set)
         HubClient.call("POST", "/reminders/scheduled", JSONObject().put("items", json).toString())
     }
 
     /** Al reiniciar el teléfono Android borra las alarmas: se vuelven a poner desde lo guardado. */
-    @Synchronized fun restore(ctx: Context) { AlarmPlan.toSet(saved(ctx), now()).forEach { schedule(ctx, it) } }
+    @Synchronized fun restore(ctx: Context) {
+        AlarmPlan.toSet(saved(ctx) + saved(ctx, SNOOZED), now()).forEach { schedule(ctx, it) }
+    }
+
+    /** «En 10 minutos»: otra alarma en el propio teléfono, que suena aunque la PC esté apagada. */
+    @Synchronized fun snooze(ctx: Context, text: String) {
+        val item = AlarmPlan.Item(0, LocalDateTime.now().plusMinutes(SNOOZE_MINUTES).format(ISO), text)
+        if (schedule(ctx, item)) store(ctx, SNOOZED, AlarmPlan.toSet(saved(ctx, SNOOZED), now()) + item)
+    }
 
     private fun pending(ctx: Context, item: AlarmPlan.Item) = PendingIntent.getBroadcast(
         ctx, 0,
@@ -72,7 +87,7 @@ object PhoneAlarms {
 /** Suena un recordatorio: aviso siempre; en voz alta solo si Aurora está en uso. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val text = "Recordatorio: " + (intent.getStringExtra("text") ?: return)
+        val text = Notifier.REMINDER_PREFIX + (intent.getStringExtra("text") ?: return)
         Notifier.reminder(context, text)
         Conversation.add(Conversation.Msg(false, text))
         if (CarVoiceService.running || MainActivity.visible) {

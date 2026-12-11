@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.18.0)
+# Aurora: mapa del proyecto (versión 0.19.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -167,3 +167,10 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - **Ábaco:** compras con tarjeta de crédito, pago de tarjeta (sin contar las compras a meses), traspasos, próximos pagos a meses en la copia y causa real cuando cambia la firma.
 - **Avisos del banco:** `bank.py` reconoce cargos solo de apps de banco y ofrece anotarlos; nunca prepara la acción por su cuenta.
 - **App:** tarjeta «Hoy» (`GET /today`; el saldo se lee de Ábaco en el propio teléfono) y botones Sí / Cambiar / No cuando hay una pregunta pendiente (`confirm`).
+
+## 0.19.0: privacidad y comodidad
+
+- **Códigos de verificación:** `codes.py` oculta el texto y el título antes de guardar (también limpia lo ya guardado). Un código no genera ofrecimiento de cargo.
+- **Apps que Aurora lee:** se eligen en Conexiones. Lo de una app apagada no sale del teléfono; la lista viaja en `POST /notifications/sync` (`muted`) y el hub borra lo que tenía.
+- **Respaldos:** el hub copia `aurora.db` a `hub/respaldos/` cada 7 días (conserva 8). Ábaco guarda su copia en Descargas/Abaco cada 7 días, al abrirla (conserva 4, sin cifrar).
+- **Recordatorios:** botones «Hecho» y «En 10 minutos»; posponer pone la alarma en el propio teléfono.

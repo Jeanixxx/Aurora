@@ -8,6 +8,7 @@ import android.content.Context
 /** Muestra los recordatorios del hub como notificaciones; AuroraListener además los lee en voz alta cuando Aurora está en uso. */
 object Notifier {
     private const val CHANNEL = "reminders"
+    const val REMINDER_PREFIX = "Recordatorio: "
 
     fun reminder(ctx: Context, text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
@@ -18,7 +19,10 @@ object Notifier {
             .setStyle(Notification.BigTextStyle().bigText(text))   // resumen largo: se lee completo
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setAutoCancel(true)
-            .build()
-        nm.notify(text.hashCode(), n)
+        if (text.startsWith(REMINDER_PREFIX)) {
+            n.addAction(ReminderActionReceiver.action(ctx, text, ReminderActionReceiver.DONE, "Hecho"))
+            n.addAction(ReminderActionReceiver.action(ctx, text, ReminderActionReceiver.LATER, "En 10 minutos"))
+        }
+        nm.notify(text.hashCode(), n.build())
     }
 }

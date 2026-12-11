@@ -2,6 +2,7 @@
 import logging
 import os
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 import threading
 import time
 from datetime import datetime
@@ -16,6 +17,7 @@ from .learning import Habits
 from .phone_tools import phone_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
+from .backup import backup_if_due
 from .config import Config
 from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
@@ -71,6 +73,10 @@ def build_app(db_path: str = "aurora.db"):
 
     def summaries():   # aparte: armarlo tarda y no debe retrasar los recordatorios
         while True:
+            try:
+                backup_if_due(store, Path(__file__).resolve().parent.parent / "respaldos", datetime.now())
+            except Exception:
+                logging.exception("fallo al respaldar la base")
             try:
                 if "app" in api:
                     daily.tick()

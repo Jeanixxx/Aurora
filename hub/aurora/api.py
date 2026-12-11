@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
 from .bank import detect_charge
+from .codes import has_code
 from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
@@ -53,6 +54,7 @@ class NotificationIn(BaseModel):
 
 class SyncIn(BaseModel):
     items: list[NotificationIn] = Field(max_length=300)
+    muted: list[str] = Field(default_factory=list, max_length=500)   # apps que pediste no leer
 
 
 class SeenIn(BaseModel):
@@ -130,7 +132,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     def offer_charge(n: NotificationIn) -> None:
         if store is not None and store.setting("bank_offers", "1") != "1":
             return
-        found = detect_charge(n.app, n.chat, n.text)
+        found = None if has_code(n.text) else detect_charge(n.app, n.chat, n.text)
         if found is None or offered.get(n.key) == n.text:
             return
         offered[n.key] = n.text
@@ -155,6 +157,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     @api.post("/notifications/sync")
     def notifications_sync(s: SyncIn):
         """Todo lo que sigue en la barra del teléfono: recupera lo que no llegó y marca como visto lo que ya no está."""
+        for app in s.muted:
+            inbox.forget_app(app)
         return {"active": inbox.sync([Notification(**n.model_dump()) for n in s.items])}
 
     @api.post("/notifications/seen")

@@ -72,6 +72,15 @@ class Store:
             self._db.executemany("DELETE FROM notifications WHERE key = ?", [(k,) for k in keys])
             self._db.commit()
 
+    def copy_to(self, path) -> None:
+        """Copia consistente aunque el hub esté escribiendo."""
+        target = sqlite3.connect(path)
+        try:
+            with self._lock:
+                self._db.backup(target)
+        finally:
+            target.close()
+
     def add_note(self, text: str) -> None:
         with self._lock:
             if text.strip():

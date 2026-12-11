@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable
 
+from .codes import HIDDEN, has_code
 from .config import Config
 
 KEEP = 200   # tope de notificaciones guardadas (pendientes + vistas de hoy)
@@ -16,6 +17,13 @@ class Notification:
     key: str
     ts: datetime
     seen: bool = False   # ya no está en la barra del teléfono: la abriste o la quitaste
+
+
+def _scrub(n: Notification) -> Notification:
+    """Sin códigos de verificación, ni en el texto ni en el título."""
+    text = HIDDEN if has_code(n.text) else n.text
+    chat = HIDDEN if has_code(n.chat) else n.chat
+    return n if (text, chat) == (n.text, n.chat) else replace(n, text=text, chat=chat)
 
 
 class Inbox:
@@ -32,7 +40,10 @@ class Inbox:
         self._lock = threading.RLock()   # el teléfono manda notificaciones en paralelo mientras Aurora las lee
         if store is not None:
             for n in store.load_notifications():
-                self._items[n.key] = n
+                clean = _scrub(n)
+                self._items[n.key] = clean
+                if clean is not n:
+                    store.save_notification(clean)
             self._prune()
 
     def _allowed(self, n: Notification) -> bool:
@@ -50,7 +61,7 @@ class Inbox:
         if not self._allowed(n):
             return False
         with self._lock:
-            self._put(replace(n, seen=False))
+            self._put(replace(_scrub(n), seen=False))
             self._prune()
         return True
 
@@ -58,7 +69,7 @@ class Inbox:
         """[active] es todo lo que sigue en la barra ahora. Lo que el hub creía pendiente y ya no está, se vio."""
         keys = set()
         with self._lock:
-            for n in active:
+            for n in map(_scrub, active):
                 if self._allowed(n):
                     keys.add(n.key)
                     old = self._items.get(n.key)
@@ -67,6 +78,16 @@ class Inbox:
             for n in [x for x in self._items.values() if not x.seen and x.key not in keys]:
                 self._put(replace(n, seen=True))
             self._prune()
+        return len(keys)
+
+    def forget_app(self, app: str) -> int:
+        """La persona pidió no leer esa app: se borra también lo que ya había."""
+        with self._lock:
+            keys = [k for k, n in self._items.items() if n.app == app]
+            for k in keys:
+                del self._items[k]
+            if keys and self._store is not None:
+                self._store.delete_notifications(keys)
         return len(keys)
 
     def mark_seen(self, key: str) -> bool:

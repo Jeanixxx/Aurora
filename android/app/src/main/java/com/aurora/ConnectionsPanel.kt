@@ -119,6 +119,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
 
     private val hubRow = row(Glyph.NETWORK, "Hub de Aurora") { toggleForm(hubForm) }
     private val notifRow = row(Glyph.BELL, "Notificaciones") { act.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    private val appsRow: Row = row(Glyph.BELL, "Apps que Aurora lee") { ReadApps.choose(act) { refresh() } }
     private val calRow = row(Glyph.CALENDAR, "Calendario") {
         askPermission("cal", arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), REQ_CAL)
     }
@@ -145,7 +146,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 
-    private fun allRows() = listOf(hubRow, notifRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -206,6 +207,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(TextView(act).apply { text = "Conexiones"; textSize = 14f; setTextColor(Palette.mist); setPadding(ui.dp(2), 0, 0, ui.dp(4)) })
         addView(hubRow.root); addView(hubForm)
         addView(notifRow.root)
+        addView(appsRow.root)
         addView(calRow.root)
         addView(micRow.root)
         addView(voiceRow.root); addView(voiceForm)
@@ -265,6 +267,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         HubClient.load(act)
         val access = Settings.Secure.getString(act.contentResolver, "enabled_notification_listeners")?.contains(act.packageName) == true
         setRow(notifRow, if (access) DotState.ON else DotState.WARN, if (access) "Lee WhatsApp y tus demás apps" else "Falta el acceso. Tócalo para darlo")
+        setRow(appsRow, DotState.ON, ReadApps.summary(act))
         val cal = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR)
         setRow(calRow, if (cal) DotState.ON else DotState.WARN, if (cal) "Agenda citas en tu teléfono" else "Falta el permiso. Tócalo para darlo")
         val mic = granted(Manifest.permission.RECORD_AUDIO)
