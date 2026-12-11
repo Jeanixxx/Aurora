@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.15.1)
+# Aurora: mapa del proyecto (versión 0.16.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -16,7 +16,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
  │   ├ ReplyExecutor        │ /results       │ Outbox (órdenes + acuses)    │
  │   ├ CalendarWriter       │ ─────────────► │ ReplyGate (borrador → sí)    │
  │   ├ PhoneActions         │                │ Habits (aprende de ti)       │
- │   └ AbacoReader          │                │                              │
+ │   └ AbacoReader/Writer   │                │                              │
  └──────────────────────────┘ /connectors    │ Scheduler + Store (SQLite)   │
                                              └─────────────────────────────┘
 ```
@@ -34,7 +34,9 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `GET /ping` | panel de conexiones | valida contraseña y conexión |
 | `GET /status` | diagnóstico manual (README) | versión, tiempo encendido, modelo |
 | `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas (con `ts`: el resumen solo cuenta lo de hoy) |
-| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `speak` |
+| `POST /notifications/sync` | `AuroraListener` (al conectar y cada minuto) | lo que hay en la barra ahora; lo que ya no está pasa a «ya vista» |
+| `POST /notifications/seen` | `AuroraListener` | la persona quitó o abrió una notificación |
+| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
 | `POST /results` | `AuroraListener` | acuse real de cada orden (`ok`, `ok, <nota>` si se hizo a medias, o error) |
 | `POST /utterance` | pantalla (texto) | `{text, voice}` → `{reply, awaiting}` |
 | `POST /utterance/stream` | modo coche | igual, en líneas JSON: frases `{"s"}` y al final `{"done","reply","awaiting"}` (404 en un hub viejo → cae a `/utterance`) |
@@ -130,3 +132,19 @@ Tres revisiones independientes (casos límite del hub, casos límite de la app, 
 - **Otros:** candado con espera máxima (20 s, «sigo con lo anterior») y cliente de Claude con tiempo límite; frase cortada por longitud ya no se parte en dos; se recuerda lo que de verdad se dijo; «olvida lo de mamá» encuentra «mama»; resumen de Ábaco tolerante a datos raros; pantalla rehecha (giro, modo oscuro) ya no abre el micrófono; contraseña nueva no la tapa una cifrada vieja; datos raros del hub no cierran la app.
 - **Código muerto quitado:** `ReplyGate.confirm`, parámetro `habits` sin uso, `onMain`, `withAlpha` duplicado, iconos sin uso, imports sobrantes; `AuroraListener` usa un solo `report()` y responde ante una orden que no conoce.
 - **A propósito se queda:** la ruta `/utterance` sin streaming en el modo coche (tu hub actual aún no tiene `/utterance/stream` hasta que lo actualices) y Picovoice como detector opcional.
+
+## 0.16.0: anotar en Ábaco y notificaciones completas
+- **Anotar en Ábaco sin abrirla.** Herramienta `anotar_en_abaco(tipo, monto, descripcion, categoria, cuenta)`:
+  lee la copia de Ábaco, y si falta o es ambigua la cuenta (o la categoría de un gasto) devuelve **qué preguntar** sin proponer nada.
+  Completa, deja en `ReplyGate` «¿Anoto gasto de $50.00 en Comida (Tacos) desde Nómina?» con verbos propios
+  (`note`: anótalo, regístralo…). Con el sí sale la orden `abaco_add`; el teléfono llama a
+  `content://mx.abaco.app.aurora` (`call("add")`) y Aurora dice lo que respondió Ábaco (con el saldo).
+  `deshacer_abaco` (`abaco_undo`, verbos `undo`) quita solo lo último que anotó Aurora.
+  - En Ábaco: un solo escritor (pantalla abierta, o página invisible `aurora-in.html` si está cerrada), sin duplicados
+    por id de orden, y solo responde a `com.aurora` con la firma que había al activar «Compartir con Aurora».
+  - `ReplyGate`: `ok`/`fail` pueden ser funciones del detalle que confirmó el teléfono; `wait` alarga la espera del acuse (Ábaco cerrada tarda más).
+- **Notificaciones completas.** El teléfono manda todos los mensajes de una conversación (no solo el último),
+  sincroniza lo que hay en la barra al conectarse y cada minuto (`/notifications/sync`) y avisa al quitarse una
+  (`/notifications/seen`). El hub las guarda en SQLite: las pendientes y las «ya vistas» de hoy (`read_notifications(incluir_vistas)`).
+- **Actualizar sin pasos manuales.** `actualizar.ps1` (raíz) baja cambios, reinicia el hub y, con el teléfono por USB, instala los APK
+  del enlace fijo (`releases/download/ultima/aurora.apk`, y `abaco.apk` en el repo de Ábaco con firma fija).

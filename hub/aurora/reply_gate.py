@@ -1,15 +1,26 @@
 import re
 import time
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Union
+
+# texto fijo, o una función que arma el texto con el detalle que confirmó el teléfono (p. ej. el saldo que dio Ábaco)
+Say = Union[str, Callable[[str], str]]
+
+
+def say(msg: "Say", detail: str) -> str:
+    return msg(detail) if callable(msg) else msg
 
 # Una confirmación dictada puede venir como "Sí, envíalo" o "sí por favor"; solo cuenta si TODAS las palabras
 # son de asentimiento o relleno. Cualquier otra cosa ("sí pero cámbialo") nunca envía.
 _SEND = {"envíalo", "envialo", "mándalo", "mandalo", "envía", "envia", "manda", "enviar", "mandar", "envíala", "enviala", "mándala", "mandala"}
 _CALL = {"llama", "llámala", "llamala", "llámalo", "llamalo", "llamar", "márcale", "marcale"}
+_NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "registralo", "registra", "apúntalo", "apuntalo",
+         "apunta", "guárdalo", "guardalo"}
+_UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo"}
+_ACTIONS = _SEND | _CALL | _NOTE | _UNDO
 # cada acción solo se confirma con SUS verbos: «llámala» ante «¿La envío?» no envía el mensaje (pide otra cosa)
-_VERBS = {"send": _SEND, "call": _CALL, "": set()}
-_YES = _SEND | _CALL | {"sí", "si", "claro", "ok", "okay", "dale", "adelante", "hazlo",
+_VERBS = {"send": _SEND, "call": _CALL, "note": _NOTE, "undo": _UNDO, "": set()}
+_YES = _ACTIONS | {"sí", "si", "claro", "ok", "okay", "dale", "adelante", "hazlo",
         "correcto", "exacto", "afirmativo", "vale", "va", "sale", "órale", "orale", "simón", "simon", "procede", "supuesto",
         "quiero", "ándale", "andale"}
 _FILLER = {"por", "favor", "gracias", "aurora", "está", "esta", "bien", "perfecto", "y", "lo", "eso", "así", "asi",
@@ -26,11 +37,12 @@ class Draft:
     chat: str
     text: str
     run: Callable[[], str] | None = None   # devuelve el id de la orden enviada al teléfono
-    ok: str = "Enviado."
-    fail: str = "No pude enviarlo"
+    ok: Say = "Enviado."
+    fail: Say = "No pude enviarlo"
     learn: Callable[[str], None] | None = None   # se llama con el detalle del acuse cuando el teléfono confirma que sí ocurrió
     reasked: bool = False   # ya se le pidió aclarar una vez: la segunda respuesta confusa descarta el borrador
-    verb: str = "send"   # "send" (mensaje), "call" (llamada) o "" (otra acción): qué verbos cuentan como sí
+    verb: str = "send"   # "send" (mensaje), "call" (llamada), "note"/"undo" (Ábaco) o "" (otra acción): qué verbos cuentan como sí
+    wait: float = 0.0    # cuánto esperar el acuse, si la acción tarda más que lo normal (0 = lo normal)
 
 
 class ReplyGate:
@@ -39,7 +51,8 @@ class ReplyGate:
         self._pending: Draft | None = None
         self._at = 0.0
         self.last_run_id: str | None = None   # orden de la última acción confirmada, para esperar su acuse
-        self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"
+        self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"   # str o función(detalle) → str (ver say)
+        self.last_wait = 0.0
         self.last_learn: Callable[[str], None] | None = None
 
     def _free(self) -> None:
@@ -53,11 +66,11 @@ class ReplyGate:
         self._pending, self._at = Draft(chat, text), self._clock()
         return f"Para {chat}: {text}. ¿La envío?"
 
-    def propose(self, question: str, run: Callable[[], str], ok: str = "Hecho.", fail: str = "No pude hacerlo",
-                learn: Callable[[str], None] | None = None, verb: str = "") -> str:
+    def propose(self, question: str, run: Callable[[], str], ok: Say = "Hecho.", fail: Say = "No pude hacerlo",
+                learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0) -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
         self._free()
-        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb), self._clock()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -77,7 +90,7 @@ class ReplyGate:
             return "other"
         if any(w in _NO for w in words):
             return "no"
-        if "?" in answer or any(w in (_SEND | _CALL) - _VERBS.get(verb, set()) for w in words):
+        if "?" in answer or any(w in _ACTIONS - _VERBS.get(verb, set()) for w in words):
             return "other"   # «¿sí?» es una duda, y otro verbo pide otra acción
         if " ".join(words) in _YES_PHRASES:
             return "yes"
@@ -97,7 +110,7 @@ class ReplyGate:
             return "unclear"   # el borrador sigue pendiente: el api vuelve a preguntar en vez de adivinar
         self._pending = None
         if kind == "yes":
-            self.last_ok, self.last_fail = d.ok, d.fail
+            self.last_ok, self.last_fail, self.last_wait = d.ok, d.fail, d.wait
             self.last_learn = d.learn
             if d.run is not None:
                 self.last_run_id = d.run()

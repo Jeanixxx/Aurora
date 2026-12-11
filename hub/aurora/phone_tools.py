@@ -1,14 +1,47 @@
 import json
+import unicodedata
 from datetime import datetime
 from typing import Callable
 
-from .finance import describe
+from .finance import describe, money
 from .learning import Habits, music_app, name_from
 from .tools import Tool, obj as _obj
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate
 
 MEDIA = {"play": "reproducir", "pause": "pausar", "next": "siguiente", "previous": "anterior"}
+
+
+ABACO_MAX = 10_000_000      # más que eso casi seguro es un error al dictar (Ábaco aplica el mismo tope)
+ABACO_WAIT = 25.0           # con Ábaco cerrada se abre en segundo plano: tarda más que una orden normal
+INCOME = ("salario", "freelance", "extra", "otro")
+
+
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode()
+    return " ".join(s.lower().split())
+
+
+def _pick(options: list[str], wanted: str, label: str) -> tuple[str, str]:
+    """Elige una opción de Ábaco por lo que dijo el usuario. Devuelve (elegida, "") o ("", qué preguntar)."""
+    if not options:
+        return "", f"Ábaco no tiene {label}s para anotar. Que el usuario cree una en Ábaco."
+    q = _norm(wanted)
+    listed = ", ".join(options[:10])
+    if not q:
+        if len(options) == 1:
+            return options[0], ""
+        return "", f"Falta la {label}. NO anotes aún: pregúntale al usuario cuál, opciones: {listed}."
+    exact = [o for o in options if _norm(o) == q]
+    if len(exact) == 1:
+        return exact[0], ""
+    words = q.split()
+    hits = [o for o in options if all(any(x.startswith(w) for x in _norm(o).replace("-", " ").split()) for w in words)]
+    if len(hits) == 1:
+        return hits[0], ""
+    if hits:
+        return "", f"Hay varias {label}s parecidas a «{wanted}»: {', '.join(hits)}. Pregúntale al usuario cuál."
+    return "", f"No hay {label} «{wanted}» en Ábaco. Pregúntale al usuario cuál, opciones: {listed}."
 
 
 def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callable[[], datetime] = datetime.now,
@@ -83,13 +116,99 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         except (ValueError, KeyError, TypeError):
             return "No pude leer la copia de Ábaco (formato inesperado)."
 
+    def _snapshot() -> tuple[dict | None, str]:
+        """La copia de Ábaco, o (None, motivo listo para decir)."""
+        cid = outbox.push({"type": "abaco"})
+        res = outbox.wait(cid, wait)
+        if res is None:
+            return None, "Se lo pedí al teléfono, pero no confirmó. No puedo anotar en Ábaco ahora."
+        ok, detail = res
+        if not ok:
+            return None, ABACO_FAIL.get(detail, f"No pude leer Ábaco: {detail}")
+        try:
+            snap = json.loads(detail)
+            return (snap, "") if isinstance(snap, dict) else (None, "No pude leer la copia de Ábaco.")
+        except ValueError:
+            return None, "No pude leer la copia de Ábaco (formato inesperado)."
+
+    last_added: dict = {}   # lo último que Ábaco confirmó haber anotado por Aurora (para preguntar qué se quitaría)
+
+    def anotar_en_abaco(tipo: str, monto: float, descripcion: str = "", categoria: str = "", cuenta: str = "") -> str:
+        """Prepara un gasto o ingreso para Ábaco. Si falta algo, dice qué preguntar; si está completo, lo PROPONE."""
+        kind = _norm(tipo)
+        if kind not in ("gasto", "ingreso"):
+            return "Solo puedo anotar gastos o ingresos en Ábaco."
+        try:
+            amount = round(float(monto), 2)
+        except (TypeError, ValueError):
+            return "Pregúntale al usuario el monto exacto."
+        if not 0 < amount <= ABACO_MAX:
+            return "Ese monto no es válido. Pregúntale al usuario el monto exacto."
+        snap, why = _snapshot()
+        if snap is None:
+            return why
+        if kind not in [_norm(a) for a in snap.get("accepts") or []]:
+            return "Tu Ábaco todavía no acepta anotaciones de Aurora: actualiza Ábaco (y abre Ajustes → Compartir con Aurora)."
+        accounts = [a.get("name", "") for a in snap.get("accounts") or [] if a.get("name")]
+        account, ask = _pick(accounts, cuenta, "cuenta")
+        if ask:
+            return ask
+        cat = ""
+        if kind == "gasto":
+            cats = [c for c in snap.get("categories") or [] if isinstance(c, str) and c]
+            if cats:
+                cat, ask = _pick(cats, categoria, "categoría")
+                if ask:
+                    return ask
+            else:
+                cat = categoria.strip()
+        else:
+            cat = _norm(categoria) if _norm(categoria) in INCOME else "otro"
+        desc = (descripcion or "").strip()[:120] or (cat.capitalize() if cat else kind.capitalize())
+        what = f"gasto de {money(amount)} en {cat or 'general'} ({desc}) desde {account}" if kind == "gasto" \
+            else f"ingreso de {money(amount)} ({desc}) a {account}"
+        req = {"kind": kind, "amount": amount, "description": desc, "category": cat, "account": account}
+
+        def ok(detail: str) -> str:
+            last_added.clear()
+            last_added["what"] = f"el {kind} de {money(amount)} ({desc})"
+            return detail.strip() or "Anotado en Ábaco."
+
+        q = gate.propose(f"¿Anoto {what}?", lambda: outbox.push({"type": "abaco_add", "request": req}),
+                         ok=ok, fail=lambda d: f"No lo anoté en Ábaco: {d}", verb="note", wait=ABACO_WAIT)
+        return f"NO anotado todavía. Pregúntale al usuario exactamente: {q}"
+
+    def undone(detail: str) -> str:
+        last_added.clear()
+        return detail.strip() or "Listo, lo quité de Ábaco."
+
+    def deshacer_abaco() -> str:
+        what = last_added.get("what", "lo último que anoté por ti")
+        q = gate.propose(f"¿Quito de Ábaco {what}?", lambda: outbox.push({"type": "abaco_undo"}),
+                         ok=undone,
+                         fail=lambda d: f"No lo quité de Ábaco: {d}", verb="undo", wait=ABACO_WAIT)
+        return f"NO quitado todavía. Pregúntale al usuario exactamente: {q}"
+
     abaco_schema = {"type": "object", "properties": {
         "periodo": {"type": "string", "enum": ["hoy", "semana", "mes", "todo"], "description": "Rango de los movimientos; por defecto el mes actual."},
         "categoria": {"type": "string", "description": "Filtrar por categoría, p. ej. comida (opcional)."},
         "buscar": {"type": "string", "description": "Texto dentro de la descripción del movimiento (opcional)."},
     }, "required": []}
 
+    anotar_schema = {"type": "object", "properties": {
+        "tipo": {"type": "string", "enum": ["gasto", "ingreso"]},
+        "monto": {"type": "number", "description": "En pesos, tal como lo dijo el usuario."},
+        "descripcion": {"type": "string", "description": "En qué fue, p. ej. Tacos (opcional)."},
+        "categoria": {"type": "string", "description": "Solo si el usuario la dijo o es obvia (comida, transporte…). Si no, déjala vacía: la herramienta dirá qué preguntar."},
+        "cuenta": {"type": "string", "description": "Cuenta o tarjeta de débito que dijo el usuario. Si no la dijo, vacía: la herramienta dirá qué preguntar."},
+    }, "required": ["tipo", "monto"]}
+
     return [
+        Tool("anotar_en_abaco", "Anota un gasto o ingreso en Ábaco sin abrirla. No anota: si falta la cuenta o la categoría te dice qué preguntar; "
+             "si está completo, deja la pregunta de confirmación y se anota solo cuando el usuario diga sí. Nunca inventes cuenta ni categoría.",
+             anotar_schema, anotar_en_abaco),
+        Tool("deshacer_abaco", "Quita de Ábaco lo último que TÚ anotaste (nunca otro movimiento). Pide confirmación al usuario.",
+             {"type": "object", "properties": {}, "required": []}, lambda: deshacer_abaco()),
         Tool("consultar_abaco", "Consulta tus finanzas en la app Ábaco (solo lectura): saldos, deudas, presupuestos y movimientos. Úsala para preguntas de dinero; no inventes cifras.", abaco_schema, consultar_abaco),
         Tool("call", "Prepara una llamada a un contacto o número; no llama: el sistema la hace cuando el usuario confirme.", _obj(contact=1), call),
         Tool("play_music", "Busca y reproduce música. query: artista, canción o ambiente. app: solo si el usuario nombró una (Spotify, YouTube o YouTube Music); vacío = Spotify. Nunca elijas otra por tu cuenta.",

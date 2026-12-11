@@ -10,7 +10,7 @@ object AbacoSnapshot {
 
     /** Texto del panel de conexiones a partir del resultado de [interpret]. */
     fun status(ok: Boolean, detail: String): Pair<Tone, String> = when {
-        ok -> Tone.ON to "Conectada. Aurora puede consultar tus movimientos"
+        ok -> Tone.ON to "Conectada. Aurora puede consultar y anotar tus movimientos"
         detail == NOT_INSTALLED -> Tone.OFF to "Ábaco no está instalada en este teléfono"
         detail == DISABLED -> Tone.WARN to "Actívalo en Ábaco: Ajustes → Compartir con Aurora. Tócalo para abrir Ábaco"
         else -> Tone.WARN to "Abre Ábaco una vez para que deje su copia. Tócalo para abrirla"

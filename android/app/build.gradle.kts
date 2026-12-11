@@ -20,8 +20,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "0.15.1"
+        versionCode = 24
+        versionName = "0.16.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // teléfonos reales; deja fuera x86 y ahorra ~20 MB
     }
     compileOptions {

@@ -41,9 +41,9 @@ def build_app(db_path: str = "aurora.db"):
         raise SystemExit("La contraseña del hub (AURORA_TOKEN) es muy corta: usa al menos 8 caracteres.")
     _require("ANTHROPIC_API_KEY", 'En PowerShell: $env:ANTHROPIC_API_KEY = Read-Host "Clave de Claude"')
     cfg, outbox = Config(), Outbox()
-    inbox = Inbox(cfg)
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
     store = Store(db_path)
+    inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
     sched = Scheduler(store, lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))

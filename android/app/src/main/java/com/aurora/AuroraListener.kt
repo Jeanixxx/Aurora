@@ -3,9 +3,12 @@ package com.aurora
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -14,21 +17,37 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class AuroraListener : NotificationListenerService() {
     private val generation = AtomicInteger(0)
+    @Volatile private var needSync = true
+
+    companion object { const val SYNC_EVERY = 20 }   // vueltas de 3 s: un minuto
+
+    private fun sync() {
+        val bar = try { activeNotifications } catch (e: Exception) { null } ?: return
+        val items = JSONArray()
+        bar.mapNotNull { item(it) }.take(300).forEach { items.put(it) }
+        if (HubClient.call("POST", "/notifications/sync", JSONObject().put("items", items).toString()).ok) needSync = false
+    }
 
     override fun onListenerConnected() {
         HubClient.load(applicationContext)
         val mine = generation.incrementAndGet()   // un solo ciclo vivo aunque Android reconecte el servicio
+        needSync = true   // al conectar: mandar todo lo que YA está en la barra, no solo lo que llegue después
         Thread {
+            var tick = 0
             while (generation.get() == mine) {
                 try {
                     // sin contraseña guardada no hay nada que consultar (evita llenar el hub de 401)
                     if (HubClient.token.isNotEmpty()) {
                         val r = HubClient.call("GET", "/commands")
                         if (r.ok) handle(r.body)
+                        // cada minuto (o si algo no llegó) el hub recibe la barra completa: recupera lo perdido
+                        // y marca como visto lo que ya quitaste
+                        if (r.ok && (needSync || tick % SYNC_EVERY == 0)) sync()
                     }
                 } catch (e: Exception) {
                     // una orden mal formada no debe matar el ciclo que entrega respuestas y recordatorios
                 }
+                tick++
                 Thread.sleep(3000)
             }
         }.start()
@@ -64,6 +83,9 @@ class AuroraListener : NotificationListenerService() {
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
             "media" -> PhoneActions.media(ctx, c.getString("action"))
             "abaco" -> AbacoReader.read(ctx)   // solo lectura de la copia que Ábaco comparte
+            // ya confirmadas por el usuario en el hub; Ábaco vuelve a validar y responde qué pasó
+            "abaco_add" -> AbacoWriter.add(ctx, c.getString("id"), c.getJSONObject("request"))
+            "abaco_undo" -> AbacoWriter.undo(ctx, c.getString("id"))
             "speak" -> {
                 val text = c.optString("text")
                 Notifier.reminder(ctx, text)
@@ -81,23 +103,50 @@ class AuroraListener : NotificationListenerService() {
         report(c.getString("id"), result.first, result.second)
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
-        val extras = sbn.notification.extras
-        val text = extras.getCharSequence("android.text")?.toString()?.takeIf { it.isNotBlank() }
+    /** La notificación como la ve el hub, o null si no es para ti (música, descargas, apps sin texto…). */
+    private fun item(sbn: StatusBarNotification): JSONObject? {
+        if (sbn.packageName == packageName) return null
+        val n = sbn.notification
+        val extras = n.extras
+        val chat = (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()
+        val text = NotificationText.build(chat, messages(extras), lines(extras), extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         // sin música que suena, descargas ni apps sin texto visible: solo lo que de verdad es para ti
-        if (!NotificationFilter.keep(
-                sbn.notification.category, sbn.isOngoing,
-                sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0, text != null,
-            )
-        ) return
-        val body = JSONObject()
+        if (!NotificationFilter.keep(n.category, sbn.isOngoing, n.flags and Notification.FLAG_GROUP_SUMMARY != 0, text != null)) return null
+        return JSONObject()
             .put("app", sbn.packageName)
-            .put("chat", extras.getCharSequence("android.title")?.toString())
+            .put("chat", chat)
             .put("text", text ?: JSONObject.NULL)
             .put("key", sbn.key)
-            .put("ts", LocalDateTime.now().toString())
-        HubClient.post("/notifications", body.toString())
+            // la hora en que llegó de verdad, no la hora en que Aurora la mandó
+            .put("ts", LocalDateTime.ofInstant(Instant.ofEpochMilli(sbn.postTime), ZoneId.systemDefault()).withNano(0).toString())
+    }
+
+    /** Los mensajes de una conversación (WhatsApp, Telegram, SMS…), del más viejo al más nuevo. */
+    private fun messages(extras: Bundle): List<Pair<String?, String>> {
+        val arr = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        return arr.mapNotNull { p ->
+            val b = p as? Bundle ?: return@mapNotNull null
+            val text = b.getCharSequence("text")?.toString() ?: return@mapNotNull null
+            val sender = b.getCharSequence("sender")?.toString()
+                ?: if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
+                    @Suppress("DEPRECATION") (b.get("sender_person") as? android.app.Person)?.name?.toString()
+                }.getOrNull() else null
+            sender to text
+        }
+    }
+
+    private fun lines(extras: Bundle): List<String> =
+        extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }.orEmpty()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val body = item(sbn) ?: return
         ReplyExecutor.remember(sbn)
+        Thread { if (!HubClient.call("POST", "/notifications", body.toString()).ok) needSync = true }.start()   // si no llegó, la próxima sincronización la recupera
+    }
+
+    /** La abriste o la quitaste: para Aurora pasa a «ya vista» (no se borra: «¿qué me escribieron hoy?» la encuentra). */
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
+        Thread { if (!HubClient.call("POST", "/notifications/seen", JSONObject().put("key", sbn.key).toString()).ok) needSync = true }.start()
     }
 }

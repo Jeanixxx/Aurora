@@ -302,3 +302,19 @@ def test_a_request_while_another_is_stuck_answers_busy_instead_of_queuing(tmp_pa
     release.set(); t.join()
     assert "Sigo con lo anterior" in r["reply"]
     assert c.post("/utterance", json={"text": "tres"}).json()["reply"] == "Listo."   # el candado se soltó
+
+
+def test_notification_sync_and_seen_endpoints_feed_the_tool(tmp_path):
+    cfg = Config()
+    inbox = Inbox(cfg)
+    gate = ReplyGate(lambda c, t: None)
+    tools = {t.name: t for t in build_tools(Scheduler(Store(str(tmp_path / "s.db")), lambda r: None), inbox, FakeCalendar(), gate)}
+    c = TestClient(create_app(Agent(FakeClient(), [], cfg), inbox, gate, Outbox()))
+    from datetime import datetime
+    now = datetime.now().replace(microsecond=0).isoformat()
+    item = lambda k, chat: {"app": "wa", "chat": chat, "text": "hola", "key": k, "ts": now}
+    assert c.post("/notifications/sync", json={"items": [item("a", "Mamá"), item("b", "Rosa")]}).json() == {"active": 2}
+    assert c.post("/notifications/seen", json={"key": "a"}).json() == {"seen": True}
+    out = tools["read_notifications"].fn()
+    assert "Rosa" in out and "Mamá" not in out
+    assert "Mamá" in tools["read_notifications"].fn(incluir_vistas=True)

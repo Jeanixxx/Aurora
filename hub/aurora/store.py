@@ -4,6 +4,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 
+from .inbox import Notification
+
 
 def _fold(s: str) -> str:
     """Minúsculas y sin acentos: «olvida lo de mamá» debe encontrar «mama»."""
@@ -33,7 +35,37 @@ class Store:
             "count INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, UNIQUE(kind, key, value))"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS notifications (key TEXT PRIMARY KEY, app TEXT NOT NULL, chat TEXT, text TEXT, "
+            "ts TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)"
+        )
         self._db.commit()
+
+    # ---- notificaciones (para que un reinicio del hub no las olvide)
+
+    def save_notification(self, n) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO notifications (key, app, chat, text, ts, seen) VALUES (?, ?, ?, ?, ?, ?)",
+                (n.key, n.app, n.chat, n.text, n.ts.isoformat(), int(n.seen)),
+            )
+            self._db.commit()
+
+    def load_notifications(self) -> list:
+        with self._lock:
+            rows = self._db.execute("SELECT key, app, chat, text, ts, seen FROM notifications").fetchall()
+        out = []
+        for k, app, chat, text, ts, seen in rows:
+            try:
+                out.append(Notification(app, chat, text, k, datetime.fromisoformat(ts), bool(seen)))
+            except ValueError:
+                continue
+        return out
+
+    def delete_notifications(self, keys: list[str]) -> None:
+        with self._lock:
+            self._db.executemany("DELETE FROM notifications WHERE key = ?", [(k,) for k in keys])
+            self._db.commit()
 
     def add_note(self, text: str) -> None:
         with self._lock:

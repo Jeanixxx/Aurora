@@ -17,7 +17,7 @@ from .agent import Agent
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .outbox import Outbox, partial
-from .reply_gate import ReplyGate
+from .reply_gate import ReplyGate, say
 from .throttle import AuthThrottle
 
 
@@ -36,6 +36,14 @@ class NotificationIn(BaseModel):
     text: str | None = Field(default=None, max_length=4000)
     key: str = Field(max_length=500)
     ts: datetime
+
+
+class SyncIn(BaseModel):
+    items: list[NotificationIn] = Field(max_length=300)
+
+
+class SeenIn(BaseModel):
+    key: str = Field(max_length=500)
 
 
 class Utterance(BaseModel):
@@ -97,6 +105,15 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     @api.post("/notifications")
     def notifications(n: NotificationIn):
         return {"accepted": inbox.ingest(Notification(**n.model_dump()))}
+
+    @api.post("/notifications/sync")
+    def notifications_sync(s: SyncIn):
+        """Todo lo que sigue en la barra del teléfono: recupera lo que no llegó y marca como visto lo que ya no está."""
+        return {"active": inbox.sync([Notification(**n.model_dump()) for n in s.items])}
+
+    @api.post("/notifications/seen")
+    def notification_seen(s: SeenIn):
+        return {"seen": inbox.mark_seen(s.key)}
 
     @api.get("/commands")
     def get_commands():
@@ -189,7 +206,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada."), False
             if kind == "sent":
-                res = outbox.wait(gate.last_run_id or outbox.last_reply_id, result_timeout)  # esperar el acuse real del teléfono
+                res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono
                 if res is None:
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
@@ -201,7 +218,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                         gate.last_learn(detail)
                     except Exception:
                         logging.exception("no pude aprender del resultado")
-                return _noted(u, gate.last_ok if ok else f"{gate.last_fail}: {detail}"), False
+                if ok:
+                    return _noted(u, say(gate.last_ok, detail)), False
+                return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         if dropped and on_text:

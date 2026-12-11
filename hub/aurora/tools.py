@@ -27,14 +27,19 @@ def naive(iso: str) -> datetime:
 
 
 def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) -> list[Tool]:
-    def read_notifications() -> str:
-        items = inbox.unread()
-        if not items:
-            return "Sin notificaciones."
+    def _line(n) -> str:
         # con día y hora: el resumen del trayecto solo debe contar lo de hoy, no mensajes de hace días
-        return "\n".join(
-            f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}" for n in items
-        )
+        return f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}"
+
+    def read_notifications(incluir_vistas: bool = False) -> str:
+        """Lo pendiente es lo que sigue en la barra del teléfono; lo visto hoy solo si se pide."""
+        items, seen = inbox.unread(), inbox.seen_today()
+        out = ["Pendientes (siguen en la barra del teléfono):", *map(_line, items)] if items else ["Sin notificaciones pendientes."]
+        if incluir_vistas:
+            out += ["Ya vistas hoy (el usuario ya las abrió o quitó):", *map(_line, seen)] if seen else ["Ninguna vista hoy."]
+        elif seen:
+            out.append(f"(Hoy ya vio otras {len(seen)}; léelas con incluir_vistas solo si pregunta por lo de hoy o lo que ya vio.)")
+        return "\n".join(out)
 
     def set_reminder(text: str, due_iso: str) -> str:
         sched.schedule(text, naive(due_iso))
@@ -55,7 +60,10 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
 
     return [
         Tool("list_reminders", "Lista los recordatorios pendientes.", {"type": "object", "properties": {}}, list_reminders),
-        Tool("read_notifications", "Lee las notificaciones sin leer.", {"type": "object", "properties": {}}, read_notifications),
+        Tool("read_notifications",
+             "Lee las notificaciones del teléfono: las pendientes (siguen en su barra, con todos los mensajes de cada chat). "
+             "Con incluir_vistas también las que ya vio hoy, para «¿qué me escribieron hoy?» o «¿qué me dijo X?».",
+             {"type": "object", "properties": {"incluir_vistas": {"type": "boolean"}}}, read_notifications),
         Tool("set_reminder", "Crea un recordatorio o alarma. due_iso en ISO 8601.", obj(text=1, due_iso=1), set_reminder),
         Tool("add_event", "Agenda una cita. Fechas en ISO 8601.", obj(title=1, start_iso=1, end_iso=1), add_event),
         Tool("draft_reply", "Prepara un borrador; el usuario debe confirmar antes de enviarse.", obj(chat=1, text=1), draft_reply),
