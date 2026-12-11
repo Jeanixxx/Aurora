@@ -187,3 +187,11 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - `clean.py`: horas siempre locales sin zona y textos sin caracteres rotos; un pedido mal formado responde 422 sin repetir lo recibido.
 - Importes de banco completos, cola de órdenes a prueba de fallos y listas recortadas antes de ir a Claude.
 - Un «no» que trae corrección («no, son 2200») se atiende; tras hacer algo no cierra con otra pregunta.
+
+## 0.20.0: lo que Aurora pidió para ayudar mejor
+
+- Agenda: `consultar_agenda` → orden `agenda` → `CalendarReader.kt` (solo lectura del calendario del teléfono).
+- Bitácora (`journal.py`, tabla `activity`, 30 días): registra solo lo que sí se hizo; `que_hice` la lee. «Olvida todo» también la borra.
+- La conversación se guarda en la base (`settings.conversation`) y sobrevive al reinicio; caduca a las 12 horas.
+- Dictado: `Vocabulary.kt` pasa nombres de contactos y apps al reconocedor de voz de Android (13 o más).
+- «Hoy»: `GET /today` trae sin leer, notas y lo hecho; la app añade agenda y saldo localmente. «Ver todo» lo muestra en bloques.

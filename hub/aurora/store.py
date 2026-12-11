@@ -2,7 +2,7 @@ import sqlite3
 import threading
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .inbox import Notification
 
@@ -30,6 +30,7 @@ class Store:
         )
         if "repeat" not in [r[1] for r in self._db.execute("PRAGMA table_info(reminders)")]:
             self._db.execute("ALTER TABLE reminders ADD COLUMN repeat TEXT")   # migración aditiva
+        self._db.execute("CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, at TEXT NOT NULL, text TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, text TEXT NOT NULL, done_at TEXT)")
         self._db.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
@@ -73,6 +74,20 @@ class Store:
         with self._lock:
             self._db.executemany("DELETE FROM notifications WHERE key = ?", [(k,) for k in keys])
             self._db.commit()
+
+    # ---- bitácora (30 días)
+
+    def add_activity(self, text: str, now: datetime) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM activity WHERE at < ?", ((now - timedelta(days=30)).isoformat(),))
+            self._db.execute("INSERT INTO activity (at, text) VALUES (?, ?)", (now.isoformat(), text[:300]))
+            self._db.commit()
+
+    def activity(self, since: datetime | None = None) -> list[tuple[str, datetime]]:
+        with self._lock:
+            rows = self._db.execute("SELECT text, at FROM activity WHERE at >= ? ORDER BY id",
+                                    (since.isoformat() if since else "",)).fetchall()
+        return [(t, datetime.fromisoformat(at)) for t, at in rows]
 
     def copy_to(self, path) -> None:
         """Copia consistente aunque el hub esté escribiendo."""
@@ -164,6 +179,8 @@ class Store:
     def forget_everything(self) -> int:
         """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran."""
         with self._lock:
+            self._db.execute("DELETE FROM activity")
+            self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
             self._db.commit()
             return n

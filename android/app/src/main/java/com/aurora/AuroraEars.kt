@@ -32,6 +32,8 @@ class AuroraEars(private val ctx: Context) {
     private var cb: Callbacks? = null
     private var gen = 0
 
+    init { Vocabulary.words(ctx) }   // se va leyendo desde ya para que la primera frase lo tenga
+
     private fun onMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) }
 
     fun listen(c: Callbacks) = onMain {
@@ -102,7 +104,7 @@ class AuroraEars(private val ctx: Context) {
             // No cortar a media frase cuando haces una pausa para pensar
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-            if (Build.VERSION.SDK_INT >= 33) putExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Aurora", "WhatsApp", "Notion"))
+            if (Build.VERSION.SDK_INT >= 33) putExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(Vocabulary.words(ctx)))
         })
     }
 

@@ -67,6 +67,17 @@ object PhoneActions {
 
     private fun granted(ctx: Context, perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
+    /** Nombres de tus contactos, para que el dictado los reconozca; vacío sin permiso. */
+    fun contacts(ctx: Context): List<String> =
+        if (granted(ctx, Manifest.permission.READ_CONTACTS)) runCatching { contactNames(ctx).keys.toList() }.getOrDefault(emptyList()) else emptyList()
+
+    /** Apps que se pueden abrir: nombre visible → paquete. */
+    fun apps(ctx: Context): Map<String, String> {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return ctx.packageManager.queryIntentActivities(launcher, 0)
+            .associate { it.loadLabel(ctx.packageManager).toString() to it.activityInfo.packageName }
+    }
+
     private fun contactNames(ctx: Context): Map<String, String> {
         val out = linkedMapOf<String, String>()
         ctx.contentResolver.query(
@@ -124,8 +135,7 @@ object PhoneActions {
     /** Abre una app instalada por su nombre. Ante varias parecidas no adivina: las dice para que el usuario elija. */
     fun openApp(ctx: Context, name: String): Pair<Boolean, String> {
         val pm = ctx.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(launcher, 0).associate { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        val apps = apps(ctx)
         return when (val r = ContactMatch.pick(name, apps.keys.toList())) {
             is ContactMatch.Result.None -> false to "no encontré una app llamada «$name»"
             is ContactMatch.Result.Many -> false to "varias: ${r.names.joinToString(", ")}"

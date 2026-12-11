@@ -284,7 +284,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             until = (now + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
             soon = [{"due": i["due"], "text": i["text"]} for i in sched.upcoming(now, days=2) if i["due"] < until]
             tasks = [t for _, t in store.tasks()]
-            return {"reminders": soon[:5], "tasks": tasks[:3], "task_count": len(tasks)}
+            unread = [n for n in inbox.unread() if n.text]
+            done = [f"{at:%H:%M} {t}" for t, at in store.activity(now.replace(hour=0, minute=0, second=0, microsecond=0))]
+            return {"reminders": soon[:5], "tasks": tasks[:8], "task_count": len(tasks),
+                    "unread": [f"{n.chat or n.app}: {n.text.splitlines()[-1][:80]}" for n in unread[-4:]], "unread_count": len(unread),
+                    "notes": store.notes(limit=4), "done": done[-6:]}
 
     def run_brief(prompt: str) -> str:
         with lock:
@@ -307,6 +311,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             reply = agent.brief()   # el resumen también puede proponer algo: el teléfono debe quedarse escuchando
             return {"reply": reply, "awaiting": gate.pending() is not None}
 
+    def record(text: str) -> None:
+        if store is not None:
+            store.add_activity(text, datetime.now())
+
     def _noted(u: Utterance, reply: str) -> str:
         agent.remember_turn(u.text, reply)  # el agente debe saber cómo terminó el borrador para no contradecirse luego
         return reply
@@ -324,9 +332,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 return _noted(u, "Cancelado, no envié nada." if verb == "send" else "Cancelado, no hice nada."), False
             if kind == "sent":
                 if gate.last_local:   # ya está hecho aquí mismo: no hay teléfono que confirme
-                    return _noted(u, say(gate.last_ok, "")), False
+                    done = say(gate.last_ok, "")
+                    record(f"{question} → {done}")
+                    return _noted(u, done), False
                 res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono
                 if res is None:
+                    record(f"{question} → pedido al teléfono, sin confirmación")
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
                 note = partial(detail) if ok else None
@@ -338,7 +349,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                     except Exception:
                         logging.exception("no pude aprender del resultado")
                 if ok:
-                    return _noted(u, say(gate.last_ok, detail)), False
+                    done = say(gate.last_ok, detail)
+                    record(f"{question} → {done}")
+                    return _noted(u, done), False
                 return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")

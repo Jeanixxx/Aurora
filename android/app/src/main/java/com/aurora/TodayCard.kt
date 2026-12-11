@@ -4,21 +4,42 @@ import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-/** «Hoy» de un vistazo: lo que viene, los pendientes y el dinero disponible. Se oculta si no hay nada. */
+/** «Hoy»: de un vistazo lo que viene; al tocar el título, todo en bloques. Se oculta si no hay nada. */
 class TodayCard(private val act: Activity, private val ui: Ui) {
-    private val body = TextView(act).apply { textSize = 15f; setTextColor(Palette.ink); setLineSpacing(0f, 1.3f) }
+    private var data = TodayData()
+    private var expanded = false
+    private val body = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    // ocupa lo que pide el contenido, hasta menos de media pantalla: el chat no desaparece
+    private val scroll = object : ScrollView(act) {
+        override fun onMeasure(width: Int, height: Int) {
+            val max = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+            super.onMeasure(width, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST))
+        }
+    }.apply { addView(body) }
+    private val toggle = TextView(act).apply { textSize = 13f; setTextColor(Palette.mist) }
+    private val header = LinearLayout(act).apply {
+        orientation = LinearLayout.HORIZONTAL
+        minimumHeight = ui.dp(40)
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        addView(TextView(act).apply { text = "Hoy"; textSize = 15f; typeface = ui.medium; setTextColor(Palette.ink) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(toggle)
+        setOnClickListener { expanded = !expanded; render() }
+    }
     val view = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+        setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12))
         background = ui.card(20)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }
-        addView(TextView(act).apply { text = "Hoy"; textSize = 13f; setTextColor(Palette.mist) })
-        addView(body)
+        addView(header)
+        addView(scroll)
     }
 
     fun refresh() {
@@ -26,18 +47,49 @@ class TodayCard(private val act: Activity, private val ui: Ui) {
         HubClient.get("/today") { r ->
             val o = (if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null) ?: return@get
             val rem = o.optJSONArray("reminders")
-            val reminders = (0 until (rem?.length() ?: 0)).mapNotNull { rem!!.optJSONObject(it) }.map { it.optString("due") to it.optString("text") }
-            val tasks = o.optJSONArray("tasks")
-            val names = (0 until (tasks?.length() ?: 0)).map { tasks!!.optString(it) }
-            // el saldo se lee aquí mismo de Ábaco: no viaja al hub
+            // el saldo y la agenda se leen aquí mismo en el teléfono: no viajan al hub
             val (ok, snap) = AbacoReader.read(act)
-            val available = if (ok) runCatching { JSONObject(snap).getJSONObject("totals").getDouble("available") }.getOrNull() else null
-            val lines = TodayText.lines(reminders, names, o.optInt("task_count"), available, LocalDate.now().toString())
-            act.runOnUiThread {
-                body.text = lines.joinToString("\n")
-                view.visibility = if (lines.isEmpty()) View.GONE else View.VISIBLE
-            }
+            val fresh = TodayData(
+                reminders = (0 until (rem?.length() ?: 0)).mapNotNull { rem!!.optJSONObject(it) }.map { it.optString("due") to it.optString("text") },
+                agenda = CalendarReader.events(act, 2).orEmpty(),
+                tasks = strings(o.optJSONArray("tasks")),
+                taskCount = o.optInt("task_count"),
+                unread = strings(o.optJSONArray("unread")),
+                unreadCount = o.optInt("unread_count"),
+                notes = strings(o.optJSONArray("notes")),
+                done = strings(o.optJSONArray("done")),
+                available = if (ok) runCatching { JSONObject(snap).getJSONObject("totals").getDouble("available") }.getOrNull() else null,
+            )
+            act.runOnUiThread { data = fresh; render() }
         }
+    }
+
+    private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
+
+    private fun render() {
+        val today = LocalDate.now().toString()
+        val blocks = TodayText.blocks(data, today)
+        view.visibility = if (blocks.isEmpty()) View.GONE else View.VISIBLE
+        toggle.text = if (expanded) "Ver menos" else "Ver todo"
+        header.contentDescription = "Hoy. ${toggle.text}"
+        body.removeAllViews()
+        if (!expanded) body.addView(lines(TodayText.summary(data, today).ifEmpty { listOf("Hay notas y actividad de hoy.") }))
+        else blocks.forEachIndexed { i, block ->
+            body.addView(TextView(act).apply {
+                text = block.title
+                textSize = 13f
+                setTextColor(Palette.mist)
+                if (i > 0) setPadding(0, ui.dp(12), 0, 0)
+            })
+            body.addView(lines(block.lines))
+        }
+    }
+
+    private fun lines(items: List<String>) = TextView(act).apply {
+        text = items.joinToString("\n")
+        textSize = 15f
+        setTextColor(Palette.ink)
+        setLineSpacing(0f, 1.3f)
     }
 }
 

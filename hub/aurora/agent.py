@@ -1,5 +1,6 @@
+import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 
 from .config import Config
@@ -13,6 +14,7 @@ KEEP_TURNS = 8       # turnos completos que Aurora recuerda (cada uno con sus he
 # sin esta marca el modelo ve una afirmación suya sin herramienta que la respalde y la «corrige» diciendo que la inventó
 PROGRAM_NOTE = ("(Nota del programa, no del usuario: la respuesta que sigue la escribió el programa de Aurora con lo que de verdad "
                 "pasó en el teléfono. Es un hecho: no la desmientas ni digas que no ocurrió.)")
+FORGET_AFTER = timedelta(hours=12)   # una conversación de ayer ya no viene al caso
 # errores que sí se arreglan revisando la cuenta o la clave
 _ACCOUNT_ERRORS = ("AuthenticationError", "PermissionDeniedError")
 
@@ -32,17 +34,32 @@ def _plain(content) -> list[dict]:
 
 class Agent:
     def __init__(self, client, tools: list[Tool], config: Config, max_steps: int = 6, now: Callable[[], datetime] = datetime.now,
-                 memory: Callable[[], list[str]] | None = None, web: bool = False):
+                 memory: Callable[[], list[str]] | None = None, web: bool = False, history=None):
         self._now = now
         self._memory = memory
         self._web = web
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
         self._trace: list[dict] = []
-        self._turns: list[list[dict]] = []  # cada turno: pregunta, herramientas que de verdad usó y respuesta
+        self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
+        self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
         if web:
             self._schemas.append({"type": "web_search_20250305", "name": "web_search", "max_uses": 3})
+
+    def _restore(self) -> list[list[dict]]:
+        if self._history is None:
+            return []
+        try:
+            saved = json.loads(self._history.setting("conversation") or "{}")
+            fresh = self._now() - datetime.fromisoformat(saved["at"]) < FORGET_AFTER
+            return saved["turns"][-KEEP_TURNS:] if fresh else []
+        except (ValueError, KeyError, TypeError):
+            return []
+
+    def _save(self) -> None:
+        if self._history is not None:
+            self._history.set_setting("conversation", json.dumps({"at": self._now().isoformat(), "turns": self._turns}, ensure_ascii=False))
 
     def brief(self) -> str:
         return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
@@ -73,6 +90,9 @@ class Agent:
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
             kind = type(e).__name__
             logging.error("Falló la consulta a Claude", exc_info=True)   # sin esto no hay forma de saber qué pasó
+            if kind == "BadRequestError" and self._turns:   # si lo que rechaza es el historial, no debe fallar para siempre
+                self._turns.clear()
+                self._save()
             sorry = f"Tuve un problema al consultar a Claude ({kind})."
             if kind in _ACCOUNT_ERRORS or "credit balance" in str(e):
                 sorry += " Revisa el saldo y la clave en el hub."
@@ -96,6 +116,7 @@ class Agent:
     def _remember(self, turn: list[dict]) -> None:
         self._turns.append(turn)
         del self._turns[:-KEEP_TURNS]
+        self._save()
 
     def _known(self) -> str:
         facts = self._memory() if self._memory else []

@@ -24,6 +24,7 @@ from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
 from .inbox import Inbox
+from .journal import Journal
 from .notion import NotionConnector
 from .outbox import Outbox
 from .reply_gate import ReplyGate
@@ -61,7 +62,9 @@ def build_app(db_path: str = "aurora.db"):
              + notion.tools() + google.tools())
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
-    agent = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web)
+    journal = Journal(store)
+    tools = journal.watch(tools) + journal.tools()
+    agent = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web, history=store)
 
     def loop():
         while True:
