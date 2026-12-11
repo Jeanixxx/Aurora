@@ -5,6 +5,7 @@ object AbacoSnapshot {
     const val NOT_INSTALLED = "no_instalada"
     const val DISABLED = "apagada"
     const val EMPTY = "vacia"
+    const val SIGNATURE = "firma"
 
     enum class Tone { ON, WARN, OFF }
 
@@ -12,6 +13,7 @@ object AbacoSnapshot {
     fun status(ok: Boolean, detail: String): Pair<Tone, String> = when {
         ok -> Tone.ON to "Conectada. Aurora puede consultar y anotar tus movimientos"
         detail == NOT_INSTALLED -> Tone.OFF to "Ábaco no está instalada en este teléfono"
+        detail == SIGNATURE -> Tone.WARN to "En Ábaco apaga y enciende Compartir con Aurora: cambió la firma de la app"
         detail == DISABLED -> Tone.WARN to "Actívalo en Ábaco: Ajustes → Compartir con Aurora. Tócalo para abrir Ábaco"
         else -> Tone.WARN to "Abre Ábaco una vez para que deje su copia. Tócalo para abrirla"
     }
@@ -23,6 +25,7 @@ object AbacoSnapshot {
     fun interpret(enabled: Int?, json: String?): Pair<Boolean, String> = when {
         enabled == null -> false to NOT_INSTALLED
         enabled == 0 -> false to DISABLED
+        enabled == 2 -> false to SIGNATURE
         json.isNullOrBlank() -> false to EMPTY
         else -> true to json
     }

@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.17.0)
+# Aurora: mapa del proyecto (versión 0.18.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -36,7 +36,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas (con `ts`: el resumen solo cuenta lo de hoy) |
 | `POST /notifications/sync` | `AuroraListener` (al conectar y cada minuto) | lo que hay en la barra ahora; lo que ya no está pasa a «ya vista» |
 | `POST /notifications/seen` | `AuroraListener` | la persona quitó o abrió una notificación |
-| `GET /commands` | `AuroraListener` (cada 3 s) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
+| `GET /commands?wait=20` | `AuroraListener` (espera abierta: la orden llega al instante) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
 | `POST /results` | `AuroraListener` | acuse real de cada orden (`ok`, `ok, <nota>` si se hizo a medias, o error) |
 | `POST /utterance` | pantalla (texto) | `{text, voice}` → `{reply, awaiting}` |
 | `POST /utterance/stream` | modo coche | igual, en líneas JSON: frases `{"s"}` y al final `{"done","reply","awaiting"}` (404 en un hub viejo → cae a `/utterance`) |
@@ -158,3 +158,12 @@ Detalle y pendientes en `docs/superpowers/audits/2026-12-10-full-audit-0.16.1.md
 
 ## 0.17.0: recordatorios y pendientes
 Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con confirmación local, sin acuse del teléfono) y pendientes (`add_task`, `list_tasks`, `complete_task`). Diseño en `docs/superpowers/specs/2026-12-11-recordatorios-pendientes-design.md`.
+
+## 0.18.0: avisos en el teléfono, resumen diario, Ábaco y «Hoy»
+
+- **Alarmas en el teléfono:** `GET /reminders/upcoming` da lo de los próximos 7 días; `PhoneAlarms` las programa con `AlarmManager` (suenan con la PC apagada y tras reiniciar) y confirma con `POST /reminders/scheduled`, así el hub no las manda dos veces. Un recordatorio borrado con el hub apagado todavía puede sonar hasta la siguiente sincronización.
+- **Resumen diario:** `set_daily_summary` guarda la hora; el hub lo arma y lo manda como aviso. Si la PC estuvo apagada más de 3 horas pasada la hora, ese día se salta. No deja acciones pendientes de «sí».
+- **Espera larga:** `GET /commands?wait=` entrega la orden en cuanto existe; solo la petición más nueva espera.
+- **Ábaco:** compras con tarjeta de crédito, pago de tarjeta (sin contar las compras a meses), traspasos, próximos pagos a meses en la copia y causa real cuando cambia la firma.
+- **Avisos del banco:** `bank.py` reconoce cargos solo de apps de banco y ofrece anotarlos; nunca prepara la acción por su cuenta.
+- **App:** tarjeta «Hoy» (`GET /today`; el saldo se lee de Ábaco en el propio teléfono) y botones Sí / Cambiar / No cuando hay una pregunta pendiente (`confirm`).

@@ -53,8 +53,13 @@ class Outbox:
     def pop_all(self, wait: float = 0) -> list[dict]:
         """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato."""
         with self._lock:
-            if wait > 0 and not self._q:
-                self._lock.wait_for(lambda: bool(self._q), timeout=wait)
+            if wait > 0:
+                # solo espera el más nuevo: uno anterior suele ser una conexión que el teléfono ya abandonó y se llevaría la orden
+                self._waiter = me = getattr(self, "_waiter", 0) + 1
+                self._lock.notify_all()
+                self._lock.wait_for(lambda: bool(self._q) or me != self._waiter, timeout=wait)
+                if me != self._waiter:
+                    return []
             now = self._clock()
             # una orden que el usuario ya dio por no confirmada (llamar, enviar, poner música…) nunca debe salir tarde
             # los recordatorios («speak») sí esperan a que el teléfono vuelva

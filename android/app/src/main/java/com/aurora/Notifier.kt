@@ -15,6 +15,7 @@ object Notifier {
         val n = Notification.Builder(ctx, CHANNEL)
             .setContentTitle("Aurora")
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))   // resumen largo: se lee completo
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setAutoCancel(true)
             .build()

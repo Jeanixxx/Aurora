@@ -198,3 +198,22 @@ def test_new_bank_charge_offers_to_write_it_down_once(tmp_path):
     c.post("/notifications", json=item)
     said = [x["text"] for x in outbox.pop_all() if x["type"] == "speak"]
     assert len(said) == 1 and "$80.00" in said[0] and "Cafe" in said[0]
+
+
+def test_a_new_long_poll_releases_the_abandoned_one():
+    box, got = Outbox(), {}
+    old = threading.Thread(target=lambda: got.update(old=box.pop_all(wait=5)))
+    old.start()
+    time.sleep(0.1)
+    threading.Timer(0.1, lambda: box.push({"type": "media"})).start()
+    got["new"] = box.pop_all(wait=5)   # el teléfono cambió de red y volvió a preguntar
+    old.join(2)
+    assert got["old"] == [] and [c["type"] for c in got["new"]] == ["media"]
+
+
+def test_unattended_summary_never_leaves_an_action_waiting_for_a_yes(tmp_path):
+    from tests.test_agent import FakeClient, text, tool
+    c, *_ = client(tmp_path, FakeClient(tool("draft_reply", chat="Mamá", text="voy"), text("Buenos días."), text("ok")))
+    assert c.app.state.brief("resumen") == "Buenos días."
+    assert "confirm" not in c.post("/utterance", json={"text": "sí"}).json()
+    assert c.app.state.brief is not None

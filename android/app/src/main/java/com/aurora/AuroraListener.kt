@@ -12,14 +12,17 @@ import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Envía cada notificación al hub y, mientras está conectado, consulta GET /commands cada 3 s:
+ * Envía cada notificación al hub y, mientras está conectado, mantiene abierto GET /commands (la orden llega al instante):
  * ejecuta respuestas ya CONFIRMADAS por el usuario (y reporta el resultado real) y muestra recordatorios.
  */
 class AuroraListener : NotificationListenerService() {
     private val generation = AtomicInteger(0)
     @Volatile private var needSync = true
 
-    companion object { const val SYNC_EVERY = 20 }   // vueltas de 3 s: un minuto
+    companion object {
+        const val SYNC_MILLIS = 60_000L
+        const val WAIT_SECONDS = 20
+    }
 
     private fun sync() {
         val bar = try { activeNotifications } catch (e: Exception) { null } ?: return
@@ -35,22 +38,31 @@ class AuroraListener : NotificationListenerService() {
         val mine = generation.incrementAndGet()   // un solo ciclo vivo aunque Android reconecte el servicio
         needSync = true   // al conectar: mandar todo lo que YA está en la barra, no solo lo que llegue después
         Thread {
-            var tick = 0
+            var lastSync = 0L
             while (generation.get() == mine) {
+                var rest = 3000L
                 try {
                     // sin contraseña guardada no hay nada que consultar (evita llenar el hub de 401)
                     if (HubClient.token.isNotEmpty()) {
-                        val r = HubClient.call("GET", "/commands")
-                        if (r.ok) handle(r.body)
-                        // cada minuto (o si algo no llegó) el hub recibe la barra completa: recupera lo perdido
-                        // y marca como visto lo que ya quitaste
-                        if (r.ok && (needSync || tick % SYNC_EVERY == 0)) sync()
+                        val asked = System.currentTimeMillis()
+                        val r = HubClient.call("GET", "/commands?wait=$WAIT_SECONDS", readTimeout = (WAIT_SECONDS + 10) * 1000)
+                        if (r.ok) {
+                            handle(r.body)
+                            // el hub esperó (o trajo algo): se vuelve a preguntar enseguida. Un hub anterior contesta
+                            // vacío de inmediato y entonces se deja el descanso, para no preguntar sin parar
+                            if (r.body.trim() != "[]" || System.currentTimeMillis() - asked > 2000) rest = 100L
+                        }
+                        // cada minuto (o si algo no llegó) el hub recibe la barra completa, y se ponen las alarmas que vienen
+                        if (r.ok && (needSync || System.currentTimeMillis() - lastSync > SYNC_MILLIS)) {
+                            lastSync = System.currentTimeMillis()
+                            sync()
+                            PhoneAlarms.sync(applicationContext)
+                        }
                     }
                 } catch (e: Exception) {
                     // una orden mal formada no debe matar el ciclo que entrega respuestas y recordatorios
                 }
-                tick++
-                Thread.sleep(3000)
+                Thread.sleep(rest)
             }
         }.start()
     }

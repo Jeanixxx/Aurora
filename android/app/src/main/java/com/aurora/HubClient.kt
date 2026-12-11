@@ -66,11 +66,12 @@ object HubClient {
     }
 
     /** Llamada bloqueante: usar fuera del hilo principal. */
-    fun call(method: String, path: String, json: String? = null): Resp {
+    fun call(method: String, path: String, json: String? = null, readTimeout: Int = 120000): Resp {
         var c: HttpURLConnection? = null
         return try {
             val (conn, why) = open(method, path)
             c = conn ?: return Resp(false, why.orEmpty(), -1)
+            conn.readTimeout = readTimeout
             if (json != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")

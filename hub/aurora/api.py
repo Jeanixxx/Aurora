@@ -256,7 +256,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def run_brief(prompt: str) -> str:
         with lock:
-            return agent.handle(prompt, voice=True, remembered_as="(resumen automático de la mañana)")
+            idle = gate.pending() is None
+            reply = agent.handle(prompt, voice=True, remembered_as="(resumen automático de la mañana)")
+            if idle and gate.pending() is not None:   # nadie lo está oyendo: no debe quedar algo esperando un «sí»
+                gate.answer("no")
+            return reply
 
     api.state.brief = run_brief
 

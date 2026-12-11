@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var chat: ChatLog
     private lateinit var composer: Composer
     private lateinit var connections: ConnectionsPanel
+    private lateinit var today: TodayCard
+    private lateinit var confirm: ConfirmBar
     private lateinit var headerOrb: AuroraOrb
     private lateinit var subtitle: TextView
 
@@ -94,6 +96,7 @@ class MainActivity : Activity() {
     private fun send(text: String, speak: Boolean) {
         val said = text.trim()
         if (said.isEmpty()) return
+        confirm.hide()
         hideStage()
         syncConversation()
         val msg = chat.addUser(said)
@@ -105,6 +108,7 @@ class MainActivity : Activity() {
             val json = if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null
             val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
             val awaiting = json?.optBoolean("awaiting", false) == true
+            val asksYesNo = json?.optBoolean("confirm", false) == true
             runOnUiThread {
                 if (isDestroyed) {   // la pantalla se rehízo (giro, modo oscuro): la nueva la pinta desde la conversación
                     Conversation.add(Conversation.Msg(false, reply, r.ok))
@@ -121,7 +125,9 @@ class MainActivity : Activity() {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
                     AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
                 }
+                if (asksYesNo) confirm.show()
                 refreshOrb()
+                today.refresh()
             }
         }
     }
@@ -199,6 +205,10 @@ class MainActivity : Activity() {
         chat.column.addView(stage.view)
         composer = Composer(this, ui, onSend = { send(it, false) }, onMic = { listen() })
 
+        today = TodayCard(this, ui)
+        confirm = ConfirmBar(this, ui, onYes = { send("sí", false) }, onNo = { send("no", false) },
+            onChange = { composer.prefill("") })   // lo que escribas reemplaza lo propuesto
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(16))
@@ -208,7 +218,9 @@ class MainActivity : Activity() {
             }
             addView(header())
             addView(connections.panel)
+            addView(today.view)
             addView(chat.scroll)
+            addView(confirm.view)
             addView(composer.view)
         }
 
@@ -313,6 +325,7 @@ class MainActivity : Activity() {
         syncConversation()
         refreshOrb()
         connections.refresh()
+        today.refresh()
         chat.column.postDelayed({ connections.refreshVoice() }, 1500) // el motor de voz tarda un momento en listar sus voces
         // Los destellos de fondo se mueven muy despacio, como luz que se desplaza; se pausan fuera de pantalla.
         if (ValueAnimator.areAnimatorsEnabled() && drift.isEmpty()) {
