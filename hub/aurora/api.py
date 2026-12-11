@@ -316,12 +316,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         dropped = False
         pending = gate.pending()
         if pending is not None:  # lo siguiente que dice el usuario responde a la confirmación
-            question = gate.reprompt()
+            question, verb = gate.reprompt(), pending.verb
             kind = gate.answer(u.text)
             if kind == "unclear":
                 return _noted(u, f"No te entendí. {question} Di sí o no."), False
             if kind == "cancelled":
-                return _noted(u, "Cancelado, no envié nada."), False
+                return _noted(u, "Cancelado, no envié nada." if verb == "send" else "Cancelado, no hice nada."), False
             if kind == "sent":
                 if gate.last_local:   # ya está hecho aquí mismo: no hay teléfono que confirme
                     return _noted(u, say(gate.last_ok, "")), False

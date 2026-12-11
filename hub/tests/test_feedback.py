@@ -95,3 +95,28 @@ def test_the_driving_summary_is_not_repeated_right_away(tmp_path):
     c, *_ = client(tmp_path, FakeClient(text("Resumen."), text("Otro.")))
     assert c.post("/briefing").json()["reply"] == "Resumen."
     assert c.post("/briefing").json()["reply"] == "Aquí estoy."
+
+
+@pytest.mark.parametrize("said", ["No, son 2200", "no mejor dile que llego tarde", "no, 500 pesos"])
+def test_a_no_that_brings_a_correction_is_listened_to(said):
+    gate = ReplyGate(lambda *a: None)
+    gate.propose("¿Anoto?", lambda: "1", verb="note")
+    assert gate.answer(said) == "other" and gate.pending() is None
+
+
+@pytest.mark.parametrize("said", ["no", "no, cancélalo", "no, mejor no", "nel, gracias"])
+def test_a_plain_no_still_cancels(said):
+    gate = ReplyGate(lambda *a: None)
+    gate.propose("¿Anoto?", lambda: "1", verb="note")
+    assert gate.answer(said) == "cancelled"
+
+
+def test_cancelling_a_note_does_not_talk_about_sending(tmp_path):
+    c, *_ = client(tmp_path, FakeClient(tool("draft_reply", chat="Mamá", text="voy"), text("¿La envío?")))
+    c.post("/utterance", json={"text": "dile a mamá que voy"})
+    assert c.post("/utterance", json={"text": "no"}).json()["reply"] == "Cancelado, no envié nada."
+
+
+def test_the_system_prompt_does_not_ask_for_a_question_after_every_action():
+    from aurora.prompts import SYSTEM
+    assert "no cierres con otra pregunta" in SYSTEM

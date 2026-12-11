@@ -93,7 +93,10 @@ class ReplyGate:
         if not words:
             return "other"
         if any(w in _NO for w in words):
-            return "no"
+            # «no, son 2200» o «no, mejor dile que…» traen algo nuevo: no se ejecuta nada, pero se atiende lo que dijo
+            rest = [w for w in words if w not in _NO and w not in _FILLER]
+            corrects = any(w.isdigit() for w in rest) or ("mejor" in rest and len(rest) > 1)
+            return "other" if corrects else "no"
         if "?" in answer or any(w in _ACTIONS - _VERBS.get(verb, set()) for w in words):
             return "other"   # «¿sí?» es una duda, y otro verbo pide otra acción
         if " ".join(words) in _YES_PHRASES:

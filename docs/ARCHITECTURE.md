@@ -181,3 +181,9 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - Los errores de Claude se registran en `hub.log`; el aviso ya no culpa al saldo si no es la causa, y nunca entra texto vacío en la conversación.
 - «Sí, regístrate/anótame» confirman; «lo descarté» solo se dice si no hay otra pregunta que lo reemplace.
 - Notas con fecha y búsqueda; no se duplica un recordatorio idéntico; el resumen de trayecto no se repite en 30 minutos.
+
+## 0.19.2: robustez y trato
+
+- `clean.py`: horas siempre locales sin zona y textos sin caracteres rotos; un pedido mal formado responde 422 sin repetir lo recibido.
+- Importes de banco completos, cola de órdenes a prueba de fallos y listas recortadas antes de ir a Claude.
+- Un «no» que trae corrección («no, son 2200») se atiende; tras hacer algo no cierra con otra pregunta.
