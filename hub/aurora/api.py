@@ -135,6 +135,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         # sin repetir lo recibido: devolverlo tumbaba la respuesta (NaN, caracteres sueltos) y podía traer datos privados
         return JSONResponse({"detail": "pedido inválido"}, status_code=422)
 
+    @api.exception_handler(Exception)
+    def broken(request: Request, exc: Exception):
+        # el registro del servidor web no llega a hub.log; esto sí (y con la ventana oculta es lo único que queda)
+        logging.error("Error en %s %s", request.method, request.url.path, exc_info=exc)
+        return JSONResponse({"detail": "error interno del hub"}, status_code=500)
+
     @api.get("/ping")
     def ping():
         return {"ok": True}
@@ -265,7 +271,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         @api.delete("/learned")
         def forget_all():
-            return {"deleted": store.forget_everything()}
+            with lock:   # que una petición en curso no vuelva a guardar lo que se está borrando
+                agent.forget()
+                return {"deleted": store.forget_everything()}
 
     if sched is not None and store is not None:
         @api.get("/reminders/upcoming")

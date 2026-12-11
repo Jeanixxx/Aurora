@@ -61,6 +61,10 @@ class Agent:
         if self._history is not None:
             self._history.set_setting("conversation", json.dumps({"at": self._now().isoformat(), "turns": self._turns}, ensure_ascii=False))
 
+    def forget(self) -> None:
+        """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
+        self._turns.clear()
+
     def brief(self) -> str:
         return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
 

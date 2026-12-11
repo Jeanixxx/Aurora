@@ -25,7 +25,7 @@ class TodayCard(private val act: Activity, private val ui: Ui) {
     private val toggle = TextView(act).apply { textSize = 13f; setTextColor(Palette.mist) }
     private val header = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL
-        minimumHeight = ui.dp(40)
+        minimumHeight = ui.dp(48)
         gravity = android.view.Gravity.CENTER_VERTICAL
         addView(TextView(act).apply { text = "Hoy"; textSize = 15f; typeface = ui.medium; setTextColor(Palette.ink) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -62,6 +62,11 @@ class TodayCard(private val act: Activity, private val ui: Ui) {
             )
             act.runOnUiThread { data = fresh; render() }
         }
+    }
+
+    /** Al hablar o escribir, «Hoy» se pliega: abierta le quitaba el lugar al chat y al teclado. */
+    fun collapse() {
+        if (expanded) { expanded = false; render() }
     }
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }

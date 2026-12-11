@@ -97,6 +97,7 @@ class MainActivity : Activity() {
         val said = text.trim()
         if (said.isEmpty()) return
         confirm.hide()
+        today.collapse()
         hideStage()
         syncConversation()
         val msg = chat.addUser(said)

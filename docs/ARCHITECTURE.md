@@ -195,3 +195,9 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - La conversación se guarda en la base (`settings.conversation`) y sobrevive al reinicio; caduca a las 12 horas.
 - Dictado: `Vocabulary.kt` pasa nombres de contactos y apps al reconocedor de voz de Android (13 o más).
 - «Hoy»: `GET /today` trae sin leer, notas y lo hecho; la app añade agenda y saldo localmente. «Ver todo» lo muestra en bloques.
+
+## 0.20.1: auditoría
+
+- Los errores internos del servidor ahora sí quedan en `hub.log`.
+- «Olvida todo» borra también la conversación en curso.
+- «Hoy» se pliega al enviar un mensaje; el dictado reintenta leer contactos si aún no había permiso.

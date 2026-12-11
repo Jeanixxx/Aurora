@@ -17,7 +17,11 @@ object Vocabulary {
         if (SystemClock.elapsedRealtime() - loadedAt >= REFRESH_MS) {
             loadedAt = SystemClock.elapsedRealtime()
             val app = ctx.applicationContext
-            Thread { cached = pick(FIXED, PhoneActions.contacts(app), PhoneActions.apps(app).keys.toList(), LIMIT) }.start()
+            Thread {
+                val contacts = PhoneActions.contacts(app)
+                cached = pick(FIXED, contacts, PhoneActions.apps(app).keys.toList(), LIMIT)
+                if (contacts.isEmpty()) loadedAt = -REFRESH_MS   // quizá aún no hay permiso: se reintenta la próxima vez
+            }.start()
         }
         return cached
     }

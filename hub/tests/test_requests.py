@@ -112,3 +112,25 @@ def test_today_shows_unread_notes_and_what_was_done(tmp_path):
     assert today["unread"] == ["Ana: hola"] and today["unread_count"] == 1
     assert today["notes"] == ["11/12/2026: filtro de la torre"]
     assert today["done"][0].endswith("Anoté una nota")
+
+
+def test_an_internal_error_leaves_a_trace(tmp_path, caplog):
+    c, store, *_ = client(tmp_path)
+
+    def broken(**kw):
+        raise RuntimeError("se rompió")
+
+    store.notes = broken
+    safe = type(c)(c.app, raise_server_exceptions=False)
+    safe.headers.update(c.headers)
+    assert safe.get("/today").status_code == 500
+    assert any(r.name == "root" and "/today" in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+def test_forgetting_everything_also_clears_the_running_conversation(tmp_path):
+    fake = FakeClient(text("Mucho gusto."), text("ok"), text("ok"))
+    c, *_ = client(tmp_path, fake)
+    c.post("/utterance", json={"text": "me llamo Juan"})
+    c.delete("/learned")
+    c.post("/utterance", json={"text": "hola"})
+    assert len(fake.calls[-1]["messages"]) == 1
