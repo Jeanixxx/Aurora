@@ -47,21 +47,21 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         glyph = Glyph.MIC
         tint = Palette.ink
         contentDescription = "Hablar"
-        setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11))
-        background = ui.fill(Palette.bubble, 22)
-        layoutParams = LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { rightMargin = ui.dp(6) }
+        setPadding(ui.dp(13), ui.dp(13), ui.dp(13), ui.dp(13))
+        background = ui.fill(Palette.bubble, 24)
+        layoutParams = LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)).apply { rightMargin = ui.dp(6) }
         setOnClickListener { onMic() }
     }
     private val sendGlyph = GlyphView(ctx).apply {
         glyph = Glyph.SEND
         tint = 0xFFFFFFFF.toInt()
-        setPadding(ui.dp(11), ui.dp(11), ui.dp(11), ui.dp(11))
-        layoutParams = FrameLayout.LayoutParams(ui.dp(44), ui.dp(44))
+        setPadding(ui.dp(13), ui.dp(13), ui.dp(13), ui.dp(13))
+        layoutParams = FrameLayout.LayoutParams(ui.dp(48), ui.dp(48))
     }
     private val sendBtn = FrameLayout(ctx).apply {
         contentDescription = "Enviar"
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Palette.lilac, Palette.rose)).apply { shape = GradientDrawable.OVAL }
-        layoutParams = LinearLayout.LayoutParams(ui.dp(44), ui.dp(44))
+        layoutParams = LinearLayout.LayoutParams(ui.dp(48), ui.dp(48))
         addView(sendGlyph)
         setOnClickListener { send() }
     }

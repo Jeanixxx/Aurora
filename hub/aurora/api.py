@@ -11,7 +11,7 @@ import time
 
 from fastapi.responses import StreamingResponse
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
 from .connectors import Connector
@@ -36,6 +36,17 @@ class NotificationIn(BaseModel):
     text: str | None = Field(default=None, max_length=4000)
     key: str = Field(max_length=500)
     ts: datetime
+
+    # un título o mensaje larguísimo se recorta: rechazarlo tumbaba la sincronización de TODA la barra, cada minuto
+    @field_validator("chat", mode="before")
+    @classmethod
+    def _trim_chat(cls, v):
+        return v[:300] if isinstance(v, str) else v
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _trim_text(cls, v):
+        return "…" + v[-3999:] if isinstance(v, str) and len(v) > 4000 else v   # lo más reciente va al final
 
 
 class SyncIn(BaseModel):
@@ -81,7 +92,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             throttle.failed(who)
             raise HTTPException(status_code=401, detail="token inválido")
 
-    api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)])
+    # sin /docs ni /openapi.json: FastAPI los sirve SIN pasar por la contraseña
+    api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
 
     @api.get("/ping")
     def ping():

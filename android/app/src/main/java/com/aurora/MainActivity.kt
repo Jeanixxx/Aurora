@@ -97,7 +97,7 @@ class MainActivity : Activity() {
         hideStage()
         syncConversation()
         val msg = chat.addUser(said)
-        Conversation.add(Conversation.Msg(true, said)); rendered = Conversation.size()
+        Conversation.add(Conversation.Msg(true, said)); rendered = Conversation.total()
         val thinking = chat.addThinking()
         pending++
         refreshOrb()
@@ -115,8 +115,8 @@ class MainActivity : Activity() {
                 chat.removeThinking(thinking)
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
-                chat.addAurora(reply, r.ok)
-                Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.size()
+                chat.addAurora(reply, r.ok, announce = !speak)
+                Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
                     AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
@@ -128,14 +128,14 @@ class MainActivity : Activity() {
 
     /** Pinta lo que el modo coche conversó mientras la pantalla no lo mostraba. */
     private fun syncConversation() {
-        val all = Conversation.all()
-        if (all.size <= rendered) return
+        val total = Conversation.total()
+        if (total <= rendered) return
         hideStage()
-        for (m in all.drop(rendered)) {
+        for (m in Conversation.since(rendered)) {
             if (m.mine) chat.addUser(m.text).also { it.mark.state = MarkState.DONE; it.label.text = "Entregado" }
             else chat.addAurora(m.text, m.ok, animate = false)
         }
-        rendered = all.size
+        rendered = total
     }
 
     // ---------------------------------------------------------------- construcción

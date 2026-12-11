@@ -73,7 +73,7 @@ for ($i = 0; $i -lt 20 -and -not $listo; $i++) {
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $listo = $true }  # responde; la contraseña la pide la ventana
     }
 }
-if ($listo) { Bien "El hub está encendido." } else { Aviso "El hub no respondió en 20 s. Mira la ventana del hub y mándale el error a Claude." }
+if ($listo) { Bien "El hub está encendido." } else { Aviso "El hub no respondió en 20 s. Mira la ventana del hub (o el archivo hub\hub.log) y mándale el error a Claude." }
 
 if ($SinTelefono) { Write-Host ""; Bien "Listo (solo hub)."; return }
 

@@ -63,7 +63,7 @@ def final(t, stop="end_turn"):
 
 def agent_for(tmp_path, client):
     cfg = Config()
-    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None)
     gate = ReplyGate(lambda c, t: None)
     return Agent(client, build_tools(sched, Inbox(cfg), FakeCalendar(), gate), cfg), gate
 

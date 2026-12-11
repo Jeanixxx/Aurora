@@ -9,3 +9,6 @@ google_token.json
 .env
 hub/.env
 .coverage
+.venv/
+*.log
+*.log.*

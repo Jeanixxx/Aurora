@@ -42,7 +42,8 @@ object HubClient {
         }
     }
 
-    fun save(ctx: Context, newBase: String, newToken: String) {
+    fun save(ctx: Context, typedBase: String, newToken: String) {
+        val newBase = HubUrlPolicy.normalize(typedBase)
         val e = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE).edit().putString("base", newBase)
         val sealed = runCatching { cipher.encrypt(newToken) }.getOrNull()
         // sin Keystore se guarda simple y se borra la cifrada vieja: si no, al reiniciar ganaría la contraseña anterior
@@ -126,6 +127,7 @@ object HubClient {
         r.ok -> r.body
         r.code == -1 -> r.body
         r.code == 401 -> "La contraseña no coincide con la del hub. Revísala en ajustes."
+        r.code == 429 -> "Demasiados intentos con la contraseña equivocada. Espera un minuto."
         r.code == CUT -> "El hub recibió tu pedido, pero la respuesta se cortó a medias."
         r.code == 0 -> "No llego al hub. ¿Está encendido y Tailscale activo?"
         else -> "El hub respondió con un error (${r.code})."

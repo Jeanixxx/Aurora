@@ -19,7 +19,7 @@ def make(tmp_path, client, report=None, wait=0.3):
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
-    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None)
     agent = Agent(client, build_tools(sched, inbox, FakeCalendar(), gate), cfg)
     if report is not None:  # simula al teléfono respondiendo poco después
         orig = outbox.push
@@ -195,7 +195,7 @@ def test_call_needs_the_users_yes_and_reports_the_phones_answer(tmp_path):
         threading.Timer(0.05, lambda: outbox.report(cid, True, "ok")).start()
         return cid
     outbox.push = push
-    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3)
+    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3)
     c = TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.3))
     first = c.post("/utterance", json={"text": "llama a Rosa", "voice": True}).json()
     assert first["awaiting"] is True and outbox.pop_all() == []
@@ -207,7 +207,7 @@ def make_with_phone(tmp_path, client):
     from aurora.phone_tools import phone_tools
     cfg, outbox = Config(), Outbox()
     gate = ReplyGate(lambda c, t: outbox.push({"type": "reply", "chat": c, "text": t}))
-    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.2)
+    tools = build_tools(Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.2)
     return TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.2))
 
 
@@ -270,7 +270,7 @@ def test_dialer_only_is_reported_honestly_and_not_learned(tmp_path):
         threading.Timer(0.05, lambda: outbox.report(cid, True, "ok, abrí el marcador: toca llamar|nombre=Rosa Pérez")).start()
         return cid
     outbox.push = push
-    tools = build_tools(Scheduler(store, lambda r: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3, habits=habits)
+    tools = build_tools(Scheduler(store, lambda r, done: None), Inbox(cfg), FakeCalendar(), gate) + phone_tools(outbox, gate, wait=0.3, habits=habits)
     client = FakeClient(tool("call", contact="amorcito"), text("¿Llamo a amorcito?"), tool("call", contact="amorcito"), text("¿Llamo a amorcito?"))
     c = TestClient(create_app(Agent(client, tools, cfg), Inbox(cfg), gate, outbox, result_timeout=0.5))
     for _ in range(2):
@@ -308,7 +308,7 @@ def test_notification_sync_and_seen_endpoints_feed_the_tool(tmp_path):
     cfg = Config()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda c, t: None)
-    tools = {t.name: t for t in build_tools(Scheduler(Store(str(tmp_path / "s.db")), lambda r: None), inbox, FakeCalendar(), gate)}
+    tools = {t.name: t for t in build_tools(Scheduler(Store(str(tmp_path / "s.db")), lambda r, done: None), inbox, FakeCalendar(), gate)}
     c = TestClient(create_app(Agent(FakeClient(), [], cfg), inbox, gate, Outbox()))
     from datetime import datetime
     now = datetime.now().replace(microsecond=0).isoformat()

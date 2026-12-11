@@ -8,6 +8,21 @@ from .learning import check_fact
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 
+NOTIFICATIONS_BUDGET = 12_000   # caracteres: 200 chats largos inflarían cada petición a Claude (costo y lentitud)
+
+
+def _newest(lines: list[str], budget: int) -> list[str]:
+    """Las líneas más recientes que caben, en su orden; avisa cuántas quedaron fuera."""
+    kept, used = [], 0
+    for line in reversed(lines):
+        if kept and used + len(line) > budget:
+            break
+        kept.append(line[:budget])
+        used += len(line)
+    left = len(lines) - len(kept)
+    note = [f"(Hay {left} más antiguas que no caben aquí.)"] if left else []
+    return note + kept[::-1]
+
 
 @dataclass
 class Tool:
@@ -34,9 +49,9 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
     def read_notifications(incluir_vistas: bool = False) -> str:
         """Lo pendiente es lo que sigue en la barra del teléfono; lo visto hoy solo si se pide."""
         items, seen = inbox.unread(), inbox.seen_today()
-        out = ["Pendientes (siguen en la barra del teléfono):", *map(_line, items)] if items else ["Sin notificaciones pendientes."]
+        out = ["Pendientes (siguen en la barra del teléfono):", *_newest([_line(n) for n in items], NOTIFICATIONS_BUDGET)] if items else ["Sin notificaciones pendientes."]
         if incluir_vistas:
-            out += ["Ya vistas hoy (el usuario ya las abrió o quitó):", *map(_line, seen)] if seen else ["Ninguna vista hoy."]
+            out += ["Ya vistas hoy (el usuario ya las abrió o quitó):", *_newest([_line(n) for n in seen], NOTIFICATIONS_BUDGET // 2)] if seen else ["Ninguna vista hoy."]
         elif seen:
             out.append(f"(Hoy ya vio otras {len(seen)}; léelas con incluir_vistas solo si pregunta por lo de hoy o lo que ya vio.)")
         return "\n".join(out)
@@ -79,6 +94,8 @@ def memory_tools(store) -> list[Tool]:
         return "Guardé eso."
 
     def forget(text: str) -> str:
+        if len(text.strip()) < 3:
+            return "Eso es demasiado corto y borraría de más. Pregúntale al usuario qué quiere que olvides."
         n = store.forget_memory(text) + store.forget_habit_fragment(text)
         return "Olvidé eso." if n else "No encontré nada parecido para olvidar."
 

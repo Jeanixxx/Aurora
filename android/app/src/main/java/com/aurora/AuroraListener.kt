@@ -24,7 +24,9 @@ class AuroraListener : NotificationListenerService() {
     private fun sync() {
         val bar = try { activeNotifications } catch (e: Exception) { null } ?: return
         val items = JSONArray()
-        bar.mapNotNull { item(it) }.take(300).forEach { items.put(it) }
+        // de la más vieja a la más nueva: así también se puede responder a lo que llegó antes de conectarse
+        bar.sortedBy { it.postTime }.mapNotNull { sbn -> item(sbn)?.also { ReplyExecutor.remember(sbn) } }
+            .takeLast(300).forEach { items.put(it) }
         if (HubClient.call("POST", "/notifications/sync", JSONObject().put("items", items).toString()).ok) needSync = false
     }
 
@@ -108,7 +110,7 @@ class AuroraListener : NotificationListenerService() {
         if (sbn.packageName == packageName) return null
         val n = sbn.notification
         val extras = n.extras
-        val chat = (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()
+        val chat = ReplyExecutor.chatOf(extras)
         val text = NotificationText.build(chat, messages(extras), lines(extras), extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
         // sin música que suena, descargas ni apps sin texto visible: solo lo que de verdad es para ti
         if (!NotificationFilter.keep(n.category, sbn.isOngoing, n.flags and Notification.FLAG_GROUP_SUMMARY != 0, text != null)) return null
@@ -141,12 +143,13 @@ class AuroraListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val body = item(sbn) ?: return
         ReplyExecutor.remember(sbn)
+        if (HubClient.token.isEmpty()) { needSync = true; return }   // sin contraseña cada envío sería un 401 y el hub bloquearía el teléfono
         Thread { if (!HubClient.call("POST", "/notifications", body.toString()).ok) needSync = true }.start()   // si no llegó, la próxima sincronización la recupera
     }
 
     /** La abriste o la quitaste: para Aurora pasa a «ya vista» (no se borra: «¿qué me escribieron hoy?» la encuentra). */
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) return
+        if (sbn.packageName == packageName || HubClient.token.isEmpty()) return
         Thread { if (!HubClient.call("POST", "/notifications/seen", JSONObject().put("key", sbn.key).toString()).ok) needSync = true }.start()
     }
 }

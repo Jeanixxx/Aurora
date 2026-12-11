@@ -22,7 +22,7 @@ import android.widget.TextView
  * «Lo que sé de ti» y los conectores que informe el hub).
  */
 class ConnectionsPanel(private val act: Activity, private val ui: Ui, private val onChanged: () -> Unit) {
-    private class Row(val root: View, val dot: StatusDot, val status: TextView)
+    private class Row(val root: View, val dot: StatusDot, val status: TextView, val name: String)
 
     companion object {
         const val REQ_MIC = 2
@@ -58,7 +58,9 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     // ---- formularios
 
     private val urlField = ui.field("http://nombre-del-hub:8765", HubClient.base)
-    private val tokenField = ui.field("Contraseña del hub", HubClient.token)
+    private val tokenField = ui.field("Contraseña del hub", HubClient.token).apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD   // no a la vista de quien mire
+    }
     private val keyField: EditText = ui.field("Opcional: clave de Picovoice (más preciso)", CarPrefs.accessKey(act)).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
@@ -74,7 +76,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         HubClient.token.isEmpty(),
         urlField, tokenField,
         ui.button("Guardar y probar conexión", Palette.mint, primary = true) {
-            HubClient.save(act, urlField.text.toString().trim(), tokenField.text.toString().trim())
+            HubClient.save(act, urlField.text.toString(), tokenField.text.toString().trim())
+            urlField.setText(HubClient.base)
             refresh()
         },
     )
@@ -171,12 +174,13 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
             addView(dot)
             setOnClickListener { onClick() }
         }
-        return Row(root, dot, status)
+        return Row(root, dot, status, name)
     }
 
     private fun setRow(row: Row, s: DotState, text: String) {
         row.dot.state = s
         row.status.text = text
+        row.root.contentDescription = "${row.name}. $text"   // la descripción de la fila tapa a sus hijos: debe incluir el estado
         row.status.setTextColor(
             when (s) {
                 DotState.WARN -> Palette.warnText
@@ -185,6 +189,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
             },
         )
         countText.text = "${allRows().count { it.dot.state == DotState.ON }} de ${allRows().size}"
+        chip.contentDescription = "Conexiones: ${countText.text} activas"
     }
 
     private fun granted(p: String) = act.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -283,6 +288,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                 when {
                     r.ok -> { setRow(hubRow, DotState.ON, "Conectada a $host"); loadConnectors() }
                     r.code == 401 -> setRow(hubRow, DotState.WARN, "Contraseña incorrecta")
+                    r.code == 429 -> setRow(hubRow, DotState.WARN, HubClient.explain(r))
+                    r.code == -1 -> { setRow(hubRow, DotState.WARN, r.body); clearConnectors() }   // dirección no permitida: decir por qué
                     else -> { setRow(hubRow, DotState.OFF, "Sin conexión con $host"); clearConnectors() }
                 }
             }

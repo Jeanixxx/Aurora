@@ -221,7 +221,7 @@ def make_api(tmp_path, token=None):
     cfg, outbox = Config(), Outbox()
     store = Store(str(tmp_path / "a.db"))
     gate = ReplyGate(lambda c, t: None)
-    agent = Agent(FakeClient(), build_tools(Scheduler(store, lambda r: None), Inbox(cfg), FakeCalendar(), gate), cfg)
+    agent = Agent(FakeClient(), build_tools(Scheduler(store, lambda r, done: None), Inbox(cfg), FakeCalendar(), gate), cfg)
     return store, TestClient(create_app(agent, Inbox(cfg), gate, outbox, token=token, store=store))
 
 

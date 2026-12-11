@@ -1,3 +1,4 @@
+import threading
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable
@@ -28,6 +29,7 @@ class Inbox:
     def __init__(self, config: Config, store=None, now: Callable[[], datetime] = datetime.now):
         self._config, self._store, self._now = config, store, now
         self._items: dict[str, Notification] = {}
+        self._lock = threading.RLock()   # el teléfono manda notificaciones en paralelo mientras Aurora las lee
         if store is not None:
             for n in store.load_notifications():
                 self._items[n.key] = n
@@ -47,30 +49,33 @@ class Inbox:
     def ingest(self, n: Notification) -> bool:
         if not self._allowed(n):
             return False
-        self._put(replace(n, seen=False))
-        self._prune()
+        with self._lock:
+            self._put(replace(n, seen=False))
+            self._prune()
         return True
 
     def sync(self, active: list[Notification]) -> int:
         """[active] es todo lo que sigue en la barra ahora. Lo que el hub creía pendiente y ya no está, se vio."""
         keys = set()
-        for n in active:
-            if self._allowed(n):
-                keys.add(n.key)
-                old = self._items.get(n.key)
-                if old is None or old.seen or old.text != n.text or old.chat != n.chat:
-                    self._put(replace(n, seen=False))
-        for n in [x for x in self._items.values() if not x.seen and x.key not in keys]:
-            self._put(replace(n, seen=True))
-        self._prune()
+        with self._lock:
+            for n in active:
+                if self._allowed(n):
+                    keys.add(n.key)
+                    old = self._items.get(n.key)
+                    if old is None or old.seen or old.text != n.text or old.chat != n.chat:
+                        self._put(replace(n, seen=False))
+            for n in [x for x in self._items.values() if not x.seen and x.key not in keys]:
+                self._put(replace(n, seen=True))
+            self._prune()
         return len(keys)
 
     def mark_seen(self, key: str) -> bool:
-        n = self._items.get(key)
-        if n is None or n.seen:
-            return False
-        self._put(replace(n, seen=True))
-        return True
+        with self._lock:
+            n = self._items.get(key)
+            if n is None or n.seen:
+                return False
+            self._put(replace(n, seen=True))
+            return True
 
     def _prune(self) -> None:
         today = self._now().date()
@@ -84,8 +89,10 @@ class Inbox:
             self._store.delete_notifications(list(set(drop)))
 
     def unread(self) -> list[Notification]:
-        return sorted((n for n in self._items.values() if not n.seen), key=lambda n: n.ts)
+        with self._lock:
+            return sorted((n for n in self._items.values() if not n.seen), key=lambda n: n.ts)
 
     def seen_today(self) -> list[Notification]:
         today = self._now().date()
-        return sorted((n for n in self._items.values() if n.seen and n.ts.date() == today), key=lambda n: n.ts)
+        with self._lock:
+            return sorted((n for n in self._items.values() if n.seen and n.ts.date() == today), key=lambda n: n.ts)

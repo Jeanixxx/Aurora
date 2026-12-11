@@ -1,6 +1,7 @@
 """Arranque del hub. La clave de Claude vive SOLO aquí: variable ANTHROPIC_API_KEY."""
 import logging
 import os
+from logging.handlers import RotatingFileHandler
 import threading
 import time
 from datetime import datetime
@@ -8,6 +9,7 @@ from datetime import datetime
 import anthropic
 import uvicorn
 
+from . import __version__
 from .agent import Agent
 from .tools import build_tools, memory_tools
 from .learning import Habits
@@ -45,7 +47,7 @@ def build_app(db_path: str = "aurora.db"):
     store = Store(db_path)
     inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
-    sched = Scheduler(store, lambda r: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}))
+    sched = Scheduler(store, lambda r, done: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}, on_delivered=done))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE") or "google_token.json", tz=cfg.timezone)
     tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + phone_tools(outbox, gate, habits=habits)
@@ -64,8 +66,17 @@ def build_app(db_path: str = "aurora.db"):
 
     threading.Thread(target=loop, daemon=True).start()
     return create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store,
-                      info={"model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
+                      info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
+
+
+def log_to_file(path: str = "hub.log") -> None:
+    """Con el arranque automático la ventana va oculta: los errores tienen que quedar en algún lado."""
+    handler = RotatingFileHandler(path, maxBytes=500_000, backupCount=2, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    for h in (handler, logging.StreamHandler()):
+        logging.getLogger().addHandler(h)
 
 
 if __name__ == "__main__":
+    log_to_file()
     uvicorn.run(build_app(), host="0.0.0.0", port=8765)

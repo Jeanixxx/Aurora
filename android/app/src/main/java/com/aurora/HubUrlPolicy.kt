@@ -7,6 +7,12 @@ import java.net.URI
  * Tailscale (que cifra por su cuenta); hacia internet pública exige https. Sin Android para poder probarla.
  */
 object HubUrlPolicy {
+    /** Completa lo que se suele omitir al escribirla: sin «http://» no conecta y una «/» final rompe las rutas. */
+    fun normalize(url: String): String {
+        val t = url.trim().trimEnd('/')
+        return if (t.isEmpty() || "://" in t) t else "http://$t"
+    }
+
     /** null si la dirección es aceptable; si no, el motivo en palabras para el usuario. */
     fun problem(url: String): String? {
         val u = try { URI(url.trim()) } catch (e: Exception) { return "La dirección no es válida." }

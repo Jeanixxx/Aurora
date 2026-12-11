@@ -120,8 +120,9 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         column.removeView(t.view)
     }
 
-    fun addAurora(text: String, ok: Boolean, animate: Boolean = true) {
+    fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false) {
         val tv = TextView(ctx).apply {
+            if (announce) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             textSize = 18f
             setTextColor(if (ok) Palette.ink else Palette.warnText)
             setLineSpacing(0f, 1.25f)

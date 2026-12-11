@@ -4,9 +4,14 @@ import os
 def load_env(path: str = ".env") -> int:
     """Lee CLAVE=valor de un archivo .env (el que el usuario llena una vez) sin pisar lo que ya esté en el entorno."""
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        with open(path, "rb") as f:
+            raw = f.read()
     except OSError:
         return 0
+    try:
+        lines = raw.decode("utf-8-sig").splitlines()   # -sig: el Bloc de notas y PowerShell 5 anteponen una marca
+    except UnicodeDecodeError:
+        lines = raw.decode("cp1252", "replace").splitlines()   # guardado como «ANSI» en Windows
     loaded = 0
     for line in lines:
         line = line.strip()

@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.16.0)
+# Aurora: mapa del proyecto (versión 0.16.1)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -148,3 +148,10 @@ Tres revisiones independientes (casos límite del hub, casos límite de la app, 
   (`/notifications/seen`). El hub las guarda en SQLite: las pendientes y las «ya vistas» de hoy (`read_notifications(incluir_vistas)`).
 - **Actualizar sin pasos manuales.** `actualizar.ps1` (raíz) baja cambios, reinicia el hub y, con el teléfono por USB, instala los APK
   del enlace fijo (`releases/download/ultima/aurora.apk`, y `abaco.apk` en el repo de Ábaco con firma fija).
+
+## 0.16.1: auditoría de backend y front end
+Detalle y pendientes en `docs/superpowers/audits/2026-12-10-full-audit-0.16.1.md`.
+- Los recordatorios quedan hechos solo cuando el teléfono los recoge; reiniciar el hub no los pierde.
+- El hub ya no sirve `/docs`, protege la bandeja con candado, recorta campos largos y deja bitácora en `hub/hub.log`.
+- App: la conversación larga se sigue pintando, contraseña oculta, dirección autocompletada, respuestas a lo que ya estaba en la barra, mejoras de TalkBack.
+- Pruebas del hub: `pip install -e .[dev]` y `python -m pytest` desde `hub/`.

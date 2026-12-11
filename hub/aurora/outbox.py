@@ -28,11 +28,12 @@ class Outbox:
         self._events: dict[str, threading.Event] = {}
         self._results: dict[str, tuple[bool, str]] = {}
         self._born: dict[str, float] = {}
+        self._delivery: dict[str, object] = {}   # qué hacer cuando el teléfono recoja la orden
         self._lock = threading.Lock()
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
 
-    def push(self, cmd: dict) -> str:
+    def push(self, cmd: dict, on_delivered=None) -> str:
         cid = uuid.uuid4().hex
         with self._lock:
             now = self._clock()
@@ -42,6 +43,8 @@ class Outbox:
             self._events[cid] = threading.Event()
             self._q.append(({**cmd, "id": cid}, self._clock()))
             self.last_id = cid
+            if on_delivered is not None:
+                self._delivery[cid] = on_delivered
             if cmd.get("type") == "reply":
                 self.last_reply_id = cid
         return cid
@@ -53,6 +56,9 @@ class Outbox:
             # los recordatorios («speak») sí esperan a que el teléfono vuelva
             out = [c for c, t in self._q if c["type"] in self.DURABLE or now - t <= self._reply_ttl]
             self._q.clear()
+            delivered = [self._delivery.pop(c["id"]) for c in out if c["id"] in self._delivery]
+        for done in delivered:
+            done()
         return out
 
     def report(self, cid: str, ok: bool, detail: str) -> bool:

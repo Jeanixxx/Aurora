@@ -64,17 +64,22 @@ class Agent:
                 self._schemas = [t for t in self._schemas if t.get("type") != "web_search_20250305"]
                 reply = self._run(utterance, voice, speak)
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
-            return f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
+            sorry = f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
+            if self._trace:   # las herramientas sí corrieron: sin esto Aurora las olvidaría y las repetiría
+                self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": sorry}])
+            return sorry
         if heard:
             reply = " ".join(heard)
         self.asked = reply.rstrip().rstrip("\"»”)").endswith("?")
-        self._turns.append([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
-        del self._turns[:-KEEP_TURNS]
+        self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
         return reply
 
     def remember_turn(self, user: str, reply: str) -> None:
         """Anota un intercambio que no pasó por el modelo (p. ej. «sí» → «Enviado.») para que no se contradiga después."""
-        self._turns.append([{"role": "user", "content": user}, {"role": "assistant", "content": reply}])
+        self._remember([{"role": "user", "content": user}, {"role": "assistant", "content": reply}])
+
+    def _remember(self, turn: list[dict]) -> None:
+        self._turns.append(turn)
         del self._turns[:-KEEP_TURNS]
 
     def _known(self) -> str:

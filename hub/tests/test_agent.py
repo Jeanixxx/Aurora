@@ -32,7 +32,7 @@ def tool(name, **inp):
 
 def world(tmp_path, client):
     cfg = Config()
-    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None)
     inbox, cal = Inbox(cfg), FakeCalendar()
     sent = []
     gate = ReplyGate(lambda c, t: sent.append((c, t)))
@@ -203,7 +203,7 @@ def test_remember_and_forget_tools(tmp_path):
 
 
 def test_list_reminders_tool_reads_pending(tmp_path):
-    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None)
     sched.schedule("llamar al dentista", datetime(2026, 12, 9, 10, 0))
     tools = {t.name: t for t in build_tools(sched, Inbox(Config()), FakeCalendar(), ReplyGate(lambda c, t: None))}
     out = tools["list_reminders"].fn()

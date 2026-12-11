@@ -6,7 +6,7 @@ from typing import Callable
 import httpx
 
 from .tools import Tool, obj as _obj
-from .connectors import ConnectorStatus
+from .connectors import ConnectorStatus, safe_id
 
 BASE = "https://api.notion.com/v1"
 VERSION = "2022-06-28"
@@ -68,6 +68,7 @@ class NotionConnector:
         return "\n".join(lines) or "Sin resultados."
 
     def read(self, page_id: str) -> str:
+        page_id = safe_id(page_id)
         data = self._check(self._http.get(f"/blocks/{page_id}/children", params={"page_size": 100}))
         lines = []
         for b in data.get("results", []):

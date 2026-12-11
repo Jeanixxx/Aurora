@@ -1,5 +1,6 @@
 package com.aurora
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
@@ -19,8 +20,12 @@ object ReplyExecutor {
     private fun hasReply(sbn: StatusBarNotification) =
         sbn.notification.actions?.any { a -> a.remoteInputs?.isNotEmpty() == true } == true
 
+    /** El nombre del chat tal como lo ve el hub: por ese mismo nombre llega después la orden de responder. */
+    fun chatOf(extras: Bundle): String? =
+        (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString()
+
     fun remember(sbn: StatusBarNotification) {
-        val title = sbn.notification.extras.getCharSequence("android.title")?.toString() ?: return
+        val title = chatOf(sbn.notification.extras) ?: return
         if (hasReply(sbn)) byChat[title] = sbn   // las notificaciones resumen no tienen "Responder": no las guardes
     }
 

@@ -35,7 +35,7 @@ def make(tmp_path, connectors, token=None):
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
     gate = ReplyGate(lambda c, t: None)
-    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r: None)
+    sched = Scheduler(Store(str(tmp_path / "a.db")), lambda r, done: None)
     agent = Agent(FakeClient(), build_tools(sched, inbox, FakeCalendar(), gate), cfg)
     return TestClient(create_app(agent, inbox, gate, outbox, token=token, connectors=connectors))
 

@@ -106,7 +106,8 @@ class VoskWake(private val ctx: Context, private val onProblem: (String) -> Unit
         Thread {
             try {
                 LibVosk.setLogLevel(LogLevel.WARNINGS)
-                val rec = Recognizer(model(ctx), 16000f, "[\"aurora\", \"[unk]\"]")
+                // con el mismo candado que release(): el modelo no puede cerrarse entre obtenerlo y usarlo
+                val rec = synchronized(VoskWake) { Recognizer(model(ctx), 16000f, "[\"aurora\", \"[unk]\"]") }
                 val svc = SpeechService(rec, 16000f)
                 synchronized(this) {
                     if (g != gen) { svc.shutdown(); rec.close(); return@Thread }
