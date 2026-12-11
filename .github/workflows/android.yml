@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # para dejar el APK en el enlace fijo (release «ultima»)
 
 jobs:
   build:
@@ -29,3 +29,15 @@ jobs:
           name: aurora-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publicar en el enlace fijo
+        # https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk siempre es el último APK de esta rama
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk aurora.apk
+          version=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          gh release view ultima >/dev/null 2>&1 || gh release create ultima --prerelease --target "$GITHUB_SHA" \
+            --title "Aurora: última versión" --notes "APK de prueba más reciente. Se reemplaza en cada cambio."
+          gh release edit ultima --title "Aurora $version (última)" --notes "APK de prueba más reciente: $version, commit ${GITHUB_SHA::7}. Se reemplaza en cada cambio."
+          gh release upload ultima aurora.apk --clobber

@@ -1,4 +1,4 @@
-# Arranca el hub de Aurora. Uso (PowerShell, desde la carpeta hub):  .\start-hub.ps1
+﻿# Arranca el hub de Aurora. Uso (PowerShell, desde la carpeta hub):  .\start-hub.ps1
 # Lee las claves de hub\.env; si no existe, te las pide esta vez sin guardarlas.
 Set-Location $PSScriptRoot
 if (-not (Test-Path .env)) {

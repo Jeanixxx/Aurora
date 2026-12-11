@@ -1,0 +1,113 @@
+﻿# Actualiza Aurora de un jalón. Uso (PowerShell, desde la carpeta Aurora):  .\actualizar.ps1
+#   1. Baja la última versión del código (git pull).
+#   2. Cierra el hub viejo y arranca el nuevo (con la tarea automática si la instalaste; si no, en otra ventana).
+#   3. Comprueba que el hub responde.
+#   4. Descarga el APK más nuevo de Aurora (y de Ábaco con -ConAbaco). Si el teléfono está conectado con adb,
+#      lo instala encima; si no, lo deja en tu carpeta Descargas.
+# Nunca desinstala nada: si Android pide desinstalar (cambio de firma), se detiene y te dice qué hacer, porque
+# desinstalar Ábaco borraría tus datos.
+param(
+    [switch]$ConAbaco,      # también descarga/instala Ábaco
+    [switch]$SinTelefono    # solo actualiza el hub
+)
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12   # GitHub lo exige; PowerShell 5 no siempre lo usa
+Set-Location $PSScriptRoot
+$hub = Join-Path $PSScriptRoot "hub"
+$auroraApk = "https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk"
+$abacoApk = "https://github.com/Jeanixxx/-baco-app/releases/download/ultima/abaco.apk"
+
+function Paso($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
+function Bien($t) { Write-Host "    $t" -ForegroundColor Green }
+function Aviso($t) { Write-Host "    $t" -ForegroundColor Yellow }
+
+# ---------------------------------------------------------------- 1. código
+Paso "Bajando la última versión"
+$cambios = git status --porcelain --untracked-files=no
+if ($cambios) {
+    Aviso "Hay archivos del repo modificados en esta PC; no los toco:"
+    $cambios | ForEach-Object { Aviso "  $_" }
+    throw "Guarda o descarta esos cambios (o mándale este mensaje a Claude) y vuelve a correr el script."
+}
+$antes = git rev-parse HEAD
+git pull --ff-only
+if ($LASTEXITCODE -ne 0) { throw "git pull falló. Copia el mensaje de arriba y mándaselo a Claude." }
+$despues = git rev-parse HEAD
+if ($antes -eq $despues) { Bien "Ya tenías la última versión." } else { Bien "Actualizado: $(git log -1 --format=%s)" }
+
+# dependencias: solo si cambiaron
+if ($antes -ne $despues -and (git diff --name-only $antes $despues -- hub/pyproject.toml)) {
+    Paso "Instalando dependencias nuevas del hub"
+    & "$hub\.venv\Scripts\python.exe" -m pip install -q -e $hub
+}
+
+# ---------------------------------------------------------------- 2. reiniciar el hub
+Paso "Reiniciando el hub"
+$viejos = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like "*aurora.main*" }
+foreach ($p in $viejos) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+if ($viejos) { Bien "Hub anterior cerrado."; Start-Sleep -Seconds 2 }
+$tarea = Get-ScheduledTask -TaskName "Aurora Hub" -ErrorAction SilentlyContinue
+if ($tarea) {
+    Start-ScheduledTask -TaskName "Aurora Hub"
+    Bien "Arrancado con la tarea automática (en segundo plano)."
+} else {
+    Start-Process powershell.exe -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$hub\start-hub.ps1`"" -WorkingDirectory $hub
+    Bien "Arrancado en una ventana nueva: déjala abierta."
+}
+
+# ---------------------------------------------------------------- 3. ¿responde?
+Paso "Comprobando que el hub responde"
+$token = $null
+if (Test-Path "$hub\.env") {
+    $linea = Get-Content "$hub\.env" | Where-Object { $_ -match '^\s*AURORA_TOKEN\s*=' } | Select-Object -First 1
+    if ($linea) { $token = ($linea -split '=', 2)[1].Trim().Trim('"') }   # se usa, nunca se muestra
+}
+$listo = $false
+for ($i = 0; $i -lt 20 -and -not $listo; $i++) {
+    Start-Sleep -Seconds 1
+    try {
+        $h = @{}; if ($token) { $h["Authorization"] = "Bearer $token" }
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "http://localhost:8765/ping" -Headers $h -TimeoutSec 3
+        $listo = $true
+    } catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { $listo = $true }  # responde; la contraseña la pide la ventana
+    }
+}
+if ($listo) { Bien "El hub está encendido." } else { Aviso "El hub no respondió en 20 s. Mira la ventana del hub y mándale el error a Claude." }
+
+if ($SinTelefono) { Write-Host ""; Bien "Listo (solo hub)."; return }
+
+# ---------------------------------------------------------------- 4. APKs
+$descargas = Join-Path $env:USERPROFILE "Downloads"
+$adb = Get-Command adb -ErrorAction SilentlyContinue
+$telefono = $null
+if ($adb) {
+    $ErrorActionPreference = "Continue"   # adb escribe avisos normales por stderr: no son errores
+    $telefono = (& adb devices 2>$null) | Select-String "\tdevice$" | Select-Object -First 1
+    $ErrorActionPreference = "Stop"
+}
+
+function Instalar($nombre, $url, $archivo) {
+    Paso "Descargando $nombre"
+    $destino = Join-Path $descargas $archivo
+    try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $destino }
+    catch { Aviso "No pude descargarlo ($url). ¿Ya terminó de compilar en GitHub?"; return }
+    Bien "Guardado en $destino"
+    if (-not $telefono) {
+        Aviso "Teléfono no conectado con adb: pásalo al teléfono o abre en el teléfono $url"
+        return
+    }
+    $ErrorActionPreference = "Continue"
+    $out = (& adb install -r $destino 2>&1) | Out-String
+    $ErrorActionPreference = "Stop"
+    if ($out -match "Success") { Bien "$nombre instalado en el teléfono." }
+    elseif ($out -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match") {
+        Aviso "Android pide desinstalar $nombre porque cambió la firma. NO lo hice (borraría sus datos)."
+        Aviso "Haz un respaldo en la app, desinstálala tú, y vuelve a correr el script."
+    } else { Aviso "La instalación de $nombre falló: $out" }
+}
+
+Instalar "Aurora" $auroraApk "aurora.apk"
+if ($ConAbaco) { Instalar "Ábaco" $abacoApk "abaco.apk" }
+Write-Host ""
+Bien "Listo."

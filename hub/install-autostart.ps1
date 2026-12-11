@@ -1,4 +1,4 @@
-# Hace que el hub arranque solo al iniciar sesión en Windows (tarea programada, sin permisos de administrador).
+﻿# Hace que el hub arranque solo al iniciar sesión en Windows (tarea programada, sin permisos de administrador).
 # Uso (PowerShell, desde la carpeta hub):  .\install-autostart.ps1        Para quitarlo:  .\install-autostart.ps1 -Remove
 # Requiere que exista hub\.env con la contraseña y la clave (así el arranque no pregunta nada).
 param([switch]$Remove)
