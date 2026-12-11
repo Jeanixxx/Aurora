@@ -1,4 +1,5 @@
 import calendar
+import json
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Callable
@@ -69,8 +70,12 @@ class Scheduler:
 
     def tick(self, now: datetime) -> int:
         due = [r for r in self._store.due_reminders(now) if (r.id, r.due) not in self._sent]
+        on_phone = self._on_phone()
         for r in due:
             self._sent.add((r.id, r.due))
+            if (r.id, r.due.isoformat()) in on_phone:   # ya sonó allá con su propia alarma: no repetirlo
+                self._delivered(r.id, r.due)
+                continue
             try:
                 self._notify(r, partial(self._delivered, r.id, r.due))
             except Exception:
@@ -86,6 +91,37 @@ class Scheduler:
             self._store.mark_done(id)
         else:
             self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(self._now(), r.due)), r.repeat)
+
+    # ---- alarmas dentro del teléfono: suenan aunque la PC esté apagada
+
+    def upcoming(self, now: datetime, days: int = 7, limit: int = 60) -> list[dict]:
+        """Lo que el teléfono debe programar: cada vez que toca en los próximos [days] días."""
+        end, out = now + timedelta(days=days), []
+        for r in self._store.pending_reminders():
+            due = r.due
+            if due <= now:
+                if r.repeat is None:
+                    continue
+                due = _after(due, r.repeat, now)
+            while due <= end and len(out) < limit * 2:
+                out.append({"id": r.id, "due": due.isoformat(), "text": r.text})
+                if r.repeat is None:
+                    break
+                due = next_due(due, r.repeat)
+        return sorted(out, key=lambda i: i["due"])[:limit]
+
+    def _on_phone(self) -> set[tuple[int, str]]:
+        try:
+            return {(int(i), str(d)) for i, d in json.loads(self._store.setting("phone_alarms", "[]"))}
+        except (ValueError, TypeError):
+            return set()
+
+    def phone_scheduled(self, items: list[tuple[int, str]]) -> None:
+        """El teléfono informa qué alarmas tiene puestas. Las que ya llegaron a su hora se conservan hasta marcarlas."""
+        now = self._now().isoformat()
+        pending = {(r.id, r.due.isoformat()) for r in self._store.pending_reminders()}
+        kept = {(i, d) for i, d in self._on_phone() if d <= now and (i, d) in pending}
+        self._store.set_setting("phone_alarms", json.dumps(sorted(kept | {(int(i), d) for i, d in items})))
 
     def pending(self) -> list[Reminder]:
         return self._store.pending_reminders()

@@ -55,6 +55,15 @@ def describe(snap: dict, now: datetime, periodo: str = "mes", categoria: str = "
         lines.append("Presupuestos del mes: " + "; ".join(
             f"{b['category']}: gastado {money(b['spent'])} de {money(b['amount'])}" for b in snap["budgets"]) + ".")
 
+    soon = []
+    for u in snap.get("upcoming") or []:
+        try:
+            soon.append(f"{u['concept']} {money(u['amount'])} el {_when(u['due']):%d/%m}" + (f" ({u['card']})" if u.get("card") else ""))
+        except (TypeError, ValueError, KeyError):
+            continue
+    if soon:
+        lines.append("Próximos pagos: " + "; ".join(soon[:8]) + ".")
+
     since = _since(periodo, now)
     cat, text = categoria.strip().lower(), buscar.strip().lower()
     clean = [c for c in map(_clean, snap.get("movements") or []) if c is not None]

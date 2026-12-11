@@ -29,7 +29,7 @@ class Outbox:
         self._results: dict[str, tuple[bool, str]] = {}
         self._born: dict[str, float] = {}
         self._delivery: dict[str, object] = {}   # qué hacer cuando el teléfono recoja la orden
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()   # candado y, a la vez, aviso de «hay una orden»
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
 
@@ -47,10 +47,14 @@ class Outbox:
                 self._delivery[cid] = on_delivered
             if cmd.get("type") == "reply":
                 self.last_reply_id = cid
+            self._lock.notify_all()
         return cid
 
-    def pop_all(self) -> list[dict]:
+    def pop_all(self, wait: float = 0) -> list[dict]:
+        """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato."""
         with self._lock:
+            if wait > 0 and not self._q:
+                self._lock.wait_for(lambda: bool(self._q), timeout=wait)
             now = self._clock()
             # una orden que el usuario ya dio por no confirmada (llamar, enviar, poner música…) nunca debe salir tarde
             # los recordatorios («speak») sí esperan a que el teléfono vuelva

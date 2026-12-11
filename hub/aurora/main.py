@@ -17,6 +17,8 @@ from .phone_tools import phone_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
 from .config import Config
+from .daily import DailySummary, daily_tools
+from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
 from .inbox import Inbox
@@ -50,7 +52,10 @@ def build_app(db_path: str = "aurora.db"):
     sched = Scheduler(store, lambda r, done: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}, on_delivered=done))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE") or "google_token.json", tz=cfg.timezone)
-    tools = (build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + task_tools(store) + phone_tools(outbox, gate, habits=habits)
+    api: dict = {}   # el resumen necesita el candado que vive en la API
+    daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
+                         lambda text: outbox.push({"type": "speak", "text": text}))
+    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + task_tools(store) + phone_tools(outbox, gate, habits=habits)
              + notion.tools() + google.tools())
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
@@ -64,9 +69,20 @@ def build_app(db_path: str = "aurora.db"):
                 logging.exception("fallo al disparar recordatorios")
             time.sleep(15)
 
+    def summaries():   # aparte: armarlo tarda y no debe retrasar los recordatorios
+        while True:
+            try:
+                if "app" in api:
+                    daily.tick()
+            except Exception:
+                logging.exception("fallo al armar el resumen diario")
+            time.sleep(30)
+
     threading.Thread(target=loop, daemon=True).start()
-    return create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store,
+    threading.Thread(target=summaries, daemon=True).start()
+    api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
+    return api["app"]
 
 
 def log_to_file(path: str = "hub.log") -> None:

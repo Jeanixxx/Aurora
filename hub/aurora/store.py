@@ -30,6 +30,7 @@ class Store:
         )
         if "repeat" not in [r[1] for r in self._db.execute("PRAGMA table_info(reminders)")]:
             self._db.execute("ALTER TABLE reminders ADD COLUMN repeat TEXT")   # migración aditiva
+        self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, text TEXT NOT NULL, done_at TEXT)")
         self._db.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
         if "created_at" not in [r[1] for r in self._db.execute("PRAGMA table_info(memories)")]:
@@ -200,6 +201,18 @@ class Store:
     def mark_done(self, id: int) -> None:
         with self._lock:
             self._db.execute("UPDATE reminders SET done = 1 WHERE id = ?", (id,))
+            self._db.commit()
+
+    # ---- ajustes sueltos (hora del resumen, alarmas que ya tiene el teléfono…)
+
+    def setting(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self._db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return row[0] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
             self._db.commit()
 
     # ---- pendientes (cosas por hacer, sin hora)

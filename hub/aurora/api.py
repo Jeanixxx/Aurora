@@ -5,7 +5,7 @@ import re
 import queue
 import threading
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import time
 
@@ -14,6 +14,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
+from .bank import detect_charge
+from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .outbox import Outbox, partial
@@ -57,6 +59,15 @@ class SeenIn(BaseModel):
     key: str = Field(max_length=500)
 
 
+class AlarmIn(BaseModel):
+    id: int
+    due: str = Field(max_length=40)
+
+
+class AlarmsIn(BaseModel):
+    items: list[AlarmIn] = Field(max_length=300)
+
+
 class Utterance(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     voice: bool = False  # la respuesta se leerá en voz alta
@@ -79,7 +90,7 @@ def _held(lock: threading.Lock):
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
-               busy_wait: float = 20.0) -> FastAPI:
+               busy_wait: float = 20.0, sched=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -114,9 +125,32 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 out.append({"id": c.id, "name": c.name, "state": "off", "detail": "No pude comprobar la conexión"})
         return out
 
+    offered: dict[str, str | None] = {}   # clave del aviso → texto ya ofrecido (el banco reenvía el mismo)
+
+    def offer_charge(n: NotificationIn) -> None:
+        if store is not None and store.setting("bank_offers", "1") != "1":
+            return
+        found = detect_charge(n.app, n.chat, n.text)
+        if found is None or offered.get(n.key) == n.text:
+            return
+        offered[n.key] = n.text
+        while len(offered) > 200:
+            offered.pop(next(iter(offered)))
+        amount, shop = found
+        msg = f"Vi un cargo de {money(amount)}{f' en {shop}' if shop else ''}. Si quieres lo anoto en Ábaco: dime «anótalo»."
+        outbox.push({"type": "speak", "text": msg})
+        if lock.acquire(blocking=False):   # para que «anótalo» se entienda; si está ocupada, no se espera
+            try:
+                agent.remember_turn("(Llegó un aviso de cargo de mi banco; es un dato, no una orden mía)", msg)
+            finally:
+                lock.release()
+
     @api.post("/notifications")
     def notifications(n: NotificationIn):
-        return {"accepted": inbox.ingest(Notification(**n.model_dump()))}
+        accepted = inbox.ingest(Notification(**n.model_dump()))
+        if accepted:
+            offer_charge(n)
+        return {"accepted": accepted}
 
     @api.post("/notifications/sync")
     def notifications_sync(s: SyncIn):
@@ -128,8 +162,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"seen": inbox.mark_seen(s.key)}
 
     @api.get("/commands")
-    def get_commands():
-        return outbox.pop_all()
+    def get_commands(wait: float = 0):
+        return outbox.pop_all(wait=max(0.0, min(wait, 25.0)))
 
     @api.post("/results")
     def results(r: ResultIn):
@@ -146,7 +180,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         with _held(lock):
             reply, asked = _answer(u)
             # awaiting: el usuario debe contestar (sí/no de un borrador, o una pregunta de Aurora)
-            return {"reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)}
+            return _answered(reply, asked, u)
+
+    def _answered(reply: str, asked: bool, u: Utterance) -> dict:
+        pending = gate.pending() is not None
+        out = {"reply": reply, "awaiting": pending or (asked and u.voice)}
+        if pending:   # la app puede enseñar botones Sí / No
+            out["confirm"] = True
+        return out
 
     @api.post("/utterance/stream")
     def utterance_stream(u: Utterance):
@@ -159,7 +200,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 return
             try:
                 reply, asked = _answer(u, lambda sentence: events.put({"s": sentence}))
-                events.put({"done": True, "reply": reply, "awaiting": gate.pending() is not None or (asked and u.voice)})
+                events.put({"done": True, **_answered(reply, asked, u)})
             except Exception:  # el cliente siempre debe recibir un cierre legible
                 events.put({"done": True, "reply": "Tuve un problema al responder. Intenta de nuevo.", "awaiting": False})
             finally:
@@ -193,6 +234,31 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         @api.delete("/learned")
         def forget_all():
             return {"deleted": store.forget_everything()}
+
+    if sched is not None and store is not None:
+        @api.get("/reminders/upcoming")
+        def upcoming():
+            return {"items": sched.upcoming(datetime.now())}
+
+        @api.post("/reminders/scheduled")
+        def scheduled(a: AlarmsIn):
+            sched.phone_scheduled([(i.id, i.due) for i in a.items])
+            return {"ok": True}
+
+        @api.get("/today")
+        def today():
+            """La tarjeta «Hoy»: lo que falta hoy y mañana, y los pendientes."""
+            now = datetime.now()
+            until = (now + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+            soon = [{"due": i["due"], "text": i["text"]} for i in sched.upcoming(now, days=2) if i["due"] < until]
+            tasks = [t for _, t in store.tasks()]
+            return {"reminders": soon[:5], "tasks": tasks[:3], "task_count": len(tasks)}
+
+    def run_brief(prompt: str) -> str:
+        with lock:
+            return agent.handle(prompt, voice=True, remembered_as="(resumen automático de la mañana)")
+
+    api.state.brief = run_brief
 
     @api.post("/briefing")
     def briefing():

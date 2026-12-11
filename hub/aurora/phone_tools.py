@@ -44,6 +44,10 @@ def _pick(options: list[str], wanted: str, label: str) -> tuple[str, str]:
     return "", f"No hay {label} «{wanted}» en Ábaco. Pregúntale al usuario cuál, opciones: {listed}."
 
 
+def _names(snap: dict, key: str) -> list[str]:
+    return [a.get("name", "") for a in snap.get(key) or [] if a.get("name")]
+
+
 def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callable[[], datetime] = datetime.now,
                 habits: Habits | None = None) -> list[Tool]:
     """Acciones del teléfono que solo se dan por hechas cuando el teléfono lo confirma."""
@@ -98,6 +102,7 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
 
     ABACO_FAIL = {
         "no_instalada": "Ábaco no está instalada en el teléfono.",
+        "firma": "Ábaco ya no reconoce esta instalación de Aurora: en Ábaco apaga y vuelve a encender Ajustes → Compartir con Aurora.",
         "apagada": "En Ábaco hay que activar Ajustes → Compartir con Aurora para que yo pueda consultar tus movimientos.",
         "vacia": "Ábaco aún no tiene una copia lista: abre Ábaco una vez y vuelve a preguntarme.",
     }
@@ -149,7 +154,9 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return why
         if kind not in [_norm(a) for a in snap.get("accepts") or []]:
             return "Tu Ábaco todavía no acepta anotaciones de Aurora: actualiza Ábaco (y abre Ajustes → Compartir con Aurora)."
-        accounts = [a.get("name", "") for a in snap.get("accounts") or [] if a.get("name")]
+        accounts = _names(snap, "accounts")
+        if kind == "gasto" and "tarjeta" in (snap.get("accepts") or []):
+            accounts += _names(snap, "cards")   # una compra también puede cargarse a una tarjeta de crédito
         account, ask = _pick(accounts, cuenta, "cuenta")
         if ask:
             return ask
@@ -169,14 +176,62 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             else f"ingreso de {money(amount)} ({desc}) a {account}"
         req = {"kind": kind, "amount": amount, "description": desc, "category": cat, "account": account}
 
+        return _propose_abaco(f"¿Anoto {what}?", req, f"el {kind} de {money(amount)} ({desc})")
+
+    def _propose_abaco(question: str, req: dict, undo_label: str) -> str:
         def ok(detail: str) -> str:
             last_added.clear()
-            last_added["what"] = f"el {kind} de {money(amount)} ({desc})"
+            last_added["what"] = undo_label
             return detail.strip() or "Anotado en Ábaco."
 
-        q = gate.propose(f"¿Anoto {what}?", lambda: outbox.push({"type": "abaco_add", "request": req}),
+        q = gate.propose(question, lambda: outbox.push({"type": "abaco_add", "request": req}),
                          ok=ok, fail=lambda d: f"No lo anoté en Ábaco: {d}", verb="note", wait=ABACO_WAIT)
         return f"NO anotado todavía. Pregúntale al usuario exactamente: {q}"
+
+    def _movement(monto, needed: str) -> tuple[float, dict | None, str]:
+        """Monto y copia de Ábaco para una operación que requiere que Ábaco sepa hacer [needed]."""
+        try:
+            amount = round(float(monto), 2)
+        except (TypeError, ValueError):
+            return 0, None, "Pregúntale al usuario el monto exacto."
+        if not 0 < amount <= ABACO_MAX:
+            return 0, None, "Ese monto no es válido. Pregúntale al usuario el monto exacto."
+        snap, why = _snapshot()
+        if snap is None:
+            return 0, None, why
+        if needed not in (snap.get("accepts") or []):
+            return 0, None, "Tu Ábaco todavía no sabe hacer eso: actualiza Ábaco y ábrela una vez."
+        return amount, snap, ""
+
+    def pagar_tarjeta(tarjeta: str = "", monto: float = 0, cuenta: str = "") -> str:
+        amount, snap, why = _movement(monto, "pago_tarjeta")
+        if why:
+            return why
+        card, ask = _pick(_names(snap, "cards"), tarjeta, "tarjeta")
+        if ask:
+            return ask
+        account, ask = _pick(_names(snap, "accounts"), cuenta, "cuenta")
+        if ask:
+            return ask
+        return _propose_abaco(f"¿Pago {money(amount)} a la tarjeta {card} desde {account}?",
+                              {"kind": "pago_tarjeta", "amount": amount, "account": account, "card": card},
+                              f"el pago de {money(amount)} a {card}")
+
+    def traspasar(monto: float = 0, de: str = "", a: str = "") -> str:
+        amount, snap, why = _movement(monto, "traspaso")
+        if why:
+            return why
+        source, ask = _pick(_names(snap, "accounts"), de, "cuenta")
+        if ask:
+            return ask
+        target, ask = _pick(_names(snap, "accounts"), a, "cuenta")
+        if ask:
+            return ask
+        if source == target:
+            return "Es la misma cuenta. Pregúntale de cuál a cuál."
+        return _propose_abaco(f"¿Paso {money(amount)} de {source} a {target}?",
+                              {"kind": "traspaso", "amount": amount, "account": source, "to": target},
+                              f"el traspaso de {money(amount)} de {source} a {target}")
 
     def undone(detail: str) -> str:
         last_added.clear()
@@ -207,6 +262,12 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         Tool("anotar_en_abaco", "Anota un gasto o ingreso en Ábaco sin abrirla. No anota: si falta la cuenta o la categoría te dice qué preguntar; "
              "si está completo, deja la pregunta de confirmación y se anota solo cuando el usuario diga sí. Nunca inventes cuenta ni categoría.",
              anotar_schema, anotar_en_abaco),
+        Tool("pagar_tarjeta_en_abaco", "Prepara el pago de una tarjeta de crédito desde una cuenta. No paga ningún dinero real: solo lo anota en Ábaco tras el sí.",
+             {"type": "object", "properties": {"tarjeta": {"type": "string"}, "monto": {"type": "number"}, "cuenta": {"type": "string"}},
+              "required": ["monto"]}, pagar_tarjeta),
+        Tool("traspasar_en_abaco", "Prepara un traspaso entre dos cuentas de Ábaco (p. ej. retiro de cajero: de nómina a efectivo).",
+             {"type": "object", "properties": {"monto": {"type": "number"}, "de": {"type": "string"}, "a": {"type": "string"}},
+              "required": ["monto"]}, traspasar),
         Tool("deshacer_abaco", "Quita de Ábaco lo último que TÚ anotaste (nunca otro movimiento). Pide confirmación al usuario.",
              {"type": "object", "properties": {}, "required": []}, lambda: deshacer_abaco()),
         Tool("consultar_abaco", "Consulta tus finanzas en la app Ábaco (solo lectura): saldos, deudas, presupuestos y movimientos. Úsala para preguntas de dinero; no inventes cifras.", abaco_schema, consultar_abaco),
