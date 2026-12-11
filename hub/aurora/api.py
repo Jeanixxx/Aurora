@@ -61,6 +61,9 @@ class SeenIn(BaseModel):
     key: str = Field(max_length=500)
 
 
+BRIEF_AGAIN = 30 * 60   # segundos
+
+
 class AlarmIn(BaseModel):
     id: int
     due: str = Field(max_length=40)
@@ -127,6 +130,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 out.append({"id": c.id, "name": c.name, "state": "off", "detail": "No pude comprobar la conexión"})
         return out
 
+    briefed: list[float] = []   # cuándo se dio el último resumen de trayecto
     offered: dict[str, str | None] = {}   # clave del aviso → texto ya ofrecido (el banco reenvía el mismo)
 
     def offer_charge(n: NotificationIn) -> None:
@@ -273,6 +277,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         if not lock.acquire(timeout=busy_wait):
             return BUSY
         with _held(lock):
+            if briefed and time.monotonic() - briefed[-1] < BRIEF_AGAIN:   # reencender el modo coche no lo repite
+                return {"reply": "Aquí estoy.", "awaiting": gate.pending() is not None}
+            briefed[:] = [time.monotonic()]
             reply = agent.brief()   # el resumen también puede proponer algo: el teléfono debe quedarse escuchando
             return {"reply": reply, "awaiting": gate.pending() is not None}
 
@@ -311,9 +318,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
-        if dropped and on_text:
-            on_text("Descarté el borrador.")  # se dice antes, igual que si fuera parte de la respuesta
         reply = agent.handle(u.text, voice=u.voice, on_text=on_text)
-        return (f"Descarté el borrador. {reply}" if dropped else reply), agent.asked
+        if dropped and gate.pending() is None:   # si hay otra pregunta, esa la reemplaza y no hace falta avisar
+            note = "Lo anterior lo descarté."
+            if on_text:
+                on_text(note)
+            reply = f"{reply} {note}"
+        return reply, agent.asked
 
     return api

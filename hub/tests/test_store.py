@@ -41,8 +41,8 @@ def test_notes_persist_newest_last_and_are_limited(tmp_path):
     p = str(tmp_path / "a.db")
     s = Store(p)
     for t in ["idea uno", "idea dos", "idea tres"]:
-        s.add_note(t)
-    assert Store(p).notes(limit=2) == ["idea dos", "idea tres"]
+        s.add_note(t, datetime(2026, 12, 11, 9))
+    assert Store(p).notes(limit=2) == ["11/12/2026: idea dos", "11/12/2026: idea tres"]
 
 
 def test_store_is_safe_with_the_scheduler_thread_and_requests_writing_at_once(tmp_path):

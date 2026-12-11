@@ -183,13 +183,14 @@ def memory_tools(store) -> list[Tool]:
         store.add_note(text)
         return "Anoté eso."
 
-    def read_notes() -> str:
-        notes = store.notes()
-        return "\n".join(notes) if notes else "No tienes notas."
+    def read_notes(buscar: str = "") -> str:
+        notes = store.notes(find=buscar)
+        return "\n".join(notes) if notes else "No hay notas con eso." if buscar else "No tienes notas."
 
     return [
-        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder.", obj(text=1), add_note),
-        Tool("read_notes", "Lee las últimas notas del usuario.", {"type": "object", "properties": {}}, read_notes),
+        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto.", obj(text=1), add_note),
+        Tool("read_notes", "Lee las notas del usuario, con su fecha; es su bitácora de trabajo y vida. Usa buscar para encontrar a qué se refiere algo.",
+             {"type": "object", "properties": {"buscar": {"type": "string"}}}, read_notes),
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),
         Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto.", obj(text=1), forget),
         Tool("what_i_know", "Dice qué sabes del usuario (datos guardados y hábitos aprendidos). Úsala si pregunta qué sabes de él.", {"type": "object", "properties": {}}, what_i_know),

@@ -327,7 +327,7 @@ def test_remember_turn_adds_outcomes_that_did_not_go_through_the_model(tmp_path)
     agent.remember_turn("sí", "Enviado.")
     agent.handle("hola")
     msgs = client.calls[0]["messages"]
-    assert msgs[0] == {"role": "user", "content": "sí"} and msgs[1] == {"role": "assistant", "content": "Enviado."}
+    assert msgs[0]["role"] == "user" and msgs[0]["content"].startswith("sí" + chr(10)) and msgs[1] == {"role": "assistant", "content": "Enviado."}
 
 
 def test_a_failure_after_a_tool_ran_never_repeats_the_whole_turn(tmp_path):

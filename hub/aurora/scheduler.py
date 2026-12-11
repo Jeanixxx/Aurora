@@ -48,7 +48,11 @@ class Scheduler:
     def schedule(self, text: str, due: datetime, repeat: str | None = None) -> int:
         if repeat == "monthly":
             repeat = f"monthly:{due.day}"
-        return self._store.add_reminder(text, self._first(due, repeat), repeat)
+        first, same = self._first(due, repeat), text.strip().casefold()
+        for r in self._store.pending_reminders():   # pedirlo dos veces no debe hacer que suene dos veces
+            if (r.text.strip().casefold(), r.due, r.repeat) == (same, first, repeat):
+                return r.id
+        return self._store.add_reminder(text, first, repeat)
 
     def edit(self, id: int, text: str | None = None, due: datetime | None = None, repeat: str | None = None) -> bool:
         """Cambia solo lo que se indique; repeat="none" deja de repetirlo."""

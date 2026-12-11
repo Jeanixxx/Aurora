@@ -10,6 +10,11 @@ from .tools import Tool
 RESULT_KEEP = 1500   # lo que se conserva de cada resultado de herramienta en la memoria de la conversación
 MEMORY_BUDGET = 1500  # caracteres de datos del usuario que viajan en cada petición
 KEEP_TURNS = 8       # turnos completos que Aurora recuerda (cada uno con sus herramientas)
+# sin esta marca el modelo ve una afirmación suya sin herramienta que la respalde y la «corrige» diciendo que la inventó
+PROGRAM_NOTE = ("(Nota del programa, no del usuario: la respuesta que sigue la escribió el programa de Aurora con lo que de verdad "
+                "pasó en el teléfono. Es un hecho: no la desmientas ni digas que no ocurrió.)")
+# errores que sí se arreglan revisando la cuenta o la clave
+_ACCOUNT_ERRORS = ("AuthenticationError", "PermissionDeniedError")
 
 def _plain(content) -> list[dict]:
     """Bloques de un turno en forma simple y reenviable: texto y herramientas propias (sin bloques internos del servidor)."""
@@ -46,6 +51,8 @@ class Agent:
                on_text: Callable[[str], None] | None = None) -> str:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final)."""
         self.asked = False
+        if not utterance.strip():   # un mensaje vacío lo rechaza la API, y dejaría la conversación atorada
+            return "Dime."
         heard: list[str] = []   # lo que de verdad se dijo en voz alta: eso es lo que se recuerda
         def say(s: str) -> None:
             heard.append(s)
@@ -64,19 +71,27 @@ class Agent:
                 self._schemas = [t for t in self._schemas if t.get("type") != "web_search_20250305"]
                 reply = self._run(utterance, voice, speak)
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
-            sorry = f"Tuve un problema al consultar a Claude ({type(e).__name__}). Revisa el saldo y la clave en el hub."
+            kind = type(e).__name__
+            logging.error("Falló la consulta a Claude", exc_info=True)   # sin esto no hay forma de saber qué pasó
+            sorry = f"Tuve un problema al consultar a Claude ({kind})."
+            if kind in _ACCOUNT_ERRORS or "credit balance" in str(e):
+                sorry += " Revisa el saldo y la clave en el hub."
+            if self._trace:
+                sorry += " Alcancé a usar una herramienta: pregúntame qué quedó antes de repetirlo."
             if self._trace:   # las herramientas sí corrieron: sin esto Aurora las olvidaría y las repetiría
                 self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": sorry}])
             return sorry
         if heard:
             reply = " ".join(heard)
+        reply = reply.strip() or "Listo."   # sin texto vacío en la conversación: la API rechazaría el siguiente turno
         self.asked = reply.rstrip().rstrip("\"»”)").endswith("?")
         self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
         return reply
 
     def remember_turn(self, user: str, reply: str) -> None:
         """Anota un intercambio que no pasó por el modelo (p. ej. «sí» → «Enviado.») para que no se contradiga después."""
-        self._remember([{"role": "user", "content": user}, {"role": "assistant", "content": reply}])
+        said = f"{user}\n{PROGRAM_NOTE}" if user.strip() else PROGRAM_NOTE
+        self._remember([{"role": "user", "content": said}, {"role": "assistant", "content": reply.strip() or "Listo."}])
 
     def _remember(self, turn: list[dict]) -> None:
         self._turns.append(turn)

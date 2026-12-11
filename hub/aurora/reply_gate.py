@@ -15,7 +15,8 @@ def say(msg: "Say", detail: str) -> str:
 _SEND = {"envíalo", "envialo", "mándalo", "mandalo", "envía", "envia", "manda", "enviar", "mandar", "envíala", "enviala", "mándala", "mandala"}
 _CALL = {"llama", "llámala", "llamala", "llámalo", "llamalo", "llamar", "márcale", "marcale"}
 _NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "registralo", "registra", "apúntalo", "apuntalo",
-         "apunta", "guárdalo", "guardalo"}
+         "apunta", "guárdalo", "guardalo",
+         "regístrate", "registrate", "anótame", "anotame", "apúntame", "apuntame"}
 _UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo",
          "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos"}
 _ACTIONS = _SEND | _CALL | _NOTE | _UNDO

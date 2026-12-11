@@ -158,7 +158,7 @@ def test_other_topic_after_draft_is_answered_and_draft_dropped(tmp_path):
     c = make(tmp_path, client)
     c.post("/utterance", json={"text": "dile a mamá x"})
     r = c.post("/utterance", json={"text": "qué notificaciones tengo"}).json()
-    assert "Descarté el borrador" in r["reply"] and "No tienes notificaciones." in r["reply"]
+    assert "Lo anterior lo descarté." in r["reply"] and "No tienes notificaciones." in r["reply"]
     assert r["awaiting"] is False and c.get("/commands").json() == []
 
 

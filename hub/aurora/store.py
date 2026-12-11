@@ -40,6 +40,8 @@ class Store:
             "count INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, UNIQUE(kind, key, value))"
         )
         self._db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+        if "created_at" not in [r[1] for r in self._db.execute("PRAGMA table_info(notes)")]:
+            self._db.execute("ALTER TABLE notes ADD COLUMN created_at TEXT")   # migración aditiva
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS notifications (key TEXT PRIMARY KEY, app TEXT NOT NULL, chat TEXT, text TEXT, "
             "ts TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)"
@@ -81,16 +83,19 @@ class Store:
         finally:
             target.close()
 
-    def add_note(self, text: str) -> None:
+    def add_note(self, text: str, now: datetime | None = None) -> None:
         with self._lock:
             if text.strip():
-                self._db.execute("INSERT INTO notes (text) VALUES (?)", (text.strip(),))
+                self._db.execute("INSERT INTO notes (text, created_at) VALUES (?, ?)", (text.strip(), (now or datetime.now()).isoformat()))
                 self._db.commit()
 
-    def notes(self, limit: int = 10) -> list[str]:
+    def notes(self, limit: int = 30, find: str = "") -> list[str]:
+        """Las últimas notas con su día, o las que contengan [find]."""
         with self._lock:
-            rows = self._db.execute("SELECT text FROM notes ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-            return [t for (t,) in reversed(rows)]
+            rows = self._db.execute("SELECT text, created_at FROM notes ORDER BY id DESC").fetchall()
+        wanted = find.strip().casefold()
+        picked = [(t, at) for t, at in rows if wanted in t.casefold()][:limit]
+        return [f"{datetime.fromisoformat(at):%d/%m/%Y}: {t}" if at else t for t, at in reversed(picked)]
 
     def add_memory(self, text: str, now: datetime | None = None) -> None:
         with self._lock:

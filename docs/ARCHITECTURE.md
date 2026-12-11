@@ -174,3 +174,10 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - **Apps que Aurora lee:** se eligen en Conexiones. Lo de una app apagada no sale del teléfono; la lista viaja en `POST /notifications/sync` (`muted`) y el hub borra lo que tenía.
 - **Respaldos:** el hub copia `aurora.db` a `hub/respaldos/` cada 7 días (conserva 8). Ábaco guarda su copia en Descargas/Abaco cada 7 días, al abrirla (conserva 4, sin cifrar).
 - **Recordatorios:** botones «Hecho» y «En 10 minutos»; posponer pone la alarma en el propio teléfono.
+
+## 0.19.1: fallos vistos en uso real
+
+- Lo que escribe el programa (acuses, errores) se guarda marcado como hecho; sin la marca el modelo lo «desmentía».
+- Los errores de Claude se registran en `hub.log`; el aviso ya no culpa al saldo si no es la causa, y nunca entra texto vacío en la conversación.
+- «Sí, regístrate/anótame» confirman; «lo descarté» solo se dice si no hay otra pregunta que lo reemplace.
+- Notas con fecha y búsqueda; no se duplica un recordatorio idéntico; el resumen de trayecto no se repite en 30 minutos.
