@@ -218,6 +218,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada."), False
             if kind == "sent":
+                if gate.last_local:   # ya está hecho aquí mismo: no hay teléfono que confirme
+                    return _noted(u, say(gate.last_ok, "")), False
                 res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono
                 if res is None:
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False

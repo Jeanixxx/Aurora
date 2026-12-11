@@ -17,6 +17,7 @@ class Reminder:
     id: int
     text: str
     due: datetime
+    repeat: str | None = None   # None = una sola vez; ver scheduler.next_due
 
 
 class Store:
@@ -27,6 +28,9 @@ class Store:
             "CREATE TABLE IF NOT EXISTS reminders ("
             "id INTEGER PRIMARY KEY, text TEXT NOT NULL, due TEXT NOT NULL, done INTEGER DEFAULT 0)"
         )
+        if "repeat" not in [r[1] for r in self._db.execute("PRAGMA table_info(reminders)")]:
+            self._db.execute("ALTER TABLE reminders ADD COLUMN repeat TEXT")   # migración aditiva
+        self._db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, text TEXT NOT NULL, done_at TEXT)")
         self._db.execute("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
         if "created_at" not in [r[1] for r in self._db.execute("PRAGMA table_info(memories)")]:
             self._db.execute("ALTER TABLE memories ADD COLUMN created_at TEXT")   # migración aditiva: la base anterior sigue válida
@@ -163,24 +167,59 @@ class Store:
             return len(ids)
 
     def pending_reminders(self) -> list[Reminder]:
-        with self._lock:
-            rows = self._db.execute("SELECT id, text, due FROM reminders WHERE done = 0 ORDER BY due").fetchall()
-            return [Reminder(i, t, datetime.fromisoformat(d)) for i, t, d in rows]
+        return self._reminders("done = 0")
 
-    def add_reminder(self, text: str, due: datetime) -> int:
+    def due_reminders(self, now: datetime) -> list[Reminder]:
+        return self._reminders("done = 0 AND due <= ?", (now.isoformat(),))
+
+    def _reminders(self, where: str, args: tuple = ()) -> list[Reminder]:
         with self._lock:
-            cur = self._db.execute("INSERT INTO reminders (text, due) VALUES (?, ?)", (text, due.isoformat()))
+            rows = self._db.execute(f"SELECT id, text, due, repeat FROM reminders WHERE {where} ORDER BY due", args).fetchall()
+            return [Reminder(i, t, datetime.fromisoformat(d), r) for i, t, d, r in rows]
+
+    def reminder(self, id: int) -> Reminder | None:
+        found = self._reminders("done = 0 AND id = ?", (id,))
+        return found[0] if found else None
+
+    def add_reminder(self, text: str, due: datetime, repeat: str | None = None) -> int:
+        with self._lock:
+            cur = self._db.execute("INSERT INTO reminders (text, due, repeat) VALUES (?, ?, ?)", (text, due.isoformat(), repeat))
             self._db.commit()
             return cur.lastrowid
 
-    def due_reminders(self, now: datetime) -> list[Reminder]:
+    def update_reminder(self, id: int, text: str, due: datetime, repeat: str | None) -> None:
         with self._lock:
-            rows = self._db.execute(
-                "SELECT id, text, due FROM reminders WHERE done = 0 AND due <= ? ORDER BY due", (now.isoformat(),)
-            ).fetchall()
-            return [Reminder(i, t, datetime.fromisoformat(d)) for i, t, d in rows]
+            self._db.execute("UPDATE reminders SET text = ?, due = ?, repeat = ? WHERE id = ?", (text, due.isoformat(), repeat, id))
+            self._db.commit()
+
+    def delete_reminders(self, ids: list[int]) -> None:
+        with self._lock:
+            self._db.executemany("DELETE FROM reminders WHERE id = ?", [(i,) for i in ids])
+            self._db.commit()
 
     def mark_done(self, id: int) -> None:
         with self._lock:
             self._db.execute("UPDATE reminders SET done = 1 WHERE id = ?", (id,))
             self._db.commit()
+
+    # ---- pendientes (cosas por hacer, sin hora)
+
+    def add_task(self, text: str) -> int:
+        with self._lock:
+            cur = self._db.execute("INSERT INTO tasks (text) VALUES (?)", (text,))
+            self._db.commit()
+            return cur.lastrowid
+
+    def tasks(self) -> list[tuple[int, str]]:
+        with self._lock:
+            return self._db.execute("SELECT id, text FROM tasks WHERE done_at IS NULL ORDER BY id").fetchall()
+
+    def complete_task(self, id: int, now: datetime) -> str | None:
+        """Palomea un pendiente y devuelve su texto, o None si no existe o ya estaba hecho."""
+        with self._lock:
+            row = self._db.execute("SELECT text FROM tasks WHERE id = ? AND done_at IS NULL", (id,)).fetchone()
+            if row is None:
+                return None
+            self._db.execute("UPDATE tasks SET done_at = ? WHERE id = ?", (now.isoformat(), id))
+            self._db.commit()
+            return row[0]

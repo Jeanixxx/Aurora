@@ -27,6 +27,8 @@ SYSTEM = (
     "Si pide borrar lo que acabas de anotar, usa deshacer_abaco. "
     "Para un recordatorio o tarea con hora usa set_reminder con el texto limpio: la hora va en due_iso, no dentro del texto "
     "(«salir con 36», nunca «salir a las 6 con 36»). "
+    "Algo por hacer sin hora es un pendiente (add_task); con hora, un recordatorio; si es solo información, una nota. "
+    "Guárdalo en un solo lugar. Para cambiar, borrar o palomear, primero consulta la lista y usa el número. "
     "Si lo que oyes es una sola palabra suelta o suena a error del reconocimiento de voz, pide que lo repita en vez de adivinar. "
     "Si piden reproducir o continuar «la música de mis notificaciones» o lo que ya suena, usa media con play; "
     "play_music es solo cuando nombran artista, canción o ambiente. "
@@ -56,7 +58,7 @@ REMEMBER_NOTE = (
 
 BRIEF_PROMPT = (
     "Voy a empezar a manejar. Dame mi resumen breve (unas tres frases): la agenda de hoy, los recordatorios de hoy y mañana "
-    "(no los de días lejanos) y mensajes sin leer de personas que llegaron hoy (cada uno trae su día y hora). Ignora notificaciones de música, de apps o con texto oculto. "
+    "(no los de días lejanos), mis pendientes y mensajes sin leer de personas que llegaron hoy (cada uno trae su día y hora). Ignora notificaciones de música, de apps o con texto oculto. "
     "Usa tus herramientas, sé natural y cálida, y si no hay nada de algo no lo menciones ni digas que no tienes acceso."
 )
 

@@ -1,26 +1,91 @@
-from datetime import datetime
+import calendar
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Callable
 
 from .store import Reminder, Store
 
+STEPS = {"daily": timedelta(days=1), "weekdays": timedelta(days=1), "weekly": timedelta(weeks=1), "biweekly": timedelta(weeks=2)}
+
+
+def next_due(due: datetime, repeat: str) -> datetime:
+    """La siguiente vez que toca. «monthly:31» recuerda el día pedido: en febrero cae el 28 y en marzo vuelve al 31."""
+    if repeat.startswith("monthly:"):
+        year, month = (due.year + 1, 1) if due.month == 12 else (due.year, due.month + 1)
+        return due.replace(year=year, month=month, day=min(int(repeat.split(":")[1]), calendar.monthrange(year, month)[1]))
+    out = due + STEPS[repeat]
+    while repeat == "weekdays" and out.weekday() >= 5:
+        out += timedelta(days=1)
+    return out
+
+
+def _after(due: datetime, repeat: str, now: datetime) -> datetime:
+    """Avanza hasta la primera vez posterior a [now]: lo perdido suena una vez, no todas juntas."""
+    out = next_due(due, repeat)
+    while out <= now:
+        out = next_due(out, repeat)
+    return out
+
 
 class Scheduler:
-    def __init__(self, store: Store, notify: Callable[[Reminder, Callable[[], None]], None]):
+    def __init__(self, store: Store, notify: Callable[[Reminder, Callable[[], None]], None],
+                 now: Callable[[], datetime] = datetime.now):
         """notify(recordatorio, entregado): llama a entregado() cuando el teléfono de verdad lo tenga."""
         self._store = store
         self._notify = notify
-        self._sent: set[int] = set()   # ya encolados en esta corrida; si el hub se reinicia, se vuelven a mandar
+        self._now = now
+        self._sent: set[tuple[int, datetime]] = set()   # ya encolados en esta corrida; tras reiniciar se mandan otra vez
 
-    def schedule(self, text: str, due: datetime) -> int:
-        return self._store.add_reminder(text, due)
+    def _first(self, due: datetime, repeat: str | None) -> datetime:
+        """Un recordatorio que se repite empieza en su siguiente vez, no sonando de inmediato por una hora ya pasada."""
+        if repeat is None:
+            return due
+        if repeat == "weekdays" and due.weekday() >= 5:
+            due = next_due(due, repeat)
+        return due if due >= self._now() else _after(due, repeat, self._now())
+
+    def schedule(self, text: str, due: datetime, repeat: str | None = None) -> int:
+        if repeat == "monthly":
+            repeat = f"monthly:{due.day}"
+        return self._store.add_reminder(text, self._first(due, repeat), repeat)
+
+    def edit(self, id: int, text: str | None = None, due: datetime | None = None, repeat: str | None = None) -> bool:
+        """Cambia solo lo que se indique; repeat="none" deja de repetirlo."""
+        r = self._store.reminder(id)
+        if r is None:
+            return False
+        rule = r.repeat if repeat is None else None if repeat == "none" else repeat
+        when = due or r.due
+        if rule == "monthly" or (rule and rule.startswith("monthly:") and due):
+            rule = f"monthly:{when.day}"
+        self._store.update_reminder(id, text or r.text, self._first(when, rule), rule)
+        return True
+
+    def get(self, id: int) -> Reminder | None:
+        return self._store.reminder(id)
+
+    def delete(self, ids: list[int]) -> None:
+        self._store.delete_reminders(ids)
 
     def tick(self, now: datetime) -> int:
-        due = [r for r in self._store.due_reminders(now) if r.id not in self._sent]
+        due = [r for r in self._store.due_reminders(now) if (r.id, r.due) not in self._sent]
         for r in due:
-            self._notify(r, partial(self._store.mark_done, r.id))
-            self._sent.add(r.id)
+            self._sent.add((r.id, r.due))
+            try:
+                self._notify(r, partial(self._delivered, r.id, r.due))
+            except Exception:
+                self._sent.discard((r.id, r.due))
+                raise
         return len(due)
+
+    def _delivered(self, id: int, due: datetime) -> None:
+        r = self._store.reminder(id)
+        if r is None or r.due != due:   # lo borraron o le cambiaron la hora mientras viajaba
+            return
+        if r.repeat is None:
+            self._store.mark_done(id)
+        else:
+            self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(self._now(), r.due)), r.repeat)
 
     def pending(self) -> list[Reminder]:
         return self._store.pending_reminders()

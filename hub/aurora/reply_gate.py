@@ -16,7 +16,8 @@ _SEND = {"envíalo", "envialo", "mándalo", "mandalo", "envía", "envia", "manda
 _CALL = {"llama", "llámala", "llamala", "llámalo", "llamalo", "llamar", "márcale", "marcale"}
 _NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "registralo", "registra", "apúntalo", "apuntalo",
          "apunta", "guárdalo", "guardalo"}
-_UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo"}
+_UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo",
+         "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos"}
 _ACTIONS = _SEND | _CALL | _NOTE | _UNDO
 # cada acción solo se confirma con SUS verbos: «llámala» ante «¿La envío?» no envía el mensaje (pide otra cosa)
 _VERBS = {"send": _SEND, "call": _CALL, "note": _NOTE, "undo": _UNDO, "": set()}
@@ -43,6 +44,7 @@ class Draft:
     reasked: bool = False   # ya se le pidió aclarar una vez: la segunda respuesta confusa descarta el borrador
     verb: str = "send"   # "send" (mensaje), "call" (llamada), "note"/"undo" (Ábaco) o "" (otra acción): qué verbos cuentan como sí
     wait: float = 0.0    # cuánto esperar el acuse, si la acción tarda más que lo normal (0 = lo normal)
+    local: bool = False  # se hace dentro del hub: no hay acuse del teléfono que esperar
 
 
 class ReplyGate:
@@ -53,6 +55,7 @@ class ReplyGate:
         self.last_run_id: str | None = None   # orden de la última acción confirmada, para esperar su acuse
         self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"   # str o función(detalle) → str (ver say)
         self.last_wait = 0.0
+        self.last_local = False
         self.last_learn: Callable[[str], None] | None = None
 
     def _free(self) -> None:
@@ -67,10 +70,10 @@ class ReplyGate:
         return f"Para {chat}: {text}. ¿La envío?"
 
     def propose(self, question: str, run: Callable[[], str], ok: Say = "Hecho.", fail: Say = "No pude hacerlo",
-                learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0) -> str:
+                learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0, local: bool = False) -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
         self._free()
-        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait), self._clock()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait, local=local), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -112,6 +115,7 @@ class ReplyGate:
         if kind == "yes":
             self.last_ok, self.last_fail, self.last_wait = d.ok, d.fail, d.wait
             self.last_learn = d.learn
+            self.last_local = d.local
             if d.run is not None:
                 self.last_run_id = d.run()
             else:

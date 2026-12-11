@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.16.1)
+# Aurora: mapa del proyecto (versión 0.17.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -155,3 +155,6 @@ Detalle y pendientes en `docs/superpowers/audits/2026-12-10-full-audit-0.16.1.md
 - El hub ya no sirve `/docs`, protege la bandeja con candado, recorta campos largos y deja bitácora en `hub/hub.log`.
 - App: la conversación larga se sigue pintando, contraseña oculta, dirección autocompletada, respuestas a lo que ya estaba en la barra, mejoras de TalkBack.
 - Pruebas del hub: `pip install -e .[dev]` y `python -m pytest` desde `hub/`.
+
+## 0.17.0: recordatorios y pendientes
+Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con confirmación local, sin acuse del teléfono) y pendientes (`add_task`, `list_tasks`, `complete_task`). Diseño en `docs/superpowers/specs/2026-12-11-recordatorios-pendientes-design.md`.

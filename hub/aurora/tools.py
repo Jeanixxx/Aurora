@@ -8,6 +8,8 @@ from .learning import check_fact
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 
+REPEATS = {"daily": "cada día", "weekdays": "entre semana", "weekly": "cada semana", "biweekly": "cada 2 semanas",
+           "monthly": "cada mes"}
 NOTIFICATIONS_BUDGET = 12_000   # caracteres: 200 chats largos inflarían cada petición a Claude (costo y lentitud)
 
 
@@ -56,9 +58,38 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
             out.append(f"(Hoy ya vio otras {len(seen)}; léelas con incluir_vistas solo si pregunta por lo de hoy o lo que ya vio.)")
         return "\n".join(out)
 
-    def set_reminder(text: str, due_iso: str) -> str:
-        sched.schedule(text, naive(due_iso))
-        return "Recordatorio creado."
+    def _bad_repeat(repeat: str) -> str:
+        return f"No sé repetirlo «{repeat}». Opciones: {', '.join(REPEATS)}. No guardé nada."
+
+    def set_reminder(text: str, due_iso: str, repeat: str = "") -> str:
+        if repeat in ("", "none"):
+            repeat = None
+        elif repeat not in REPEATS:
+            return _bad_repeat(repeat)
+        sched.schedule(text, naive(due_iso), repeat)
+        return f"Recordatorio creado{', se repite ' + REPEATS[repeat] if repeat else ''}."
+
+    def edit_reminder(id: int, text: str = "", due_iso: str = "", repeat: str = "") -> str:
+        if repeat and repeat != "none" and repeat not in REPEATS:
+            return _bad_repeat(repeat)
+        if not sched.edit(int(id), text.strip() or None, naive(due_iso) if due_iso else None, repeat or None):
+            return f"No hay un recordatorio pendiente #{id}. Usa list_reminders para ver los números."
+        return f"Cambiado: {_reminder(sched.get(int(id)))}"
+
+    def delete_reminders(ids: list) -> str:
+        found = [r for r in (sched.get(int(i)) for i in dict.fromkeys(ids)) if r is not None]
+        if not found:
+            return "No encontré esos recordatorios. Usa list_reminders para ver los números."
+        what = f"el recordatorio «{found[0].text}»" if len(found) == 1 else \
+            f"{len(found)} recordatorios ({', '.join(dict.fromkeys(r.text for r in found))[:200]})"
+        # borrar no se deshace: solo se PROPONE y lo hace el sí del usuario
+        q = gate.propose(f"¿Borro {what}?", lambda: sched.delete([r.id for r in found]),
+                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True)
+        return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
+
+    def _reminder(r) -> str:
+        every = f" (se repite {REPEATS[r.repeat.split(':')[0]]})" if r.repeat else ""
+        return f"#{r.id} {r.due:%Y-%m-%d %H:%M} {r.text}{every}"
 
     def add_event(title: str, start_iso: str, end_iso: str) -> str:
         cal.add_event(title, naive(start_iso), naive(end_iso))
@@ -71,7 +102,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
         items = sched.pending()
         if not items:
             return "No hay recordatorios pendientes."
-        return "\n".join(f"{r.due:%Y-%m-%d %H:%M} {r.text}" for r in items)
+        return "\n".join(map(_reminder, items))
 
     return [
         Tool("list_reminders", "Lista los recordatorios pendientes.", {"type": "object", "properties": {}}, list_reminders),
@@ -79,9 +110,46 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
              "Lee las notificaciones del teléfono: las pendientes (siguen en su barra, con todos los mensajes de cada chat). "
              "Con incluir_vistas también las que ya vio hoy, para «¿qué me escribieron hoy?» o «¿qué me dijo X?».",
              {"type": "object", "properties": {"incluir_vistas": {"type": "boolean"}}}, read_notifications),
-        Tool("set_reminder", "Crea un recordatorio o alarma. due_iso en ISO 8601.", obj(text=1, due_iso=1), set_reminder),
+        Tool("set_reminder", "Crea un recordatorio o alarma. due_iso en ISO 8601. repeat solo si el usuario pidió que se repita; "
+             "para dos días distintos de la semana crea un recordatorio por cada uno.",
+             {"type": "object", "properties": {"text": {"type": "string"}, "due_iso": {"type": "string"},
+                                               "repeat": {"type": "string", "enum": list(REPEATS)}},
+              "required": ["text", "due_iso"]}, set_reminder),
+        Tool("edit_reminder", "Cambia un recordatorio por su número (de list_reminders): texto, hora o repetición. Manda solo lo que cambia; "
+             "repeat=none deja de repetirlo.",
+             {"type": "object", "properties": {"id": {"type": "integer"}, "text": {"type": "string"}, "due_iso": {"type": "string"},
+                                               "repeat": {"type": "string", "enum": [*REPEATS, "none"]}},
+              "required": ["id"]}, edit_reminder),
+        Tool("delete_reminders", "Borra uno o varios recordatorios por sus números (de list_reminders), con una sola confirmación. "
+             "Solo si el usuario lo pidió.",
+             {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
+             delete_reminders),
         Tool("add_event", "Agenda una cita. Fechas en ISO 8601.", obj(title=1, start_iso=1, end_iso=1), add_event),
         Tool("draft_reply", "Prepara un borrador; el usuario debe confirmar antes de enviarse.", obj(chat=1, text=1), draft_reply),
+    ]
+
+
+def task_tools(store, now: Callable[[], datetime] = datetime.now) -> list[Tool]:
+    """Pendientes: cosas por hacer sin hora fija (con hora es un recordatorio; si es solo información, una nota)."""
+    by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+
+    def add_task(text: str) -> str:
+        if not text.strip():
+            return "No entendí el pendiente; pregúntale cuál es."
+        store.add_task(text.strip()[:300])
+        return "Lo puse en tus pendientes."
+
+    def list_tasks() -> str:
+        return "\n".join(f"#{i} {t}" for i, t in store.tasks()) or "No hay pendientes."
+
+    def complete_task(id: int) -> str:
+        text = store.complete_task(int(id), now())
+        return f"Hecho: {text}" if text else f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
+
+    return [
+        Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer y no tiene hora.", obj(text=1), add_task),
+        Tool("list_tasks", "Lista los pendientes sin hacer, con su número.", {"type": "object", "properties": {}}, list_tasks),
+        Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks).", by_id, complete_task),
     ]
 
 
@@ -120,7 +188,7 @@ def memory_tools(store) -> list[Tool]:
         return "\n".join(notes) if notes else "No tienes notas."
 
     return [
-        Tool("add_note", "Anota una idea, tarea o pendiente suelto que el usuario dicta en voz alta.", obj(text=1), add_note),
+        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder.", obj(text=1), add_note),
         Tool("read_notes", "Lee las últimas notas del usuario.", {"type": "object", "properties": {}}, read_notes),
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),
         Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto.", obj(text=1), forget),
