@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable
 
+from .clean import local_time
 from .codes import HIDDEN, has_code
 from .config import Config
 
@@ -23,7 +24,8 @@ def _scrub(n: Notification) -> Notification:
     """Sin códigos de verificación, ni en el texto ni en el título."""
     text = HIDDEN if has_code(n.text) else n.text
     chat = HIDDEN if has_code(n.chat) else n.chat
-    return n if (text, chat) == (n.text, n.chat) else replace(n, text=text, chat=chat)
+    ts = local_time(n.ts)
+    return n if (text, chat, ts) == (n.text, n.chat, n.ts) else replace(n, text=text, chat=chat, ts=ts)
 
 
 class Inbox:

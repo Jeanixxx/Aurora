@@ -91,10 +91,14 @@ class Scheduler:
         r = self._store.reminder(id)
         if r is None or r.due != due:   # lo borraron o le cambiaron la hora mientras viajaba
             return
-        if r.repeat is None:
+        try:
+            following = None if r.repeat is None else _after(r.due, r.repeat, max(self._now(), r.due))
+        except (OverflowError, ValueError):   # ya no hay siguiente en el calendario
+            following = None
+        if following is None:
             self._store.mark_done(id)
         else:
-            self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(self._now(), r.due)), r.repeat)
+            self._store.update_reminder(id, r.text, following, r.repeat)
 
     # ---- alarmas dentro del teléfono: suenan aunque la PC esté apagada
 

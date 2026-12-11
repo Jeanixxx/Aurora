@@ -9,12 +9,14 @@ from datetime import datetime, timedelta
 
 import time
 
-from fastapi.responses import StreamingResponse
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
 from .bank import detect_charge
+from .clean import local_time, text as clean_text
 from .codes import has_code
 from .finance import money
 from .connectors import Connector
@@ -33,12 +35,29 @@ def strip_wake(text: str) -> str:
     return rest or text
 
 
-class NotificationIn(BaseModel):
+MAX_ID = 2**62   # más grande no cabe en la base
+
+
+class Incoming(BaseModel):
+    """Base de todo lo que llega: los textos se limpian antes de validarlos."""
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _clean(cls, v):
+        return clean_text(v)
+
+
+class NotificationIn(Incoming):
     app: str = Field(max_length=200)
     chat: str | None = Field(default=None, max_length=300)
     text: str | None = Field(default=None, max_length=4000)
     key: str = Field(max_length=500)
     ts: datetime
+
+    @field_validator("ts")
+    @classmethod
+    def _local(cls, v):
+        return local_time(v)
 
     # un título o mensaje larguísimo se recorta: rechazarlo tumbaba la sincronización de TODA la barra, cada minuto
     @field_validator("chat", mode="before")
@@ -52,33 +71,33 @@ class NotificationIn(BaseModel):
         return "…" + v[-3999:] if isinstance(v, str) and len(v) > 4000 else v   # lo más reciente va al final
 
 
-class SyncIn(BaseModel):
+class SyncIn(Incoming):
     items: list[NotificationIn] = Field(max_length=300)
     muted: list[str] = Field(default_factory=list, max_length=500)   # apps que pediste no leer
 
 
-class SeenIn(BaseModel):
+class SeenIn(Incoming):
     key: str = Field(max_length=500)
 
 
 BRIEF_AGAIN = 30 * 60   # segundos
 
 
-class AlarmIn(BaseModel):
-    id: int
+class AlarmIn(Incoming):
+    id: int = Field(ge=0, le=MAX_ID)
     due: str = Field(max_length=40)
 
 
-class AlarmsIn(BaseModel):
+class AlarmsIn(Incoming):
     items: list[AlarmIn] = Field(max_length=300)
 
 
-class Utterance(BaseModel):
+class Utterance(Incoming):
     text: str = Field(min_length=1, max_length=2000)
     voice: bool = False  # la respuesta se leerá en voz alta
 
 
-class ResultIn(BaseModel):
+class ResultIn(Incoming):
     id: str
     ok: bool
     detail: str = Field(default="", max_length=600_000)  # la copia de Ábaco viaja aquí
@@ -110,6 +129,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     # sin /docs ni /openapi.json: FastAPI los sirve SIN pasar por la contraseña
     api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
+
+    @api.exception_handler(RequestValidationError)
+    def bad_request(request: Request, exc: RequestValidationError):
+        # sin repetir lo recibido: devolverlo tumbaba la respuesta (NaN, caracteres sueltos) y podía traer datos privados
+        return JSONResponse({"detail": "pedido inválido"}, status_code=422)
 
     @api.get("/ping")
     def ping():
@@ -232,11 +256,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             return {"facts": store.memory_items(), "habits": store.habits()}
 
         @api.delete("/learned/facts/{item_id}")
-        def forget_fact(item_id: int):
+        def forget_fact(item_id: int = Path(ge=0, le=MAX_ID)):
             return {"deleted": store.forget_memory_id(item_id)}
 
         @api.delete("/learned/habits/{item_id}")
-        def forget_habit(item_id: int):
+        def forget_habit(item_id: int = Path(ge=0, le=MAX_ID)):
             return {"deleted": store.forget_habit_id(item_id)}
 
         @api.delete("/learned")

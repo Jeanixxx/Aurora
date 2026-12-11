@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 import uuid
@@ -67,7 +68,10 @@ class Outbox:
             self._q.clear()
             delivered = [self._delivery.pop(c["id"]) for c in out if c["id"] in self._delivery]
         for done in delivered:
-            done()
+            try:
+                done()
+            except Exception:   # la cola ya se vació: si esto escapa, se pierden todas las órdenes
+                logging.exception("no pude marcar una orden como entregada")
         return out
 
     def report(self, cid: str, ok: bool, detail: str) -> bool:

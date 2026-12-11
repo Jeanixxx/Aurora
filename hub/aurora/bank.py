@@ -7,7 +7,7 @@ BANK_APPS = ("bancomer", "bbva", "santander", "banorte", "banamex", "hsbc", "nu.
 _CHARGE = re.compile(r"\b(compra|cargo|pagaste|compraste|retiro|retiraste|pago realizado)\b", re.IGNORECASE)
 _NOT = re.compile(r"rechazad|declinad|no pasó|recibiste|abono|dep[oó]sito|devoluci|reembolso|promoci|oferta|\bhasta\b|"
                   r"meses sin intereses|te prestamos", re.IGNORECASE)
-_AMOUNT = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)")
+_AMOUNT = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,9}(?:\.\d{1,2})?)(?!\d)")   # completo: «$4500» no es 450
 _SHOP = re.compile(r"\ben\s+([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][\w&.'* -]{1,30}?)(?=\s+(?:con|el|por|a las)\b|[.,;:!]|$)")
 
 

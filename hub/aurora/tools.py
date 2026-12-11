@@ -26,6 +26,18 @@ def _newest(lines: list[str], budget: int) -> list[str]:
     return note + kept[::-1]
 
 
+def _first(lines: list[str], budget: int) -> str:
+    """Las primeras líneas que caben (lo más próximo); avisa cuántas quedaron fuera."""
+    kept, used = [], 0
+    for line in lines:
+        if kept and used + len(line) > budget:
+            kept.append(f"(Hay {len(lines) - len(kept)} más que no caben aquí.)")
+            break
+        kept.append(line[:budget])
+        used += len(line)
+    return "\n".join(kept)
+
+
 @dataclass
 class Tool:
     name: str
@@ -66,6 +78,8 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
             repeat = None
         elif repeat not in REPEATS:
             return _bad_repeat(repeat)
+        if not text.strip():
+            return "Falta de qué es el recordatorio. Pregúntale al usuario qué debe recordarle."
         sched.schedule(text, naive(due_iso), repeat)
         return f"Recordatorio creado{', se repite ' + REPEATS[repeat] if repeat else ''}."
 
@@ -102,7 +116,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
         items = sched.pending()
         if not items:
             return "No hay recordatorios pendientes."
-        return "\n".join(map(_reminder, items))
+        return _first(list(map(_reminder, items)), NOTIFICATIONS_BUDGET)
 
     return [
         Tool("list_reminders", "Lista los recordatorios pendientes.", {"type": "object", "properties": {}}, list_reminders),
@@ -140,7 +154,7 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now) -> list[Tool]:
         return "Lo puse en tus pendientes."
 
     def list_tasks() -> str:
-        return "\n".join(f"#{i} {t}" for i, t in store.tasks()) or "No hay pendientes."
+        return _first([f"#{i} {t}" for i, t in store.tasks()], NOTIFICATIONS_BUDGET) or "No hay pendientes."
 
     def complete_task(id: int) -> str:
         text = store.complete_task(int(id), now())
@@ -185,7 +199,7 @@ def memory_tools(store) -> list[Tool]:
 
     def read_notes(buscar: str = "") -> str:
         notes = store.notes(find=buscar)
-        return "\n".join(notes) if notes else "No hay notas con eso." if buscar else "No tienes notas."
+        return "\n".join(_newest(notes, NOTIFICATIONS_BUDGET)) if notes else "No hay notas con eso." if buscar else "No tienes notas."
 
     return [
         Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto.", obj(text=1), add_note),
