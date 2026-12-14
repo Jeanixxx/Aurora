@@ -2,12 +2,13 @@
 #   1. Baja la última versión del código (git pull).
 #   2. Cierra el hub viejo y arranca el nuevo (con la tarea automática si la instalaste; si no, en otra ventana).
 #   3. Comprueba que el hub responde.
-#   4. Descarga el APK más nuevo de Aurora (y de Ábaco con -ConAbaco). Si el teléfono está conectado con adb,
+#   4. Descarga el APK más nuevo de Aurora (y de Ábaco con -ConAbaco, de Eureka con -ConEureka <enlace>). Si el teléfono está conectado con adb,
 #      lo instala encima; si no, lo deja en tu carpeta Descargas.
 # Nunca desinstala nada: si Android pide desinstalar (cambio de firma), se detiene y te dice qué hacer, porque
 # desinstalar Ábaco borraría tus datos.
 param(
     [switch]$ConAbaco,      # también descarga/instala Ábaco
+    [string]$ConEureka,     # también descarga/instala Eureka: pásale el enlace de su APK (ej. -ConEureka https://.../eureka.apk)
     [switch]$SinTelefono    # solo actualiza el hub
 )
 $ErrorActionPreference = "Stop"
@@ -109,5 +110,6 @@ function Instalar($nombre, $url, $archivo) {
 
 Instalar "Aurora" $auroraApk "aurora.apk"
 if ($ConAbaco) { Instalar "Ábaco" $abacoApk "abaco.apk" }
+if ($ConEureka) { Instalar "Eureka" $ConEureka "eureka.apk" }
 Write-Host ""
 Bien "Listo."

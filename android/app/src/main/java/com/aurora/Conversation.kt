@@ -12,6 +12,7 @@ object Conversation {
 
     fun add(m: Msg) {
         synchronized(this) { items.add(m); added++; if (items.size > 200) items.removeAt(0) }
+        ChatArchive.append(m)   // la pantalla solo conserva 200; el archivo, todo
         onAdd?.invoke()
     }
     @Synchronized fun all(): List<Msg> = items.toList()

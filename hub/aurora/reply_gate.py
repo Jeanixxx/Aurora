@@ -46,6 +46,7 @@ class Draft:
     verb: str = "send"   # "send" (mensaje), "call" (llamada), "note"/"undo" (Ábaco) o "" (otra acción): qué verbos cuentan como sí
     wait: float = 0.0    # cuánto esperar el acuse, si la acción tarda más que lo normal (0 = lo normal)
     local: bool = False  # se hace dentro del hub: no hay acuse del teléfono que esperar
+    screen: str = ""     # ventana de la app que conviene enseñar cuando se haga (ver screens.py)
 
 
 class ReplyGate:
@@ -57,6 +58,7 @@ class ReplyGate:
         self.last_ok, self.last_fail = "Enviado.", "No pude enviarlo"   # str o función(detalle) → str (ver say)
         self.last_wait = 0.0
         self.last_local = False
+        self.last_screen = ""
         self.last_learn: Callable[[str], None] | None = None
 
     def _free(self) -> None:
@@ -71,10 +73,11 @@ class ReplyGate:
         return f"Para {chat}: {text}. ¿La envío?"
 
     def propose(self, question: str, run: Callable[[], str], ok: Say = "Hecho.", fail: Say = "No pude hacerlo",
-                learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0, local: bool = False) -> str:
+                learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0, local: bool = False,
+                screen: str = "") -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
         self._free()
-        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait, local=local), self._clock()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait, local=local, screen=screen), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -120,6 +123,7 @@ class ReplyGate:
             self.last_ok, self.last_fail, self.last_wait = d.ok, d.fail, d.wait
             self.last_learn = d.learn
             self.last_local = d.local
+            self.last_screen = d.screen
             if d.run is not None:
                 self.last_run_id = d.run()
             else:

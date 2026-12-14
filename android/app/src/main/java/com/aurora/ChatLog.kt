@@ -120,42 +120,60 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         column.removeView(t.view)
     }
 
+    /** La línea que Aurora está «cantando» ahora (null al terminar): la ventana en la que estés puede mostrarla como subtítulo. */
+    var onLine: ((String?) -> Unit)? = null
+    private var lyric: Runnable? = null
+    private var lastAurora: TextView? = null
+
+    /** Las respuestas de Aurora se leen como la letra de una canción: línea por línea, la actual brilla y lo dicho queda firme. */
     fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false) {
+        lastAurora?.animate()?.alpha(0.5f)?.setDuration(300)?.start()   // lo anterior se aparta para que lo nuevo sea lo importante
         val tv = TextView(ctx).apply {
             if (announce) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            textSize = 18f
+            textSize = 22f
+            gravity = Gravity.CENTER
             setTextColor(if (ok) Palette.ink else Palette.warnText)
-            setLineSpacing(0f, 1.25f)
-            typeface = ui.light
+            setLineSpacing(0f, 1.35f)
+            typeface = ui.serif
             setTextIsSelectable(true)
-            setPadding(ui.dp(2), ui.dp(8), ui.dp(28), ui.dp(8))
+            setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(14))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             translationY = ui.dp(8).toFloat()
         }
         column.addView(tv)
+        lastAurora = tv
         tv.animate().translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
-        if (animate) typewrite(tv, text) else tv.text = text
+        sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate)
     }
 
-    /** Escribe el texto de a poco. El texto completo ya está puesto (solo se oculta el final), así no se reacomoda. */
-    private fun typewrite(tv: TextView, full: String) {
-        tv.text = full
+    /** Pone una línea por renglón. Con animación, cada una se enciende a su tiempo; sin ella, todas quedan firmes. */
+    private fun sing(tv: TextView, full: String, color: Int, animate: Boolean) {
+        lyric?.let { tv.removeCallbacks(it) }
+        val lines = LyricsText.lines(full).ifEmpty { listOf(full) }
+        tv.text = lines.joinToString("\n")
         val sp = tv.text as? Spannable
-        if (!ValueAnimator.areAnimatorsEnabled() || full.length < 4 || sp == null) {
-            scrollToEnd()
-            return
-        }
-        val hide = ForegroundColorSpan(android.graphics.Color.TRANSPARENT)
-        sp.setSpan(hide, 0, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        ValueAnimator.ofInt(0, full.length).apply {
-            duration = (full.length * 14L).coerceIn(350L, 1600L)
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                val n = it.animatedValue as Int
-                if (n >= full.length) sp.removeSpan(hide) else sp.setSpan(hide, n, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-                scrollToEnd()
+        if (!animate || !ValueAnimator.areAnimatorsEnabled() || sp == null || lines.size == 0) { scrollToEnd(); return }
+        val starts = lines.runningFold(0) { at, l -> at + l.length + 1 }
+        val said = ForegroundColorSpan(color)
+        val now = ForegroundColorSpan(Palette.lilac)
+        val next = ForegroundColorSpan(Palette.alpha(Palette.mist, 140))
+        fun show(i: Int) {
+            if (i >= lines.size) {
+                sp.removeSpan(said); sp.removeSpan(now); sp.removeSpan(next)
+                onLine?.invoke(null)
+                return
             }
-            start()
+            // lo ya dicho en tinta, la línea actual con un tono de aurora, lo que falta apagado
+            val end = starts[i] + lines[i].length
+            sp.setSpan(said, 0, starts[i], Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(now, starts[i], end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (end + 1 < sp.length) sp.setSpan(next, end + 1, sp.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) else sp.removeSpan(next)
+            onLine?.invoke(lines[i])
+            scrollToEnd()
+            val step = Runnable { show(i + 1) }
+            lyric = step
+            tv.postDelayed(step, LyricsText.millis(lines[i]))
         }
+        show(0)
     }
 }

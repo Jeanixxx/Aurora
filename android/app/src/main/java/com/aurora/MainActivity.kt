@@ -26,6 +26,10 @@ import org.json.JSONObject
  */
 class MainActivity : Activity() {
     companion object {
+        private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Recordatorios", "Pendientes", "Notas", "Lo que sé de ti")
+        private const val CHAT = 1
+        private val WINDOWS = mapOf("reminders" to 3, "tasks" to 4, "notes" to 5, "learned" to 6)
+
         /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
         @Volatile var visible = false
     }
@@ -35,7 +39,15 @@ class MainActivity : Activity() {
     private lateinit var chat: ChatLog
     private lateinit var composer: Composer
     private lateinit var connections: ConnectionsPanel
-    private lateinit var today: TodayCard
+    private lateinit var todayPage: TodayPage
+    private lateinit var pager: Pager
+    private lateinit var indicator: PageIndicator
+    private lateinit var carPage: CarPage
+    private lateinit var caption: TextView
+    private lateinit var reminders: ListPage
+    private lateinit var tasks: ListPage
+    private lateinit var notes: ListPage
+    private lateinit var learned: ListPage
     private lateinit var confirm: ConfirmBar
     private lateinit var headerOrb: AuroraOrb
     private lateinit var subtitle: TextView
@@ -63,6 +75,7 @@ class MainActivity : Activity() {
             else -> OrbState.IDLE to "Lista"
         }
         headerOrb.state = state
+        carPage.render(CarVoiceService.running)
         stage.orb.state = state
         if (subtitle.text.toString() == label) return
         subtitle.animate().alpha(0f).setDuration(110).withEndAction {
@@ -97,7 +110,6 @@ class MainActivity : Activity() {
         val said = text.trim()
         if (said.isEmpty()) return
         confirm.hide()
-        today.collapse()
         hideStage()
         syncConversation()
         val msg = chat.addUser(said)
@@ -121,6 +133,7 @@ class MainActivity : Activity() {
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 chat.addAurora(reply, r.ok, announce = !speak)
+                json?.optString("show")?.takeIf { it.isNotEmpty() }?.let { showWindow(it) }
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
@@ -128,9 +141,28 @@ class MainActivity : Activity() {
                 }
                 if (asksYesNo) confirm.show()
                 refreshOrb()
-                today.refresh()
             }
         }
+    }
+
+    /** Aurora habló de pendientes, recordatorios o notas, o cambió uno: se abre su ventana con la animación y, si no la tocas, vuelve al chat. */
+    private fun showWindow(name: String) {
+        val index = WINDOWS[name] ?: return
+        val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; else -> learned }
+        val arrived = System.currentTimeMillis()
+        pager.goTo(index)
+        pager.postDelayed({ page.refresh(play = true) }, 420)
+        pager.postDelayed({ if (pager.index == index && pager.lastTouch < arrived) pager.goTo(CHAT) }, 5500)
+    }
+
+    private fun refreshPages() {
+        todayPage.refresh()
+        listOf(reminders, tasks, notes, learned).forEach { it.refresh() }
+    }
+
+    private fun copyChat() {
+        val saved = ChatExport.copyAll(this)
+        android.widget.Toast.makeText(this, saved, android.widget.Toast.LENGTH_LONG).show()
     }
 
     /** Pinta lo que el modo coche conversó mientras la pantalla no lo mostraba. */
@@ -200,13 +232,47 @@ class MainActivity : Activity() {
         AuroraVoice.init(this)
         AuroraVoice.onSpeaking = { on -> runOnUiThread { speaking = on; refreshOrb() } }
 
-        connections = ConnectionsPanel(this, ui) { refreshOrb() }
+        connections = ConnectionsPanel(this, ui, onCopyChat = { copyChat() }) { refreshOrb() }
         chat = ChatLog(this, ui)
         stage = WelcomeStage(this, ui) { text, sendNow -> if (sendNow) send(text, false) else composer.prefill(text) }
         chat.column.addView(stage.view)
         composer = Composer(this, ui, onSend = { send(it, false) }, onMic = { listen() })
 
-        today = TodayCard(this, ui)
+        todayPage = TodayPage(this, ui)
+        reminders = ListPage(this, ui, "Recordatorios", "Lo que viene", "/reminders/upcoming",
+            "No tienes recordatorios próximos. Dime «recuérdame…» y aparecerá aquí.", PageData::reminders)
+        tasks = ListPage(this, ui, "Pendientes", "Lo que falta por hacer", "/tasks",
+            "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí.", PageData::tasks)
+        notes = ListPage(this, ui, "Notas", "Lo que me pediste anotar", "/notes",
+            "Aún no hay notas. Dime «anótame que…» y aparecerá aquí.", PageData::notes)
+        learned = ListPage(this, ui, "Lo que sé de ti", "Lo que guardé o aprendí; tú decides qué se queda", "/learned",
+            "Todavía no sé nada tuyo. Lo que me pidas recordar aparecerá aquí.", PageData::learned) { total ->
+            android.app.AlertDialog.Builder(this).setMessage(LearnedText.confirmAll(total))
+                .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { runOnUiThread { learned.refresh(play = true) } } }
+                .setNegativeButton("Cancelar", null).show()
+        }
+        carPage = CarPage(this, ui) { connections.toggleCar() }
+        caption = TextView(this).apply {
+            textSize = 18f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(Palette.ink); visibility = View.GONE
+            setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(4))
+        }
+        indicator = PageIndicator(this, ui, TITLES) { pager.goTo(it) }
+        val chatPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(chat.scroll)
+            addView(confirm.view)
+            addView(composer.view)
+        }
+        pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, reminders.view, tasks.view, notes.view, learned.view)) { i ->
+            indicator.select(i)
+            if (i == CHAT) caption.visibility = View.GONE
+            else (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(pager.windowToken, 0)
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
+        // la línea que Aurora está diciendo se ve como subtítulo en cualquier ventana que no sea el chat
+        chat.onLine = { line ->
+            caption.text = line.orEmpty()
+            caption.visibility = if (line == null || pager.index == CHAT) View.GONE else View.VISIBLE
+        }
         confirm = ConfirmBar(this, ui, onYes = { send("sí", false) }, onNo = { send("no", false) },
             onChange = { composer.prefill("") })   // lo que escribas reemplaza lo propuesto
 
@@ -219,22 +285,22 @@ class MainActivity : Activity() {
             }
             addView(header())
             addView(connections.panel)
-            addView(today.view)
-            addView(chat.scroll)
-            addView(confirm.view)
-            addView(composer.view)
+            addView(indicator)
+            addView(pager)
+            addView(caption)
         }
+        pager.goTo(CHAT, smooth = false)
 
         blobs.add(blob(Palette.mint, 340, -110, 30))
         blobs.add(blob(Palette.lilac, 380, 110, 230))
         blobs.add(blob(Palette.peach, 320, -70, 520))
-        setContentView(
-            FrameLayout(this).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.paper, Palette.dawn))
-                blobs.forEach { addView(it) }
-                addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            },
-        )
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.paper, Palette.dawn))
+            blobs.forEach { addView(it) }
+            addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        setContentView(root)
+        if (savedInstanceState == null) Splash(this, ui).play(root)   // solo al abrir la app, no al girar la pantalla
     }
 
     // ---------------------------------------------------------------- voz
@@ -326,7 +392,7 @@ class MainActivity : Activity() {
         syncConversation()
         refreshOrb()
         connections.refresh()
-        today.refresh()
+        refreshPages()
         chat.column.postDelayed({ connections.refreshVoice() }, 1500) // el motor de voz tarda un momento en listar sus voces
         // Los destellos de fondo se mueven muy despacio, como luz que se desplaza; se pausan fuera de pantalla.
         if (ValueAnimator.areAnimatorsEnabled() && drift.isEmpty()) {

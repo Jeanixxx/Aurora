@@ -97,6 +97,7 @@ class AuroraListener : NotificationListenerService() {
             "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
             "media" -> PhoneActions.media(ctx, c.getString("action"))
+            "idea" -> EurekaWriter.capture(ctx, c.getString("id"), c.getString("text"))   // ya confirmada por el usuario en el hub
             "agenda" -> CalendarReader.read(ctx, c.optInt("days", 1))
             "abaco" -> AbacoReader.read(ctx)   // solo lectura de la copia que Ábaco comparte
             // ya confirmadas por el usuario en el hub; Ábaco vuelve a validar y responde qué pasó

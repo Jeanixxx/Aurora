@@ -201,3 +201,12 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - Los errores internos del servidor ahora sí quedan en `hub.log`.
 - «Olvida todo» borra también la conversación en curso.
 - «Hoy» se pliega al enviar un mensaje; el dictado reintenta leer contactos si aún no había permiso.
+
+## 0.21.0: ventanas, letra, entrada, Eureka
+
+- La app es un deslizador de ventanas (`Pager`): Modo coche · Chat · Hoy · Recordatorios · Pendientes · Notas · Lo que sé de ti. `Hoy` ya no ocupa el chat.
+- `/utterance` devuelve `show` (tasks, reminders, notes, learned) según las herramientas usadas (`screens.py`) o la acción confirmada; la app abre esa ventana, anima lo agregado/quitado (`ListDiff`) y vuelve al chat si no se toca.
+- Las respuestas de Aurora se muestran como letra (`LyricsText`); la línea actual sale como subtítulo en las demás ventanas.
+- `ChatArchive`: todo el chat se guarda solo en el teléfono; «Copiar todo el chat» (panel de Conexiones) lo copia o, si es enorme, lo deja en Descargas/Aurora.
+- Ofertas proactivas (`insights.py`): además de cargos del banco, entregas, rendimiento y trabajo. Solo ofrecen; hacerlo pide «sí». Apagables con el ajuste `proactive_offers`=0.
+- Eureka: `guardar_idea` (con `ReplyGate`) → orden `idea` → `EurekaWriter`; `EurekaBridge` (Messenger) verifica paquete + huella (`-PeurekaSha256`, sin ella rechaza a todos) y consulta `POST /eureka/propose` (`eureka.py`: sin herramientas de acción, mapa como dato, propuesta validada).

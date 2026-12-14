@@ -133,4 +133,4 @@ def test_confirmed_delete_answers_at_once_without_waiting_for_the_phone(tmp_path
     c = make(tmp_path, client, wait=30)
     c.post("/utterance", json={"text": "recuérdame x"})
     assert c.post("/utterance", json={"text": "bórralo"}).json()["awaiting"] is True
-    assert c.post("/utterance", json={"text": "sí"}).json() == {"reply": "Listo, borrado.", "awaiting": False}
+    assert c.post("/utterance", json={"text": "sí"}).json() == {"reply": "Listo, borrado.", "awaiting": False, "show": "reminders"}

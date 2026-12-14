@@ -23,6 +23,7 @@ from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
+from .eureka import Proposer
 from .inbox import Inbox
 from .journal import Journal
 from .notion import NotionConnector
@@ -90,6 +91,7 @@ def build_app(db_path: str = "aurora.db"):
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=summaries, daemon=True).start()
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
+                      proposer=Proposer(anthropic.Anthropic(timeout=40.0, max_retries=1), cfg.model),
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
     return api["app"]
 

@@ -98,7 +98,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
             f"{len(found)} recordatorios ({', '.join(dict.fromkeys(r.text for r in found))[:200]})"
         # borrar no se deshace: solo se PROPONE y lo hace el sí del usuario
         q = gate.propose(f"¿Borro {what}?", lambda: sched.delete([r.id for r in found]),
-                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True)
+                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True, screen="reminders")
         return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
 
     def _reminder(r) -> str:

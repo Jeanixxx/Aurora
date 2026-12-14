@@ -61,6 +61,11 @@ class Agent:
         if self._history is not None:
             self._history.set_setting("conversation", json.dumps({"at": self._now().isoformat(), "turns": self._turns}, ensure_ascii=False))
 
+    def used_tools(self) -> list[str]:
+        """Las herramientas que se usaron en la última respuesta, en orden."""
+        return [b["name"] for m in self._trace if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
         self._turns.clear()

@@ -20,8 +20,10 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 29
-        versionName = "0.20.1"
+        versionCode = 30
+        versionName = "0.21.0"
+        // huella SHA-256 del certificado de Eureka (-PeurekaSha256=...); sin ella el puente rechaza a todos
+        manifestPlaceholders["eurekaSha256"] = providers.gradleProperty("eurekaSha256").orElse("").get()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // teléfonos reales; deja fuera x86 y ahorra ~20 MB
     }
     compileOptions {
@@ -35,4 +37,5 @@ dependencies {
     implementation("ai.picovoice:porcupine-android:4.0.2")
     implementation("com.alphacephei:vosk-android:0.3.75")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real
 }

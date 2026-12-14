@@ -21,7 +21,7 @@ import android.widget.TextView
  * (hub, notificaciones, calendario, micrófono, voz, palabra «Aurora», abrir apps con la pantalla apagada, Ábaco,
  * «Lo que sé de ti» y los conectores que informe el hub).
  */
-class ConnectionsPanel(private val act: Activity, private val ui: Ui, private val onChanged: () -> Unit) {
+class ConnectionsPanel(private val act: Activity, private val ui: Ui, private val onCopyChat: () -> Unit, private val onChanged: () -> Unit) {
     private class Row(val root: View, val dot: StatusDot, val status: TextView, val name: String)
 
     companion object {
@@ -145,6 +145,11 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         if (learnedBox.visibility == View.VISIBLE) refreshLearned()
     }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    // una acción, no una conexión: no cuenta en «N de M» ni lleva punto de estado
+    private val chatRow = row(Glyph.SEND, "Copiar todo el chat") { onCopyChat() }.also {
+        it.dot.visibility = View.GONE
+        it.status.text = "Toda la conversación, completa"
+    }
 
     private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
 
@@ -215,6 +220,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(overlayRow.root)
         addView(abacoRow.root)
         addView(learnedRow.root); addView(learnedBox)
+        addView(chatRow.root)
         addView(connectorRows)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
@@ -399,7 +405,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         tick()
     }
 
-    private fun toggleCar() {
+    fun toggleCar() {
         if (CarVoiceService.running) {
             CarVoiceService.stop(act)
             carToggle.postDelayed({ refreshWake(); onChanged() }, 500)

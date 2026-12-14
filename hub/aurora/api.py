@@ -11,6 +11,7 @@ import time
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,11 +19,14 @@ from .agent import Agent
 from .bank import detect_charge
 from .clean import local_time, text as clean_text
 from .codes import has_code
+from .eureka import MAX_BODY, Proposer
 from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
+from .insights import detect_insight
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
+from .screens import screen_for
 from .throttle import AuthThrottle
 
 
@@ -36,6 +40,7 @@ def strip_wake(text: str) -> str:
 
 
 MAX_ID = 2**62   # más grande no cabe en la base
+OFFER_COOLDOWN = 600.0   # segundos entre ofertas del mismo tipo
 
 
 class Incoming(BaseModel):
@@ -45,6 +50,12 @@ class Incoming(BaseModel):
     @classmethod
     def _clean(cls, v):
         return clean_text(v)
+
+
+class EurekaIn(Incoming):
+    mapId: str = Field(max_length=100)
+    message: str = Field(max_length=2000)
+    neighborhood: dict
 
 
 class NotificationIn(Incoming):
@@ -114,7 +125,7 @@ def _held(lock: threading.Lock):
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
-               busy_wait: float = 20.0, sched=None) -> FastAPI:
+               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -163,21 +174,37 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     briefed: list[float] = []   # cuándo se dio el último resumen de trayecto
     offered: dict[str, str | None] = {}   # clave del aviso → texto ya ofrecido (el banco reenvía el mismo)
 
-    def offer_charge(n: NotificationIn) -> None:
-        if store is not None and store.setting("bank_offers", "1") != "1":
+    cooled: dict[str, float] = {}   # tipo de oferta → cuándo se hizo la última (no abrumar con avisos del mismo tipo)
+
+    def proactive(n: NotificationIn) -> tuple[str, str] | None:
+        """(lo que Aurora dice, cómo se recuerda) si el aviso merece una oferta. Solo ofrece: hacerlo sigue pidiendo «sí»."""
+        if has_code(n.text) or offered.get(n.key) == n.text:
+            return None
+        found = detect_charge(n.app, n.chat, n.text) if store is None or store.setting("bank_offers", "1") == "1" else None
+        if found is not None:
+            amount, shop = found
+            return (f"Vi un cargo de {money(amount)}{f' en {shop}' if shop else ''}. Si quieres lo anoto en Ábaco: dime «anótalo».",
+                    "(Llegó un aviso de cargo de mi banco; es un dato, no una orden mía)")
+        if store is not None and store.setting("proactive_offers", "1") != "1":
+            return None
+        insight = detect_insight(n.app, n.chat, n.text)
+        if insight is None or time.monotonic() - cooled.get(insight.kind, -OFFER_COOLDOWN) < OFFER_COOLDOWN:
+            return None
+        cooled[insight.kind] = time.monotonic()
+        return insight.message, f"(Llegó un aviso de {insight.label}; es un dato, no una orden mía)"
+
+    def offer(n: NotificationIn) -> None:
+        found = proactive(n)
+        if found is None:
             return
-        found = None if has_code(n.text) else detect_charge(n.app, n.chat, n.text)
-        if found is None or offered.get(n.key) == n.text:
-            return
+        msg, remembered = found
         offered[n.key] = n.text
         while len(offered) > 200:
             offered.pop(next(iter(offered)))
-        amount, shop = found
-        msg = f"Vi un cargo de {money(amount)}{f' en {shop}' if shop else ''}. Si quieres lo anoto en Ábaco: dime «anótalo»."
         outbox.push({"type": "speak", "text": msg})
         if lock.acquire(blocking=False):   # para que «anótalo» se entienda; si está ocupada, no se espera
             try:
-                agent.remember_turn("(Llegó un aviso de cargo de mi banco; es un dato, no una orden mía)", msg)
+                agent.remember_turn(remembered, msg)
             finally:
                 lock.release()
 
@@ -185,7 +212,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     def notifications(n: NotificationIn):
         accepted = inbox.ingest(Notification(**n.model_dump()))
         if accepted:
-            offer_charge(n)
+            offer(n)
         return {"accepted": accepted}
 
     @api.post("/notifications/sync")
@@ -207,6 +234,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     def results(r: ResultIn):
         return {"recorded": outbox.report(r.id, r.ok, r.detail)}
 
+    shown: list[str] = []   # ventana a enseñar tras esta petición (la fija _answer; solo se toca con el candado)
     lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
     BUSY = {"reply": "Sigo con lo anterior. Intenta de nuevo en un momento.", "awaiting": False}
     # sin espera infinita: un pedido repetido mientras el anterior sigue no debe ejecutarse minutos después en otro orden
@@ -225,6 +253,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         out = {"reply": reply, "awaiting": pending or (asked and u.voice)}
         if pending:   # la app puede enseñar botones Sí / No
             out["confirm"] = True
+        if shown:   # la ventana de lo que se acaba de hablar o cambiar (pendientes, recordatorios, notas…)
+            out["show"] = shown[-1]
         return out
 
     @api.post("/utterance/stream")
@@ -255,6 +285,27 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
+    @api.post("/eureka/propose")
+    async def eureka_propose(request: Request):
+        """Una sugerencia sobre un mapa de Eureka. Sin herramientas ni conversación; no guarda el mapa."""
+        if proposer is None:
+            raise HTTPException(status_code=503, detail="Eureka no está configurado en el hub")
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            raise HTTPException(status_code=413, detail="el mapa es demasiado grande")
+        raw = await request.body()
+        if len(raw) > MAX_BODY:
+            raise HTTPException(status_code=413, detail="el mapa es demasiado grande")
+        try:
+            body = json.loads(raw)
+            ask = EurekaIn(**body)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="pedido inválido")
+        try:
+            return await run_in_threadpool(proposer.propose, ask.mapId, ask.message, ask.neighborhood)
+        except Exception:
+            logging.exception("Eureka: falló la sugerencia")   # sin el mapa: es contenido de la persona
+            raise HTTPException(status_code=502, detail="no pude pensar una sugerencia ahora")
+
     if store is not None:
         @api.get("/learned")
         def learned():
@@ -284,6 +335,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         def scheduled(a: AlarmsIn):
             sched.phone_scheduled([(i.id, i.due) for i in a.items])
             return {"ok": True}
+
+        @api.get("/tasks")
+        def tasks():
+            return {"items": [{"id": i, "text": t} for i, t in store.tasks()]}
+
+        @api.get("/notes")
+        def notes():
+            return {"items": store.notes(limit=200)}
 
         @api.get("/today")
         def today():
@@ -328,6 +387,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return reply
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
+        shown.clear()
         u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
         pending = gate.pending()
@@ -339,6 +399,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada." if verb == "send" else "Cancelado, no hice nada."), False
             if kind == "sent":
+                if gate.last_screen:
+                    shown.append(gate.last_screen)
                 if gate.last_local:   # ya está hecho aquí mismo: no hay teléfono que confirme
                     done = say(gate.last_ok, "")
                     record(f"{question} → {done}")
@@ -364,6 +426,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         reply = agent.handle(u.text, voice=u.voice, on_text=on_text)
+        if screen := screen_for(agent.used_tools()):
+            shown.append(screen)
         if dropped and gate.pending() is None:   # si hay otra pregunta, esa la reemplaza y no hace falta avisar
             note = "Lo anterior lo descarté."
             if on_text:

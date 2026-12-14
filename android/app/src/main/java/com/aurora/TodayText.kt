@@ -17,21 +17,8 @@ data class TodayData(
 
 data class TodayBlock(val title: String, val lines: List<String>)
 
-/** Las líneas de «Hoy», cortas o completas. Sin Android para poder probarlas en la JVM. [today]: «AAAA-MM-DD». */
+/** Las líneas de «Hoy», en bloques. Sin Android para poder probarlas en la JVM. [today]: «AAAA-MM-DD». */
 object TodayText {
-    fun summary(d: TodayData, today: String): List<String> {
-        val out = reminders(d, today).take(4).toMutableList()
-        out.addAll(agenda(d, today).take(2))
-        if (d.taskCount > 0) {
-            val word = if (d.taskCount == 1) "pendiente" else "pendientes"
-            val more = if (d.taskCount > d.tasks.size) "…" else ""
-            out.add("${d.taskCount} $word: ${d.tasks.take(3).joinToString(", ")}$more")
-        }
-        if (d.unreadCount > 0) out.add(if (d.unreadCount == 1) "1 notificación sin leer" else "${d.unreadCount} notificaciones sin leer")
-        money(d)?.let { out.add(it) }
-        return out
-    }
-
     fun blocks(d: TodayData, today: String): List<TodayBlock> = listOf(
         TodayBlock("Agenda", agenda(d, today)),
         TodayBlock("Recordatorios", reminders(d, today)),
