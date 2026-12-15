@@ -31,7 +31,7 @@ Informe condensado del asiento D: `r1/`. Los demás quedan resumidos en la tabla
 
 ## Sin arreglar (decisión o dato pendiente)
 
-- **Firma con llave pública** (`android/debug.keystore` en el repo): cualquiera puede firmar como Aurora. Cambiarla obliga a desinstalar una vez. → pregunta al usuario.
+- ~~Firma con llave pública~~ → **decidido por el usuario (2026-12-14): llave propia ahora.** Hecho en 0.21.2: llave en secretos de GitHub, `debug.keystore` fuera del repo (sigue en el historial, pero Eureka y Ábaco fijan la nueva). Pregunta cerrada.
 - **`parentTextHash` sobre texto recortado a 200**: depende de cómo hashea Eureka. → preguntar a Eureka.
 - **Recordatorios dados por entregados al salir de la cola**, no al acuse (diseño previo; la alarma del teléfono cubre casi todo).
 - Tolerables: Mercado Libre puede mezclar chat con envíos; reintentar una idea a mano crea otra; acciones de CI por etiqueta y no por SHA; servicio exportado sin barrera previa al chequeo.
