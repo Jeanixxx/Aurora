@@ -38,7 +38,7 @@ object EurekaIdentity {
         val pm = ctx.packageManager
         if (Build.VERSION.SDK_INT >= 28) {
             val info = pm.getPackageInfo(EurekaTrust.PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-            if (info == null || info.hasMultipleSigners()) emptyList() else info.apkContentsSigners.map { it.toByteArray() }
-        } else pm.getPackageInfo(EurekaTrust.PACKAGE, PackageManager.GET_SIGNATURES).signatures.map { it.toByteArray() }
+            if (info == null || info.hasMultipleSigners()) emptyList() else info.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
+        } else pm.getPackageInfo(EurekaTrust.PACKAGE, PackageManager.GET_SIGNATURES).signatures?.map { it.toByteArray() }.orEmpty()
     }.getOrDefault(emptyList())
 }
