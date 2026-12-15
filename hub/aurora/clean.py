@@ -8,6 +8,8 @@ def text(value):
         return value.encode("utf-8", "replace").decode("utf-8")
     if isinstance(value, list):
         return [text(v) for v in value]
+    if isinstance(value, dict):
+        return {text(k): text(v) for k, v in value.items()}
     return value
 
 

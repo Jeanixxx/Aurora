@@ -26,7 +26,9 @@ object PageData {
     /** Las más nuevas arriba. */
     fun notes(body: String): List<PageItem> {
         val a = array(body, "items")
-        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.reversed().mapIndexed { i, t -> PageItem("n$i:$t", t) }
+        val seen = HashMap<String, Int>()   // dos notas iguales se distinguen por cuántas van, no por su lugar (que cambia al agregar)
+        return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            .map { t -> PageItem("n${seen.merge(t, 1, Int::plus)}:$t", t) }.reversed()
     }
 
     fun learned(body: String): List<PageItem> {

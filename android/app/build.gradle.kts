@@ -14,14 +14,22 @@ android {
             keyPassword = "android"
         }
     }
+    buildTypes {
+        // la que se instala: sin modo depuración (con él, cualquiera con un cable leía los archivos de Aurora)
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")   // la misma firma de siempre: se instala encima sin perder nada
+            isMinifyEnabled = false
+        }
+    }
+    lint { checkReleaseBuilds = false }   // la revisión de lint no debe frenar el APK; las pruebas sí
     namespace = "com.aurora"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.21.0"
+        versionCode = 31
+        versionName = "0.21.1"
         // huella SHA-256 del certificado de Eureka (-PeurekaSha256=...); sin ella el puente rechaza a todos
         manifestPlaceholders["eurekaSha256"] = providers.gradleProperty("eurekaSha256").orElse("").get()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // teléfonos reales; deja fuera x86 y ahorra ~20 MB

@@ -181,6 +181,11 @@ def memory_tools(store) -> list[Tool]:
         n = store.forget_memory(text) + store.forget_habit_fragment(text)
         return "Olvidé eso." if n else "No encontré nada parecido para olvidar."
 
+    def offers(activar: bool) -> str:
+        for key in ("proactive_offers", "bank_offers"):
+            store.set_setting(key, "1" if activar else "0")
+        return "Listo: volveré a ofrecerte cosas por tus notificaciones." if activar else "Listo: ya no te ofreceré nada por tus notificaciones."
+
     def what_i_know() -> str:
         facts = [m["text"] for m in store.memory_items()]
         learned = [h["label"] for h in store.habits()]
@@ -208,4 +213,7 @@ def memory_tools(store) -> list[Tool]:
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),
         Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto.", obj(text=1), forget),
         Tool("what_i_know", "Dice qué sabes del usuario (datos guardados y hábitos aprendidos). Úsala si pregunta qué sabes de él.", {"type": "object", "properties": {}}, what_i_know),
+        Tool("avisos_proactivos", "Enciende o apaga las ofertas que haces por las notificaciones (cargos del banco, entregas, rendimiento, trabajo). "
+             "Úsala solo si el usuario pide que dejes de (o vuelvas a) ofrecer cosas por sus notificaciones.",
+             {"type": "object", "properties": {"activar": {"type": "boolean"}}, "required": ["activar"]}, offers),
     ]

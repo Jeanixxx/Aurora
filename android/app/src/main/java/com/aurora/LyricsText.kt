@@ -5,10 +5,19 @@ object LyricsText {
     private const val MAX = 64
     private val sentenceEnd = Regex("(?<=[.!?…])\\s+")
 
+    // «p. m.», «Dr.», «Sra.», «1.»: el punto no termina la frase
+    private val abbreviation = Regex("(?i)(?:^|\\s)(?:[a-záéíóúñ]|\\d{1,3}|dr|dra|sr|sra|srta|lic|ing|arq|mtro|mtra|prof|no|núm|tel|av|col|aprox|ej|pág|vs|etc)\\.$")
+
     fun lines(text: String): List<String> = text.split('\n')
-        .flatMap { it.trim().split(sentenceEnd) }
+        .flatMap { joinAbbreviations(it.trim().split(sentenceEnd)) }
         .map { it.trim() }.filter { it.isNotEmpty() }
         .flatMap { breakLong(it) }
+
+    private fun joinAbbreviations(parts: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        parts.forEach { p -> if (out.isNotEmpty() && abbreviation.containsMatchIn(out.last())) out[out.size - 1] = out.last() + " " + p else out.add(p) }
+        return out
+    }
 
     /** Una frase larga se parte en una coma o un espacio, nunca a media palabra. */
     private fun breakLong(line: String): List<String> {
@@ -24,6 +33,7 @@ object LyricsText {
         return out
     }
 
-    /** Cuánto dura cada línea al decirse o leerse (unos 15 caracteres por segundo). */
-    fun millis(line: String): Long = (line.length * 66L).coerceIn(800L, 4200L)
+    /** Cuánto dura cada línea: al ritmo de la voz (unos 15 caracteres por segundo) o, si solo se lee, mucho más rápido. */
+    fun millis(line: String, reading: Boolean = false): Long =
+        if (reading) (line.length * 22L).coerceIn(280L, 1400L) else (line.length * 66L).coerceIn(800L, 4200L)
 }

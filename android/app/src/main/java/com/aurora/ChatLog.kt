@@ -33,7 +33,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
     }
 
-    fun scrollToEnd() { scroll.scrollTo(0, column.bottom) }
+    fun scrollToEnd() { scroll.post { scroll.scrollTo(0, column.bottom) } }   // después de medir lo recién agregado
     private fun follow() { scroll.post { scroll.smoothScrollTo(0, column.bottom) } }
 
     /** Tu mensaje sube desde la barra de entrada; debajo, una marca indica si llegó. */
@@ -122,12 +122,25 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
 
     /** La línea que Aurora está «cantando» ahora (null al terminar): la ventana en la que estés puede mostrarla como subtítulo. */
     var onLine: ((String?) -> Unit)? = null
-    private var lyric: Runnable? = null
     private var lastAurora: TextView? = null
+    private var singing: Song? = null
 
-    /** Las respuestas de Aurora se leen como la letra de una canción: línea por línea, la actual brilla y lo dicho queda firme. */
-    fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false) {
-        lastAurora?.animate()?.alpha(0.5f)?.setDuration(300)?.start()   // lo anterior se aparta para que lo nuevo sea lo importante
+    /** Una respuesta a media canción. Se termina de golpe si llega otra, si la tocas o si se cierra la pantalla. */
+    private inner class Song(val tv: TextView, val sp: Spannable, val spans: List<Any>) {
+        var step: Runnable? = null
+        fun finish() {
+            step?.let { tv.removeCallbacks(it) }
+            step = null
+            spans.forEach { sp.removeSpan(it) }   // todo queda en tinta firme
+            if (singing === this) { singing = null; onLine?.invoke(null) }
+        }
+    }
+
+    /** Las respuestas de Aurora se leen como la letra de una canción: línea por línea, la actual brilla y lo dicho queda firme.
+     *  [reading]: nadie la está oyendo (la escribiste): avanza al ritmo de lectura, no al de la voz. */
+    fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false, reading: Boolean = announce) {
+        singing?.finish()
+        lastAurora?.animate()?.alpha(0.55f)?.setDuration(300)?.start()   // lo anterior se aparta para que lo nuevo sea lo importante
         val tv = TextView(ctx).apply {
             if (announce) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             textSize = 22f
@@ -140,40 +153,47 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             translationY = ui.dp(8).toFloat()
         }
+        tv.setOnClickListener { singing?.takeIf { it.tv === tv }?.finish() }   // tocarla la muestra completa
         column.addView(tv)
         lastAurora = tv
         tv.animate().translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
-        sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate)
+        sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate, reading)
     }
 
+    /** Al cerrar la pantalla: nada queda corriendo atado a vistas que ya no existen. */
+    fun stop() { singing?.finish() }
+
     /** Pone una línea por renglón. Con animación, cada una se enciende a su tiempo; sin ella, todas quedan firmes. */
-    private fun sing(tv: TextView, full: String, color: Int, animate: Boolean) {
-        lyric?.let { tv.removeCallbacks(it) }
+    private fun sing(tv: TextView, full: String, color: Int, animate: Boolean, reading: Boolean) {
         val lines = LyricsText.lines(full).ifEmpty { listOf(full) }
-        tv.text = lines.joinToString("\n")
+        tv.setText(lines.joinToString("\n"), TextView.BufferType.SPANNABLE)   // sin esto no hay dónde pintar cada línea
         val sp = tv.text as? Spannable
-        if (!animate || !ValueAnimator.areAnimatorsEnabled() || sp == null || lines.size == 0) { scrollToEnd(); return }
+        if (!animate || !ValueAnimator.areAnimatorsEnabled() || sp == null) { followIfNear(); return }
         val starts = lines.runningFold(0) { at, l -> at + l.length + 1 }
         val said = ForegroundColorSpan(color)
         val now = ForegroundColorSpan(Palette.lilac)
         val next = ForegroundColorSpan(Palette.alpha(Palette.mist, 140))
+        val song = Song(tv, sp, listOf(said, now, next))
+        singing = song
         fun show(i: Int) {
-            if (i >= lines.size) {
-                sp.removeSpan(said); sp.removeSpan(now); sp.removeSpan(next)
-                onLine?.invoke(null)
-                return
-            }
+            if (singing !== song) return
+            if (i >= lines.size) { song.finish(); followIfNear(); return }
             // lo ya dicho en tinta, la línea actual con un tono de aurora, lo que falta apagado
             val end = starts[i] + lines[i].length
-            sp.setSpan(said, 0, starts[i], Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (starts[i] > 0) sp.setSpan(said, 0, starts[i], Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             sp.setSpan(now, starts[i], end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (end + 1 < sp.length) sp.setSpan(next, end + 1, sp.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) else sp.removeSpan(next)
             onLine?.invoke(lines[i])
-            scrollToEnd()
+            followIfNear()
             val step = Runnable { show(i + 1) }
-            lyric = step
-            tv.postDelayed(step, LyricsText.millis(lines[i]))
+            song.step = step
+            tv.postDelayed(step, LyricsText.millis(lines[i], reading))
         }
         show(0)
+    }
+
+    /** Baja al final solo si ya estabas cerca: si subiste a leer algo, no te lo quita de enfrente. */
+    private fun followIfNear() = scroll.post {
+        if (scroll.scrollY + scroll.height >= column.height - ui.dp(320)) scroll.smoothScrollTo(0, column.bottom)
     }
 }

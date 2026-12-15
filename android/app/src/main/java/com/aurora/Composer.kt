@@ -90,6 +90,9 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         onSend(text)
     }
 
+    /** ¿Estás escribiendo algo? Entonces Aurora no te cambia de ventana. */
+    fun hasDraft() = input.text.isNotBlank()
+
     /** Pone un comienzo de frase en el campo y deja el cursor al final para que sigas escribiendo. */
     fun prefill(text: String) {
         input.setText(text)

@@ -21,21 +21,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Build debug APK
+      - name: Build APK
         working-directory: android
-        run: gradle testDebugUnitTest assembleDebug --no-daemon -PeurekaSha256="${{ vars.EUREKA_SHA256 }}"
+        run: |
+          if [ -z "${{ vars.EUREKA_SHA256 }}" ]; then
+            echo "::warning::Sin la variable EUREKA_SHA256: Aurora no confiará en Eureka (ni captura ni conversación)."
+          fi
+          gradle testDebugUnitTest assembleRelease --no-daemon -PeurekaSha256="${{ vars.EUREKA_SHA256 }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: aurora-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: aurora-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Publicar en el enlace fijo
         # https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk siempre es el último APK de esta rama
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        # solo desde esta rama: un lanzamiento manual desde otra no reemplaza el APK que instalas
+        if: github.ref == 'refs/heads/ccr-9317f205-8wuwl8'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk aurora.apk
+          cp android/app/build/outputs/apk/release/app-release.apk aurora.apk
           version=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
           gh release view ultima >/dev/null 2>&1 || gh release create ultima --prerelease --target "$GITHUB_SHA" \
             --title "Aurora: última versión" --notes "APK de prueba más reciente. Se reemplaza en cada cambio."

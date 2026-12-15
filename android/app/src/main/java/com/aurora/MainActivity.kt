@@ -123,7 +123,8 @@ class MainActivity : Activity() {
             val awaiting = json?.optBoolean("awaiting", false) == true
             val asksYesNo = json?.optBoolean("confirm", false) == true
             runOnUiThread {
-                if (isDestroyed) {   // la pantalla se rehízo (giro, modo oscuro): la nueva la pinta desde la conversación
+                if (isDestroyed) {   // la pantalla se rehízo (modo oscuro): la nueva la pinta desde la conversación
+                    chat.removeThinking(thinking)   // su animación infinita retendría la pantalla vieja
                     Conversation.add(Conversation.Msg(false, reply, r.ok))
                     if (speak) AuroraVoice.say(reply)   // se dice, pero nunca se abre el micrófono de una pantalla muerta
                     return@runOnUiThread
@@ -150,8 +151,10 @@ class MainActivity : Activity() {
         val index = WINDOWS[name] ?: return
         val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; else -> learned }
         val arrived = System.currentTimeMillis()
+        // no se mueve si estás escribiendo, si acabas de tocar la pantalla o si estás en el modo coche (manejando)
+        if (composer.hasDraft() || pager.index == 0 || arrived - pager.lastTouch < 1500) { page.refresh(); return }
         pager.goTo(index)
-        pager.postDelayed({ page.refresh(play = true) }, 420)
+        pager.postDelayed({ if (!isDestroyed) page.refresh(play = true) }, 420)
         pager.postDelayed({ if (pager.index == index && pager.lastTouch < arrived) pager.goTo(CHAT) }, 5500)
     }
 
@@ -161,8 +164,12 @@ class MainActivity : Activity() {
     }
 
     private fun copyChat() {
-        val saved = ChatExport.copyAll(this)
-        android.widget.Toast.makeText(this, saved, android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, "Preparando el chat…", android.widget.Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {   // puede ser un archivo de 20 MB: leerlo en la pantalla la congelaría
+            val said = ChatExport.copyAll(app)
+            runOnUiThread { android.widget.Toast.makeText(app, said, android.widget.Toast.LENGTH_LONG).show() }
+        }.start()
     }
 
     /** Pinta lo que el modo coche conversó mientras la pantalla no lo mostraba. */
@@ -432,6 +439,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (earsLazy.isInitialized()) ears.cancel()   // no crear un reconocedor solo para cancelarlo
         AuroraVoice.onSpeaking = null
+        if (::chat.isInitialized) chat.stop()
         super.onDestroy()
     }
 }

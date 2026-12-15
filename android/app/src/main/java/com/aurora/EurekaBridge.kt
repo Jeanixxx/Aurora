@@ -2,7 +2,6 @@ package com.aurora
 
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -14,7 +13,7 @@ import org.json.JSONObject
 /**
  * Hablar con Eureka: ella manda un mapa y una pregunta, Aurora contesta con texto y, si puede, una propuesta que la
  * persona decide aplicar o no. Solo habla con la app Eureka verdadera (paquete + huella del certificado). Todo lo del
- * mapa es dato; aquí no se ejecuta nada y no se guarda más de diez minutos la respuesta.
+ * mapa es dato; aquí no se ejecuta nada y la respuesta se guarda solo diez minutos, para RECOVER.
  */
 class EurekaBridge : Service() {
     companion object {
@@ -24,15 +23,19 @@ class EurekaBridge : Service() {
         const val RECOVER = 3
         private const val VERSION = 1
         private const val KEEP_MS = 10 * 60 * 1000L
-        private const val MAX_HOOD = 64 * 1024
+        private const val MAX_HOOD_BYTES = 64 * 1024 - 4 * 1024   // lo que deja el resto del pedido bajo los 64 KB del hub
         private const val MAX_ANSWERS = 20
+        private const val HUB_WAIT_MS = 35_000   // Eureka se rinde a los 45 s: contestar antes, aunque sea con un error
+
+        private class Answer(val text: String, val proposal: String?, val at: Long)
+
+        // del proceso, no del servicio: Android destruye el servicio cuando Eureka se desconecta, y RECOVER llega a otro
+        private val answers = object : LinkedHashMap<String, Answer>() {
+            override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Answer>) = size > MAX_ANSWERS
+        }
+        private val waiting = HashMap<String, MutableList<Messenger>>()   // pedidos en curso → a quién avisar al terminar
     }
 
-    private class Answer(val text: String, val proposal: String?, val at: Long)
-
-    private val answers = object : LinkedHashMap<String, Answer>() {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Answer>) = size > MAX_ANSWERS
-    }
     private lateinit var thread: HandlerThread
     private lateinit var messenger: Messenger
 
@@ -50,53 +53,61 @@ class EurekaBridge : Service() {
     override fun onBind(intent: Intent?): IBinder? = if (intent?.action == ACTION) messenger.binder else null
 
     private fun onMessage(msg: Message) {
-        if (!isEureka(msg.sendingUid)) return   // sin respuesta: a quien no es Eureka no se le dice ni que existo
         val reply = msg.replyTo ?: return
         val data = msg.data ?: return
-        val id = data.getString("requestId")?.take(100) ?: return
-        when (msg.what) {
-            ASK -> ask(reply, id, data)
-            RECOVER -> synchronized(answers) { answers[id]?.takeIf { System.currentTimeMillis() - it.at < KEEP_MS } }?.let { send(reply, id, it.text, it.proposal) }
+        val id = data.getString("requestId")?.takeIf { it.isNotEmpty() && it.length <= 100 } ?: return
+        when (EurekaIdentity.caller(this, msg.sendingUid)) {
+            EurekaIdentity.Verdict.NOT_EUREKA -> return   // sin respuesta: a quien no es Eureka no se le dice ni que existo
+            // es el paquete de Eureka, pero falta la huella para comprobarlo: se le dice por qué, sin tocar el hub
+            EurekaIdentity.Verdict.NO_FINGERPRINT -> { send(listOf(reply), id, "Aurora aún no tiene configurada la huella de Eureka.", null); return }
+            EurekaIdentity.Verdict.TRUSTED -> Unit
         }
+        val ready = synchronized(answers) { answers[id]?.takeIf { System.currentTimeMillis() - it.at < KEEP_MS } }
+        if (ready != null) { send(listOf(reply), id, ready.text, ready.proposal); return }
+        synchronized(answers) {
+            // ya se está pensando (un reintento o un RECOVER a tiempo): se le avisa también, sin otra llamada al hub
+            waiting[id]?.let { it.add(reply); return }
+            if (msg.what != ASK) return
+            waiting[id] = mutableListOf(reply)
+        }
+        ask(id, data)
     }
 
-    private fun ask(reply: Messenger, id: String, data: Bundle) {
+    private fun ask(id: String, data: Bundle) {
         val hood = data.getString("neighborhood").orEmpty()
-        if (HubClient.token.isEmpty() || hood.length > MAX_HOOD) {
-            send(reply, id, if (hood.length > MAX_HOOD) "El mapa es demasiado grande para consultarlo." else "Aurora no tiene el hub configurado.", null)
-            return
+        val problem = when {
+            HubClient.token.isEmpty() -> "Aurora no tiene el hub configurado."
+            hood.toByteArray(Charsets.UTF_8).size > MAX_HOOD_BYTES -> "El mapa es demasiado grande para consultarlo."
+            else -> null
         }
-        val body = JSONObject().put("requestId", id).put("mapId", data.getString("mapId").orEmpty())
-            .put("message", data.getString("message").orEmpty()).put("neighborhood", runCatching { JSONObject(hood) }.getOrDefault(JSONObject()))
-        HubClient.post("/eureka/propose", body.toString()) { r ->
+        if (problem != null) { finish(id, problem, null); return }
+        val body = JSONObject().put("requestId", id).put("mapId", data.getString("mapId").orEmpty().take(100))
+            .put("message", data.getString("message").orEmpty().take(2000))
+            .put("neighborhood", runCatching { JSONObject(hood) }.getOrDefault(JSONObject()))
+        Thread {
+            val r = HubClient.call("POST", "/eureka/propose", body.toString(), readTimeout = HUB_WAIT_MS)
             val o = if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null
-            val text = o?.optString("text").orEmpty().ifBlank { "No pude pensar una sugerencia ahora. Intenta de nuevo." }.take(2000)
-            val proposal = o?.optJSONObject("proposal")?.toString()
-            synchronized(answers) { answers[id] = Answer(text, proposal, System.currentTimeMillis()) }
-            send(reply, id, text, proposal)
-        }
+            val text = when {
+                o != null -> o.optString("text").ifBlank { "No tengo una sugerencia por ahora." }
+                r.code <= 0 -> "No pude hablar con el hub. Intenta de nuevo."
+                else -> "No pude pensar una sugerencia ahora. Intenta de nuevo."
+            }.take(2000)
+            finish(id, text, o?.optJSONObject("proposal")?.toString())
+        }.start()
     }
 
-    private fun send(to: Messenger, id: String, text: String, proposal: String?) {
-        val m = Message.obtain(null, ANSWER).apply {
+    private fun finish(id: String, text: String, proposal: String?) {
+        val who = synchronized(answers) {
+            answers[id] = Answer(text, proposal, System.currentTimeMillis())
+            waiting.remove(id).orEmpty()
+        }
+        send(who, id, text, proposal)
+    }
+
+    private fun send(to: List<Messenger>, id: String, text: String, proposal: String?) = to.forEach { m ->
+        val msg = Message.obtain(null, ANSWER).apply {
             data = Bundle().apply { putInt("v", VERSION); putString("requestId", id); putString("text", text); if (proposal != null) putString("proposal", proposal) }
         }
-        runCatching { to.send(m) }
+        runCatching { m.send(msg) }   // Eureka pudo haberse ido: lo recogerá con RECOVER
     }
-
-    /** El uid es de un solo paquete, ese paquete es Eureka y su certificado tiene la huella configurada. */
-    private fun isEureka(uid: Int): Boolean {
-        val pm = packageManager
-        if (!EurekaTrust.isEurekaPackage(pm.getPackagesForUid(uid)?.toList())) return false
-        val expected = runCatching { pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData?.getString("eureka_sha256") }.getOrNull().orEmpty()
-        return certificates(EurekaTrust.PACKAGE).let { it.size == 1 && EurekaTrust.matches(EurekaTrust.sha256(it[0]), expected) }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun certificates(pkg: String): List<ByteArray> = runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            val info = packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-            if (info == null || info.hasMultipleSigners()) emptyList() else info.signingCertificateHistory.take(1).map { it.toByteArray() }
-        } else packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures.map { it.toByteArray() }
-    }.getOrDefault(emptyList())
 }

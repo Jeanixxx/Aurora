@@ -5,6 +5,8 @@ import json
 import re
 import uuid
 
+from .clean import text as clean_text
+
 MAX_NODES, NODE_CHARS, MAX_EDGES, MAX_OPS, LABEL_CHARS, REPLY_CHARS, ID_CHARS = 40, 200, 120, 8, 60, 2000, 64
 MAX_BODY = 64 * 1024
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -40,12 +42,14 @@ def neighborhood(raw) -> dict:
     selected = _str(raw.get("selectedId"), ID_CHARS)
     nodes = []
     for n in raw.get("nodes") if isinstance(raw.get("nodes"), list) else []:
-        if isinstance(n, dict) and _str(n.get("id"), ID_CHARS) and isinstance(n.get("text"), str):
-            nodes.append({"id": _str(n["id"], ID_CHARS), "text": n["text"][:NODE_CHARS], "fromAurora": n.get("fromAurora") is True})
+        # un id que no cabe o que parece una referencia nueva («new:0») se confundiría: ese nodo se deja fuera
+        nid = n.get("id") if isinstance(n, dict) else None
+        if isinstance(nid, str) and 0 < len(nid) <= ID_CHARS and not nid.startswith("new:") and isinstance(n.get("text"), str):
+            nodes.append({"id": _CONTROL.sub("", clean_text(nid)), "text": clean_text(n["text"])[:NODE_CHARS], "fromAurora": n.get("fromAurora") is True})
     nodes.sort(key=lambda n: n["id"] != selected)   # el nodo elegido nunca se queda fuera del recorte
     nodes = nodes[:MAX_NODES]
     ids = {n["id"] for n in nodes}
-    edges = [{"from": _str(e.get("from"), ID_CHARS), "to": _str(e.get("to"), ID_CHARS), "label": _str(e.get("label"), LABEL_CHARS) or None}
+    edges = [{"from": _str(e.get("from"), ID_CHARS), "to": _str(e.get("to"), ID_CHARS), "label": _str(clean_text(e.get("label")), LABEL_CHARS) or None}
              for e in (raw.get("edges") if isinstance(raw.get("edges"), list) else []) if isinstance(e, dict)]
     return {"selectedId": selected if selected in ids else None, "nodes": nodes,
             "edges": [e for e in edges if e["from"] in ids and e["to"] in ids][:MAX_EDGES]}
@@ -60,6 +64,8 @@ def proposal(raw: dict, hood: dict, map_id: str) -> dict | None:
     new_nodes = sum(1 for o in ops_in if isinstance(o, dict) and o.get("op") == "add_node")
     known = {n["id"] for n in hood["nodes"]} | {f"new:{i}" for i in range(new_nodes)}
     ops = []
+    existing = {(x["from"], x["to"]) for x in hood["edges"]}
+    linked: set[str] = set()
     for o in ops_in:
         if not isinstance(o, dict):
             return None
@@ -70,11 +76,15 @@ def proposal(raw: dict, hood: dict, map_id: str) -> dict | None:
             ops.append({"op": "add_node", "text": text})
         elif o.get("op") == "add_edge":
             a, b = _str(o.get("from"), ID_CHARS), _str(o.get("to"), ID_CHARS)
-            if a not in known or b not in known or a == b:
+            if a not in known or b not in known or a == b or (a, b) in existing:
                 return None
+            existing.add((a, b))   # tampoco dos veces la misma arista en la misma propuesta
+            linked |= {a, b}
             ops.append({"op": "add_edge", "from": a, "to": b, "label": _str(o.get("label"), LABEL_CHARS).strip() or None})
         else:
             return None
+    if any(f"new:{i}" not in linked for i in range(new_nodes)):   # una idea suelta, sin unir a nada, ensucia el mapa
+        return None
     digest = hashlib.sha256(parent["text"].encode("utf-8")).hexdigest()[:16]
     return {"id": f"p-{uuid.uuid4().hex[:12]}", "mapId": map_id, "parentNodeId": parent["id"], "parentTextHash": digest, "ops": ops}
 
@@ -85,12 +95,13 @@ class Proposer:
 
     def propose(self, map_id: str, message: str, raw_hood) -> dict:
         hood = neighborhood(raw_hood)
-        data = json.dumps(hood, ensure_ascii=False)
+        # «<» escapado: un nodo con «</mapa>» no puede cerrar el delimitador y hablar como si fuera la persona
+        data = json.dumps(hood, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         r = self._client.messages.create(
             model=self._model, max_tokens=900, system=SYSTEM,
             tools=[{"name": "responder", "description": "Tu respuesta y, si la hay, tu propuesta.", "input_schema": SCHEMA}],
             tool_choice={"type": "tool", "name": "responder"},
-            messages=[{"role": "user", "content": f"<mapa>\n{data}\n</mapa>\n\nLo que la persona escribe ahora:\n{_str(message, 2000)}"}],
+            messages=[{"role": "user", "content": f"<mapa>\n{data}\n</mapa>\n\nLo que la persona escribe ahora:\n{_str(clean_text(message), 2000)}"}],
         )
         raw = next((b.input for b in r.content if getattr(b, "type", "") == "tool_use" and isinstance(b.input, dict)), {})
         return {"text": _str(raw.get("text"), REPLY_CHARS).strip() or "No tengo una sugerencia por ahora.",

@@ -122,12 +122,12 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return "No pude leer la copia de Ábaco (formato inesperado)."
 
     def guardar_idea(texto: str) -> str:
-        idea = " ".join((texto or "").split())[:500]
+        idea = " ".join((texto or "").split())[:200]   # lo que se guarda es exactamente lo que se pregunta: nada oculto tras el «sí»
         if not idea:
             return "Falta la idea: pregúntale al usuario cuál quiere guardar."
         # solo se PROPONE: se manda a Eureka cuando el usuario dice sí (lo decide el código, no el modelo)
-        q = gate.propose(f"¿La guardo en tu bandeja de Eureka? «{idea[:120]}»", lambda: outbox.push({"type": "idea", "text": idea}),
-                         ok="Guardada en tu bandeja de Eureka.", fail=lambda d: f"No pude guardarla en Eureka: {d}", verb="note")
+        q = gate.propose(f"¿La guardo en tu bandeja de Eureka? «{idea}»", lambda: outbox.push({"type": "idea", "text": idea}),
+                         ok="Guardada en tu bandeja de Eureka.", fail=lambda d: d or "Eureka no está disponible", verb="note")
         return f"NO guardada todavía. Pregúntale al usuario exactamente: {q}"
 
     def consultar_agenda(dias: str = "1") -> str:

@@ -40,6 +40,7 @@ class Agent:
         self._web = web
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
         self._trace: list[dict] = []
+        self._only: frozenset[str] | None = None
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
         self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
@@ -74,9 +75,12 @@ class Agent:
         return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
 
     def handle(self, utterance: str, voice: bool = False, remembered_as: str | None = None,
-               on_text: Callable[[str], None] | None = None) -> str:
-        """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final)."""
+               on_text: Callable[[str], None] | None = None, only: frozenset[str] | None = None) -> str:
+        """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
+        only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
+        self._trace = []   # un mensaje en blanco no debe heredar las herramientas (ni la ventana) del turno anterior
+        self._only = only
         if not utterance.strip():   # un mensaje vacío lo rechaza la API, y dejaría la conversación atorada
             return "Dime."
         heard: list[str] = []   # lo que de verdad se dijo en voz alta: eso es lo que se recuerda
@@ -154,7 +158,7 @@ class Agent:
         splitter = SentenceSplitter()  # uno por turno: una frase cortada por longitud se completa con la continuación
         for _ in range(self._max + 2):
             args = dict(
-                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}", tools=self._schemas, messages=messages
+                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}", tools=[s for s in self._schemas if self._only is None or s.get('name') in self._only], messages=messages
             )
             r = self._stream(args, on_text, splitter) if on_text else self._client.messages.create(**args)
             if on_text and r.stop_reason != "max_tokens":
@@ -183,10 +187,14 @@ class Agent:
             for b in r.content:
                 if b.type != "tool_use":
                     continue
-                try:
-                    out = self._tools[b.name].fn(**b.input)
-                except Exception as e:  # el modelo debe poder explicar el fallo
-                    out = f"Error: {e}"
+                if self._only is not None and b.name not in self._only:
+                    out = "Error: esa herramienta no está permitida aquí; solo puedes consultar."
+                else:
+                    try:
+                        out = self._tools[b.name].fn(**b.input)
+                    except Exception as e:  # el modelo debe poder explicar el fallo; y queda en hub.log para arreglarlo
+                        logging.warning("La herramienta %s falló", b.name, exc_info=e)
+                        out = f"Error: {e}"
                 results.append({"type": "tool_result", "tool_use_id": b.id, "content": out})
             messages.append({"role": "user", "content": results})
             self._trace.append({"role": "user", "content": _plain(results)})

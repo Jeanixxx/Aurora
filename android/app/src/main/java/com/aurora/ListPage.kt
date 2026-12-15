@@ -23,16 +23,19 @@ class ListPage(
     private val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(24)) }
     val view = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(column) }
     private var current: List<PageItem>? = null
+    private var asked = 0   // cada consulta lleva número: una respuesta vieja que llega tarde no pisa a la nueva
 
     init { render(emptyList(), null, ListDiff.Change(emptySet(), emptyList()), play = false) }
 
     /** [play]: Aurora cambió algo (o habló de esto): se anima lo agregado y lo quitado. Sin [play] solo se actualiza. */
     fun refresh(play: Boolean = false) {
         if (HubClient.token.isEmpty()) return
+        val ticket = ++asked
         HubClient.get(path) { r ->
             if (!r.ok) return@get
             val items = parse(r.body)
             act.runOnUiThread {
+                if (ticket != asked || act.isDestroyed) return@runOnUiThread
                 val before = current
                 current = items
                 val change = if (before == null || !play) ListDiff.Change(emptySet(), emptyList()) else ListDiff.compare(before.map { it.key }, items.map { it.key })
@@ -73,7 +76,19 @@ class ListPage(
         })
         if (forget != null) addView(TextView(act).apply {
             this.text = "Olvidar"; textSize = 13f; setTextColor(Palette.badText); setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8))
-            setOnClickListener { HubClient.request("DELETE", forget) { act.runOnUiThread { refresh(play = true) } } }
+            contentDescription = "Olvidar: $text"
+            minimumHeight = ui.dp(48)
+            setOnClickListener {
+                android.app.AlertDialog.Builder(act).setMessage("¿Olvido «${text.take(80)}»?")
+                    .setPositiveButton("Olvidar") { _, _ ->
+                        HubClient.request("DELETE", forget) { r ->
+                            act.runOnUiThread {
+                                if (r.ok) refresh(play = true)
+                                else android.widget.Toast.makeText(act, "No pude olvidarlo: ${HubClient.explain(r)}", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.setNegativeButton("Cancelar", null).show()
+            }
         })
     }
 
@@ -104,7 +119,13 @@ class ListPage(
                     row.layoutParams = row.layoutParams.apply { height = it.animatedValue as Int }
                     row.requestLayout()
                 }
-                addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { column.removeView(row) } })
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: android.animation.Animator) {
+                        column.removeView(row)
+                        // se fue lo último: la ventana explica qué hacer en vez de quedar en blanco
+                        if (current.isNullOrEmpty() && column.childCount == 1) column.addView(Headline.empty(act, ui, empty))
+                    }
+                })
                 start()
             }
         }.start()

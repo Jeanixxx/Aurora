@@ -8,12 +8,15 @@ DELIVERY_APPS = ("amazon.mshop", "mercadolibre", "dhl", "fedex", "estafeta", "co
                  "99minutos", "aliexpress", "temu", "shein", "correos", "rappi", "ubereats", "didi.food")
 PERFORMANCE_APPS = ("strava", "garmin", "fitbit", "shealth", "samsung.health", "zepp", "mifitness", "huawei.health", "nike",
                     "runtastic", "whoop", "ouraring", "apps.fitness", "wellbeing", "polar", "suunto")
-WORK_APPS = ("microsoft.teams", "slack", "android.gm", "outlook", "notion", "trello", "asana", "atlassian", "jira", "todoist", "clickup")
+# solo apps de tareas: en correo y chats (Gmail, Teams, Slack, Outlook) cualquiera escribe lo que quiera, y Aurora no debe repetirlo
+WORK_APPS = ("notion", "trello", "asana", "atlassian", "jira", "todoist", "clickup")
 
 _DELIVERY = re.compile(r"\b(lleg[aó]|llegar[aá]|entrega|entregad|en camino|repartidor|paquete|pedido)\b", re.IGNORECASE)
 _PERFORMANCE = re.compile(r"\b(meta|logro|récord|record|completaste|terminaste|cumpliste|entrenamiento|carrera|pasos|km|"
                           r"minutos activos|sueño|durmiste|calor[ií]as)\b", re.IGNORECASE)
 _WORK = re.compile(r"\b(te asign|asignad|tarea|vence|vencimiento|fecha l[ií]mite|deadline|urgente|reuni[oó]n)\w*", re.IGNORECASE)
+# así se ven el phishing y los avisos de cuenta: nunca se repiten ni se convierten en tarea
+_SUSPECT = re.compile(r"verific|contraseña|tu cuenta|acceso|haz clic|da clic|inicia sesi|bloque|suspend|c[oó]digo|token|premio", re.IGNORECASE)
 _PROMO = re.compile(r"oferta|descuento|cup[oó]n|promo|%|env[ií]o gratis|compra ya|suscr[ií]be|premium|prueba gratis", re.IGNORECASE)
 
 
@@ -33,7 +36,7 @@ def snippet(title: str | None, text: str | None, size: int = 60) -> str:
 
 
 def _rule(app: str, apps: tuple[str, ...], pattern: re.Pattern, body: str) -> bool:
-    return any(a in app for a in apps) and bool(pattern.search(body)) and not _PROMO.search(body)
+    return any(a in app for a in apps) and bool(pattern.search(body)) and not _PROMO.search(body) and not _SUSPECT.search(body)
 
 
 def detect_insight(app: str, title: str | None, text: str | None) -> Insight | None:
@@ -42,10 +45,10 @@ def detect_insight(app: str, title: str | None, text: str | None) -> Insight | N
     what = snippet(title, text)
     if not what:
         return None
-    if _rule(app, DELIVERY_APPS, _DELIVERY, body):
+    if _rule(app, DELIVERY_APPS, _DELIVERY, body) and "?" not in body:   # una pregunta es el chat del vendedor, no un envío
         return Insight("entrega", "entrega", f"Tu pedido tiene novedades: {what}. Si quieres te lo dejo como recordatorio: dime «recuérdamelo».")
     if _rule(app, PERFORMANCE_APPS, _PERFORMANCE, body):
         return Insight("rendimiento", "rendimiento", f"Vi esto de tu rendimiento: {what}. Si quieres lo anoto en tus notas: dime «anótalo».")
     if _rule(app, WORK_APPS, _WORK, body):
-        return Insight("trabajo", "trabajo", f"Parece algo que te toca hacer: {what}. Si quieres lo agrego a tus pendientes: dime «agrégalo».")
+        return Insight("trabajo", "trabajo", f"Tienes un aviso de trabajo: {what}. Si quieres lo agrego a tus pendientes: dime «agrégalo».")
     return None

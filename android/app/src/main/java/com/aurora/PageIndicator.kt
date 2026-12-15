@@ -6,7 +6,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.view.Gravity
 import android.view.MotionEvent
+import android.os.Bundle
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,7 +22,7 @@ class PageIndicator(ctx: Context, private val ui: Ui, private val titles: List<S
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val gap = ui.dp(16).toFloat()
 
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((gap * titles.size).toInt() + ui.dp(12), ui.dp(24))
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((gap * titles.size).toInt() + ui.dp(12), ui.dp(40))
 
         override fun onDraw(c: Canvas) {
             val cy = height / 2f
@@ -43,12 +45,33 @@ class PageIndicator(ctx: Context, private val ui: Ui, private val titles: List<S
         gravity = Gravity.CENTER_HORIZONTAL
         addView(dots, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(label, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentDescription = "Ventanas de Aurora"
+        label.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE   // TalkBack dice a qué ventana llegaste
+        dots.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        isFocusable = true
+        describe()
+        // con TalkBack: deslizar arriba/abajo sobre los puntos cambia de ventana
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.isScrollable = true
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean = when (action) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { onPick((current + 1).coerceAtMost(titles.size - 1)); true }
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { onPick((current - 1).coerceAtLeast(0)); true }
+                else -> super.performAccessibilityAction(host, action, args)
+            }
+        }
     }
+
+    private fun describe() { contentDescription = "Ventana ${titles[current]}, ${current + 1} de ${titles.size}" }
 
     fun select(i: Int) {
         current = i
         label.text = titles[i]
+        describe()
         dots.invalidate()
     }
 }

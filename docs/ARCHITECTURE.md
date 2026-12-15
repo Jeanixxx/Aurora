@@ -208,5 +208,13 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - `/utterance` devuelve `show` (tasks, reminders, notes, learned) según las herramientas usadas (`screens.py`) o la acción confirmada; la app abre esa ventana, anima lo agregado/quitado (`ListDiff`) y vuelve al chat si no se toca.
 - Las respuestas de Aurora se muestran como letra (`LyricsText`); la línea actual sale como subtítulo en las demás ventanas.
 - `ChatArchive`: todo el chat se guarda solo en el teléfono; «Copiar todo el chat» (panel de Conexiones) lo copia o, si es enorme, lo deja en Descargas/Aurora.
-- Ofertas proactivas (`insights.py`): además de cargos del banco, entregas, rendimiento y trabajo. Solo ofrecen; hacerlo pide «sí». Apagables con el ajuste `proactive_offers`=0.
+- Ofertas proactivas (`insights.py`): además de cargos del banco, entregas, rendimiento y trabajo. Solo ofrecen; hacerlo pide «sí». Nunca con una pregunta pendiente (su «anótalo» la confirmaría), nunca de correo o chats (los escribe un tercero), nunca con códigos o señales de phishing. Se apagan por voz (`avisos_proactivos`).
 - Eureka: `guardar_idea` (con `ReplyGate`) → orden `idea` → `EurekaWriter`; `EurekaBridge` (Messenger) verifica paquete + huella (`-PeurekaSha256`, sin ella rechaza a todos) y consulta `POST /eureka/propose` (`eureka.py`: sin herramientas de acción, mapa como dato, propuesta validada).
+
+## 0.21.1: revisión adversarial
+
+- Detalle y tabla de hallazgos: `docs/reviews/2026-12-14-adversarial/README.md`.
+- El resumen automático solo usa herramientas de lectura (`READ_ONLY` en `api.py`, impuesto por `Agent.handle(only=…)`).
+- El hub rechaza pedidos de más de 2 MB antes de leerlos (la contraseña se revisa después de leer el cuerpo).
+- La app se publica como `release` (no depurable), firmada con la misma llave para instalarse encima.
+- `EurekaIdentity` verifica a Eureka igual para el puente y para la captura; sin `EUREKA_SHA256` no se le confía nada.

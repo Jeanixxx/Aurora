@@ -24,4 +24,12 @@ class PageDataTest {
         assertEquals(emptyList<PageItem>(), PageData.reminders("""{"items":[{"id":1},"x",7]}"""))
         assertEquals("sin fecha", PageData.when_("sin fecha"))
     }
+
+    @Test fun aNewNoteDoesNotRenameTheOldOnes() {
+        val before = PageData.notes("""{"items":["a","b","b"]}""").map { it.key }
+        val after = PageData.notes("""{"items":["a","b","b","c"]}""").map { it.key }
+        val change = ListDiff.compare(before, after)
+        assertEquals(1, change.added.size)
+        assertEquals(emptyList<Pair<Int, String>>(), change.removed)
+    }
 }

@@ -21,4 +21,15 @@ class LyricsTextTest {
         assertEquals(800L, LyricsText.millis("Ok."))
         assertEquals(4200L, LyricsText.millis("x".repeat(500)))
     }
+
+    @Test fun abbreviationsAndListNumbersDoNotBreakTheLine() {
+        assertEquals(listOf("Tienes cita a las 3 p. m. con el Dr. López."), LyricsText.lines("Tienes cita a las 3 p. m. con el Dr. López."))
+        assertEquals(listOf("1. Comprar leche", "2. Pan"), LyricsText.lines("1. Comprar leche\n2. Pan"))
+        assertEquals(listOf("Listo.", "¿Algo más?"), LyricsText.lines("Listo. ¿Algo más?"))
+    }
+
+    @Test fun readingIsFasterThanSpeaking() {
+        val line = "Lo anoté en tus pendientes de hoy."
+        assertTrue(LyricsText.millis(line, reading = true) < LyricsText.millis(line))
+    }
 }

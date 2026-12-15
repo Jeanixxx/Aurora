@@ -150,6 +150,18 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         it.dot.visibility = View.GONE
         it.status.text = "Toda la conversación, completa"
     }
+    // el chat se guarda solo en este teléfono; aquí se borra (lo que sabe el hub se borra en «Lo que sé de ti»)
+    private val clearChatRow = row(Glyph.STOP, "Borrar el chat guardado") {
+        android.app.AlertDialog.Builder(act)
+            .setMessage("¿Borro todo el chat guardado en este teléfono? No se puede deshacer. Lo que Aurora sabe de ti no cambia.")
+            .setPositiveButton("Borrar") { _, _ ->
+                ChatArchive.clear()
+                android.widget.Toast.makeText(act, "Borré el chat guardado.", android.widget.Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Cancelar", null).show()
+    }.also {
+        it.dot.visibility = View.GONE
+        it.status.text = "Solo en este teléfono"
+    }
 
     private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
 
@@ -221,6 +233,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(abacoRow.root)
         addView(learnedRow.root); addView(learnedBox)
         addView(chatRow.root)
+        addView(clearChatRow.root)
         addView(connectorRows)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {

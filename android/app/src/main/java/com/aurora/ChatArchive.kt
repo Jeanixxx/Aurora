@@ -21,13 +21,22 @@ object ChatArchive {
     fun append(m: Conversation.Msg, at: Long = System.currentTimeMillis()) {
         val f = file ?: return
         val line = encode(Entry(at, m.mine, m.text)) + "\n"
-        writer.execute { runCatching { trim(f); f.appendText(line) } }
+        writer.execute {
+            runCatching { trim(f) }.onFailure { android.util.Log.w("Aurora", "No pude recortar el chat guardado", it) }
+            runCatching { f.appendText(line) }.onFailure { android.util.Log.w("Aurora", "No pude guardar un mensaje del chat", it) }
+        }
     }
 
-    /** Lo que se escribió hasta ahora (espera a que termine de guardarse lo pendiente). */
-    fun entries(): List<Entry> {
+    /** Lo que se escribió hasta ahora (espera a que termine de guardarse lo pendiente), o null si no se pudo leer.
+     *  Lee un archivo de hasta 20 MB: nunca desde el hilo de la pantalla. */
+    fun entries(): List<Entry>? {
         val f = file ?: return emptyList()
-        return runCatching { writer.submit<List<Entry>> { if (f.exists()) f.readLines().mapNotNull(::decode) else emptyList() }.get() }.getOrDefault(emptyList())
+        return try {
+            writer.submit<List<Entry>> { if (f.exists()) f.readLines().mapNotNull(::decode) else emptyList() }.get()
+        } catch (e: Throwable) {   // incluye quedarse sin memoria: se dice, no se finge que está vacío
+            android.util.Log.w("Aurora", "No pude leer el chat guardado", e)
+            null
+        }
     }
 
     fun clear() { file?.let { f -> writer.execute { runCatching { f.delete() } } } }
@@ -35,7 +44,8 @@ object ChatArchive {
     private fun trim(f: File) {
         if (!f.exists() || f.length() < MAX_BYTES) return
         val lines = f.readLines()
-        f.writeText(lines.drop(lines.size / 4).joinToString("\n") + "\n")
+        // primero el archivo nuevo completo, luego el cambio: si el teléfono se apaga a la mitad no se pierde todo
+        AtomicWrite.file(f) { out -> out.bufferedWriter().apply { lines.drop(lines.size / 4).forEach { write(it); write("\n") }; flush() } }
     }
 
     fun encode(e: Entry): String = JSONObject().put("t", e.at).put("m", e.mine).put("x", e.text).toString()
