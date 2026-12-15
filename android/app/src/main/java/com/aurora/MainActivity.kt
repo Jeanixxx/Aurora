@@ -257,6 +257,9 @@ class MainActivity : Activity() {
             setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(4))
         }
         indicator = PageIndicator(this, ui, TITLES) { pager.goTo(it) }
+        // antes que la página del chat, que la contiene
+        confirm = ConfirmBar(this, ui, onYes = { send("sí", false) }, onNo = { send("no", false) },
+            onChange = { composer.prefill("") })   // lo que escribas reemplaza lo propuesto
         val chatPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(chat.scroll)
@@ -273,8 +276,6 @@ class MainActivity : Activity() {
             caption.text = line.orEmpty()
             caption.visibility = if (line == null || pager.index == CHAT) View.GONE else View.VISIBLE
         }
-        confirm = ConfirmBar(this, ui, onYes = { send("sí", false) }, onNo = { send("no", false) },
-            onChange = { composer.prefill("") })   // lo que escribas reemplaza lo propuesto
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
