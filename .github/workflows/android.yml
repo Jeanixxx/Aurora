@@ -23,7 +23,13 @@ jobs:
           gradle-version: '8.10.2'
       - name: Build APK
         working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.AURORA_KEYSTORE_B64 }}
+          AURORA_KEYSTORE_PASSWORD: ${{ secrets.AURORA_KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::Falta el secreto AURORA_KEYSTORE_B64 (la llave de firma)."; exit 1; fi
+          export AURORA_KEYSTORE="$RUNNER_TEMP/aurora.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$AURORA_KEYSTORE"
           if [ -z "${{ vars.EUREKA_SHA256 }}" ]; then
             echo "::warning::Sin la variable EUREKA_SHA256: Aurora no confiará en Eureka (ni captura ni conversación)."
           fi

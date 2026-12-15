@@ -5,19 +5,22 @@ plugins {
 
 android {
     signingConfigs {
-        // Llave de depuración fija (pública a propósito): así cada APK nuevo se instala SOBRE el anterior
-        // sin desinstalar ni perder permisos. Solo para uso personal; no sirve para publicar en Play Store.
-        getByName("debug") {
-            storeFile = rootProject.file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        // Llave propia y secreta (desde 0.21.1). Vive fuera del repo; en GitHub llega por los secretos
+        // AURORA_KEYSTORE_B64 / AURORA_KEYSTORE_PASSWORD. Sin ella el APK release no se construye (a propósito:
+        // un APK firmado con otra llave no se instalaría encima). Eureka fija la huella de este certificado.
+        create("release") {
+            System.getenv("AURORA_KEYSTORE")?.let { path ->
+                storeFile = file(path)
+                storePassword = System.getenv("AURORA_KEYSTORE_PASSWORD")
+                keyAlias = "aurora"
+                keyPassword = System.getenv("AURORA_KEYSTORE_PASSWORD")
+            }
         }
     }
     buildTypes {
         // la que se instala: sin modo depuración (con él, cualquiera con un cable leía los archivos de Aurora)
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")   // la misma firma de siempre: se instala encima sin perder nada
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
     }
