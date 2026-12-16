@@ -287,3 +287,17 @@ def test_without_outside_reads_scheduling_just_happens():
     add = Tool("add_event", "", {}, lambda **a: "Cita agendada.")
     fn = guard([add], lambda: Reader(False), gate)[0].fn
     assert fn(title="x", start_iso="2026-12-17T15:00", end_iso="2026-12-17T16:00") == "Cita agendada."
+
+
+# ------------------------------------------------------------------ BadRequestError de «thinking» (visto 3 veces en hub.log)
+
+def test_instructions_do_not_change_in_the_middle_of_an_answer():
+    from aurora.agent import Agent
+    from aurora.config import Config
+    from aurora.tools import Tool
+    ticks = iter([datetime(2026, 12, 15, 12, m) for m in range(10)])
+    facts: list[str] = []
+    remember = Tool("remember", "", {"type": "object", "properties": {}}, lambda **a: facts.append("nuevo dato") or "Guardé eso.")
+    claude = FakeClient(tool("remember"), text("Lo recordaré."))
+    Agent(claude, [remember], Config(), now=lambda: next(ticks), memory=lambda: list(facts)).handle("recuerda algo")
+    assert len(claude.calls) == 2 and claude.calls[0]["system"] == claude.calls[1]["system"]

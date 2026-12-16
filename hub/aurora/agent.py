@@ -168,9 +168,12 @@ class Agent:
         self._trace: list[dict] = []
         done = ""  # texto de partes anteriores cuando la respuesta se cortó por longitud
         splitter = SentenceSplitter()  # uno por turno: una frase cortada por longitud se completa con la continuación
+        # fijo durante todo el turno: el razonamiento interno del modelo viaja firmado con estas instrucciones, y si cambian
+        # a media respuesta (el minuto del reloj, un dato recién guardado) la API rechaza el turno con BadRequestError
+        system = f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}"
         for _ in range(self._max + 2):
             args = dict(
-                model=self._cfg.model, max_tokens=2048, system=f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}", tools=[s for s in self._schemas if self._only is None or s.get('name') in self._only], messages=messages
+                model=self._cfg.model, max_tokens=2048, system=system, tools=[s for s in self._schemas if self._only is None or s.get('name') in self._only], messages=messages
             )
             r = self._stream(args, on_text, splitter) if on_text else self._client.messages.create(**args)
             if on_text and r.stop_reason != "max_tokens":
