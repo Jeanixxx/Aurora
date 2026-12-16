@@ -41,6 +41,7 @@ class Agent:
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
         self._trace: list[dict] = []
         self._only: frozenset[str] | None = None
+        self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
         self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
@@ -67,6 +68,16 @@ class Agent:
         return [b["name"] for m in self._trace if m["role"] == "assistant" and isinstance(m["content"], list)
                 for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
 
+    def calls(self) -> list[tuple[str, dict]]:
+        """Las herramientas de la última respuesta con lo que se les pidió, en orden."""
+        return [(b["name"], b.get("input") or {}) for m in self._trace if m["role"] == "assistant" and isinstance(m["content"], list)
+                for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+
+    def read_outside(self) -> bool:
+        """En esta respuesta ya entró texto de terceros (correo, Notion, internet, avisos…): ver guard.py."""
+        from .guard import OUTSIDE
+        return self._web_used or any(name in OUTSIDE for name in self.used_tools())
+
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
         self._turns.clear()
@@ -79,6 +90,7 @@ class Agent:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
         only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
+        self._web_used = False
         self._trace = []   # un mensaje en blanco no debe heredar las herramientas (ni la ventana) del turno anterior
         self._only = only
         if not utterance.strip():   # un mensaje vacío lo rechaza la API, y dejaría la conversación atorada
@@ -176,6 +188,8 @@ class Agent:
                 done += part
                 messages += [{"role": "assistant", "content": part}, {"role": "user", "content": "Continúa exactamente donde te quedaste."}]
                 continue
+            if any(getattr(b, "type", "") in ("server_tool_use", "web_search_tool_result") for b in r.content):
+                self._web_used = True
             if r.stop_reason == "pause_turn":  # la búsqueda web de Claude sigue en curso: se le devuelve su propio avance
                 messages.append({"role": "assistant", "content": r.content})
                 continue

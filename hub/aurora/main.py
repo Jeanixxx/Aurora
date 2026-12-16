@@ -17,13 +17,15 @@ from .learning import Habits
 from .phone_tools import phone_tools
 from .api import create_app
 from .phone_calendar import PhoneCalendar
-from .backup import backup_if_due
+from .backup import backup_before_upgrade, backup_if_due
 from .config import Config
 from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
 from .eureka import Proposer
+from .guard import guard
+from .tunnel import Tunnel
 from .inbox import Inbox
 from .journal import Journal
 from .notion import NotionConnector
@@ -50,6 +52,8 @@ def build_app(db_path: str = "aurora.db"):
     _require("ANTHROPIC_API_KEY", 'En PowerShell: $env:ANTHROPIC_API_KEY = Read-Host "Clave de Claude"')
     cfg, outbox = Config(), Outbox()
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
+    # lo aprendido del usuario se respalda ANTES de que la versión nueva migre la base
+    backup_before_upgrade(db_path, Path(__file__).resolve().parent.parent / "respaldos", __version__)
     store = Store(db_path)
     inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
@@ -59,13 +63,18 @@ def build_app(db_path: str = "aurora.db"):
     api: dict = {}   # el resumen necesita el candado que vive en la API
     daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
                          lambda text: outbox.push({"type": "speak", "text": text}))
-    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate) + memory_tools(store) + task_tools(store) + phone_tools(outbox, gate, habits=habits)
+    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None) + memory_tools(store, gate) + task_tools(store, gate=gate) + phone_tools(outbox, gate, habits=habits)
              + notion.tools() + google.tools())
+    tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
+    tools += tunnel.tools()
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
-    # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
+    held: dict = {}
+    # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
+    tools = guard(tools, lambda: held["agent"], gate)
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
-    agent = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web, history=store)
+    # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
+    agent = held["agent"] = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web, history=store)
 
     def loop():
         while True:
@@ -91,7 +100,7 @@ def build_app(db_path: str = "aurora.db"):
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=summaries, daemon=True).start()
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
+                      proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
     return api["app"]
 

@@ -43,6 +43,11 @@ class Store:
         self._db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
         if "created_at" not in [r[1] for r in self._db.execute("PRAGMA table_info(notes)")]:
             self._db.execute("ALTER TABLE notes ADD COLUMN created_at TEXT")   # migración aditiva
+        if "day" not in [r[1] for r in self._db.execute("PRAGMA table_info(tasks)")]:
+            self._db.execute("ALTER TABLE tasks ADD COLUMN day TEXT")   # migración aditiva: «para hoy», «para el viernes»
+        # recados del túnel con Duet ya atendidos (por id de bloque de Notion): revisar dos veces no repite nada
+        self._db.execute("CREATE TABLE IF NOT EXISTS tunnel (block TEXT PRIMARY KEY, digest TEXT NOT NULL, at TEXT NOT NULL, "
+                         "kind TEXT NOT NULL, outcome TEXT NOT NULL)")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS notifications (key TEXT PRIMARY KEY, app TEXT NOT NULL, chat TEXT, text TEXT, "
             "ts TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)"
@@ -248,15 +253,58 @@ class Store:
 
     # ---- pendientes (cosas por hacer, sin hora)
 
-    def add_task(self, text: str) -> int:
+    def add_task(self, text: str, day: str | None = None) -> int:
         with self._lock:
-            cur = self._db.execute("INSERT INTO tasks (text) VALUES (?)", (text,))
+            cur = self._db.execute("INSERT INTO tasks (text, day) VALUES (?, ?)", (text, day or None))
             self._db.commit()
             return cur.lastrowid
 
     def tasks(self) -> list[tuple[int, str]]:
         with self._lock:
             return self._db.execute("SELECT id, text FROM tasks WHERE done_at IS NULL ORDER BY id").fetchall()
+
+    def task_days(self) -> dict[int, str]:
+        """Pendientes sin hacer que tienen día (AAAA-MM-DD)."""
+        with self._lock:
+            return dict(self._db.execute("SELECT id, day FROM tasks WHERE done_at IS NULL AND day IS NOT NULL"))
+
+    def task(self, id: int) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT text FROM tasks WHERE id = ? AND done_at IS NULL", (id,)).fetchone()
+            return row[0] if row else None
+
+    def delete_tasks(self, ids: list[int]) -> int:
+        with self._lock:
+            n = sum(self._db.execute("DELETE FROM tasks WHERE id = ?", (i,)).rowcount for i in ids)
+            self._db.commit()
+            return n
+
+    def find_notes(self, find: str) -> list[tuple[int, str]]:
+        """(id, texto) de las notas que contienen [find], sin importar acentos ni mayúsculas."""
+        wanted = _fold(find)
+        with self._lock:
+            rows = self._db.execute("SELECT id, text FROM notes ORDER BY id").fetchall()
+        return [(i, t) for i, t in rows if wanted and wanted in _fold(t)]
+
+    def delete_notes(self, ids: list[int]) -> int:
+        with self._lock:
+            n = sum(self._db.execute("DELETE FROM notes WHERE id = ?", (i,)).rowcount for i in ids)
+            self._db.commit()
+            return n
+
+    # ---- túnel con Duet
+
+    def tunnel_seen(self, block: str) -> tuple[str, str] | None:
+        """(huella del texto, resultado) de un recado ya atendido, o None si es nuevo."""
+        with self._lock:
+            row = self._db.execute("SELECT digest, outcome FROM tunnel WHERE block = ?", (block,)).fetchone()
+            return (row[0], row[1]) if row else None
+
+    def tunnel_mark(self, block: str, digest: str, kind: str, outcome: str, now: datetime) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO tunnel (block, digest, at, kind, outcome) VALUES (?, ?, ?, ?, ?)",
+                             (block, digest, now.isoformat(), kind, outcome[:300]))
+            self._db.commit()
 
     def complete_task(self, id: int, now: datetime) -> str | None:
         """Palomea un pendiente y devuelve su texto, o None si no existe o ya estaba hecho."""

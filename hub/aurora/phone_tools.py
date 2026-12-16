@@ -8,6 +8,7 @@ from .learning import Habits, music_app, name_from
 from .tools import Tool, obj as _obj
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate
+from .screens import ASKED as SCREENS
 
 MEDIA = {"play": "reproducir", "pause": "pausar", "next": "siguiente", "previous": "anterior"}
 
@@ -15,6 +16,8 @@ MEDIA = {"play": "reproducir", "pause": "pausar", "next": "siguiente", "previous
 ABACO_MAX = 10_000_000      # más que eso casi seguro es un error al dictar (Ábaco aplica el mismo tope)
 ABACO_WAIT = 25.0           # con Ábaco cerrada se abre en segundo plano: tarda más que una orden normal
 INCOME = ("salario", "freelance", "extra", "otro")
+IDEA_MAX = 500             # lo que Eureka guarda de una idea (contrato v1)
+
 
 
 def _norm(s: str) -> str:
@@ -61,6 +64,16 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         if ok:
             return partial(detail) or done
         return f"No pude hacerlo: {detail}"
+
+    def car_mode(activar: bool = False) -> str:
+        if activar:
+            return "El modo coche se enciende desde la app (el botón del coche): así el teléfono pide el micrófono contigo enfrente."
+        return run({"type": "car_off"}, "Listo, apagué el modo coche.")
+
+    def show_window(ventana: str) -> str:
+        if ventana not in SCREENS:   # cuál se enseña lo decide la API con el mismo valor (ver api.py)
+            return f"No hay una ventana «{ventana}». Las ventanas son: {', '.join(SCREENS)}."
+        return f"Listo: la app muestra la ventana de {ventana}."
 
     def navigate(destination: str) -> str:
         return run({"type": "navigate", "destination": destination}, f"Abrí la navegación a {destination}.")
@@ -122,9 +135,12 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return "No pude leer la copia de Ábaco (formato inesperado)."
 
     def guardar_idea(texto: str) -> str:
-        idea = " ".join((texto or "").split())[:200]   # lo que se guarda es exactamente lo que se pregunta: nada oculto tras el «sí»
+        idea = " ".join((texto or "").split())   # lo que se guarda es exactamente lo que se pregunta: nada oculto tras el «sí»
         if not idea:
             return "Falta la idea: pregúntale al usuario cuál quiere guardar."
+        if len(idea) > IDEA_MAX:   # Eureka recorta a 500: cortarla aquí a media palabra guardaría otra cosa
+            return (f"NO guardada: la idea tiene {len(idea)} caracteres y Eureka acepta {IDEA_MAX}. "
+                    "Resúmela tú (sin perder lo esencial) y vuelve a llamarme con la versión corta.")
         # solo se PROPONE: se manda a Eureka cuando el usuario dice sí (lo decide el código, no el modelo)
         q = gate.propose(f"¿La guardo en tu bandeja de Eureka? «{idea}»", lambda: outbox.push({"type": "idea", "text": idea}),
                          ok="Guardada en tu bandeja de Eureka.", fail=lambda d: d or "Eureka no está disponible", verb="note")
@@ -309,6 +325,10 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         Tool("play_music", "Busca y reproduce música. query: artista, canción o ambiente. app: solo si el usuario nombró una (Spotify, YouTube o YouTube Music); vacío = Spotify. Nunca elijas otra por tu cuenta.",
              {"type": "object", "properties": {"query": {"type": "string"}, "app": {"type": "string"}}, "required": ["query"]}, play_music),
         Tool("open_app", "Abre una app instalada por su nombre (WhatsApp, Notas…). Solo la abre, no actúa dentro de ella.", _obj(name=1), open_app),
+        Tool("modo_coche", "Apaga el modo coche (modo auto) del teléfono. activar=false lo apaga.",
+             {"type": "object", "properties": {"activar": {"type": "boolean"}}, "required": ["activar"]}, car_mode),
+        Tool("mostrar_ventana", "Enseña una ventana de la app: " + ", ".join(SCREENS) + ".",
+             {"type": "object", "properties": {"ventana": {"type": "string", "enum": list(SCREENS)}}, "required": ["ventana"]}, show_window),
         Tool("navigate", "Abre la navegación (Google Maps) hacia un destino o dirección.", _obj(destination=1), navigate),
         Tool("media", "Controla la música del teléfono. action: play, pause, next o previous.", _obj(action=1), media),
     ]

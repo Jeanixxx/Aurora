@@ -15,6 +15,10 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val text = intent.getStringExtra(TEXT) ?: return
         context.getSystemService(NotificationManager::class.java)?.cancel(text.hashCode())
         if (intent.action == LATER) PhoneAlarms.snooze(context, text.removePrefix(Notifier.REMINDER_PREFIX))
+        if (intent.action == DONE) {   // el hub lo anota: «¿qué no hice hoy?» sabe cuáles sí hiciste
+            HubClient.load(context)
+            HubClient.post("/reminders/done", org.json.JSONObject().put("text", text).toString())
+        }
     }
 
     companion object {

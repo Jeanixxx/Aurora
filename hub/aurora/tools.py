@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
@@ -55,7 +56,9 @@ def naive(iso: str) -> datetime:
     return datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
-def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) -> list[Tool]:
+def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
+                google_add: Callable[[str, str, str], str] | None = None) -> list[Tool]:
+    """google_add: si Google está conectado, las citas van a Google Calendar (el calendario que comparte con Duet)."""
     def _line(n) -> str:
         # con día y hora: el resumen del trayecto solo debe contar lo de hoy, no mensajes de hace días
         return f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}"
@@ -106,20 +109,30 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
         return f"#{r.id} {r.due:%Y-%m-%d %H:%M} {r.text}{every}"
 
     def add_event(title: str, start_iso: str, end_iso: str) -> str:
-        cal.add_event(title, naive(start_iso), naive(end_iso))
+        start, end = naive(start_iso), naive(end_iso)
+        if google_add is not None:
+            try:
+                google_add(title, start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes"))
+                return "Cita agendada en Google Calendar (la ve también Duet)."
+            except Exception:
+                logging.warning("Google Calendar no respondió; la cita va al teléfono", exc_info=True)
+                cal.add_event(title, start, end)
+                return "Cita agendada en el calendario del teléfono: Google Calendar no respondió, así que Duet no la verá. Díselo al usuario."
+        cal.add_event(title, start, end)
         return "Cita agendada."
 
     def draft_reply(chat: str, text: str) -> str:
         return f"BORRADOR NO enviado. {gate.draft(chat, text)}"
 
     def list_reminders() -> str:
-        items = sched.pending()
-        if not items:
-            return "No hay recordatorios pendientes."
-        return _first(list(map(_reminder, items)), NOTIFICATIONS_BUDGET)
+        items, rang = sched.pending(), sched.today(datetime.now())
+        out = _first(list(map(_reminder, items)), NOTIFICATIONS_BUDGET) if items else "No hay recordatorios pendientes."
+        if rang:   # ya no están en la lista, pero son de hoy: sirven para «¿qué no hice hoy?»
+            out += "\nYa sonaron hoy (ya no están pendientes):\n" + "\n".join(rang[-20:])
+        return out
 
     return [
-        Tool("list_reminders", "Lista los recordatorios pendientes.", {"type": "object", "properties": {}}, list_reminders),
+        Tool("list_reminders", "Lista los recordatorios pendientes y los que ya sonaron hoy (y si los marcó hechos).", {"type": "object", "properties": {}}, list_reminders),
         Tool("read_notifications",
              "Lee las notificaciones del teléfono: las pendientes (siguen en su barra, con todos los mensajes de cada chat). "
              "Con incluir_vistas también las que ya vio hoy, para «¿qué me escribieron hoy?» o «¿qué me dijo X?».",
@@ -143,31 +156,65 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate) 
     ]
 
 
-def task_tools(store, now: Callable[[], datetime] = datetime.now) -> list[Tool]:
+def _day(dia: str) -> str | None:
+    """AAAA-MM-DD válido, o None."""
+    try:
+        return datetime.fromisoformat((dia or "").strip()[:10]).date().isoformat()
+    except ValueError:
+        return None
+
+
+def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGate | None = None) -> list[Tool]:
     """Pendientes: cosas por hacer sin hora fija (con hora es un recordatorio; si es solo información, una nota)."""
     by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
 
-    def add_task(text: str) -> str:
+    def add_task(text: str, dia: str = "") -> str:
         if not text.strip():
             return "No entendí el pendiente; pregúntale cuál es."
-        store.add_task(text.strip()[:300])
-        return "Lo puse en tus pendientes."
+        day = _day(dia)
+        if dia and day is None:
+            return "El día va como AAAA-MM-DD. No guardé nada."
+        store.add_task(text.strip()[:300], day)
+        return "Lo puse en tus pendientes" + (f" para el {day}." if day else ".")
 
     def list_tasks() -> str:
-        return _first([f"#{i} {t}" for i, t in store.tasks()], NOTIFICATIONS_BUDGET) or "No hay pendientes."
+        days, today = store.task_days(), now().date().isoformat()
+        def line(i: int, t: str) -> str:
+            d = days.get(i)
+            return f"#{i} {t}" + ("" if not d else " (para hoy)" if d == today else f" (para el {d})")
+        return _first([line(i, t) for i, t in store.tasks()], NOTIFICATIONS_BUDGET) or "No hay pendientes."
 
     def complete_task(id: int) -> str:
         text = store.complete_task(int(id), now())
         return f"Hecho: {text}" if text else f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
 
-    return [
-        Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer y no tiene hora.", obj(text=1), add_task),
-        Tool("list_tasks", "Lista los pendientes sin hacer, con su número.", {"type": "object", "properties": {}}, list_tasks),
-        Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks).", by_id, complete_task),
+    def delete_task(ids: list) -> str:
+        found = [(int(i), store.task(int(i))) for i in dict.fromkeys(ids)]
+        found = [(i, t) for i, t in found if t]
+        if not found:
+            return "No encontré esos pendientes. Usa list_tasks para ver los números."
+        if gate is None:
+            return "No puedo borrar pendientes aquí."
+        what = f"el pendiente «{found[0][1]}»" if len(found) == 1 else f"{len(found)} pendientes ({'; '.join(t for _, t in found)[:200]})"
+        q = gate.propose(f"¿Borro {what}?", lambda: str(store.delete_tasks([i for i, _ in found])),
+                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True, screen="tasks")
+        return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
+
+    tools = [
+        Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer y no tiene hora. dia (AAAA-MM-DD) solo si dijo para qué día.",
+             {"type": "object", "properties": {"text": {"type": "string"}, "dia": {"type": "string"}}, "required": ["text"]}, add_task),
+        Tool("list_tasks", "Lista los pendientes sin hacer, con su número y, si tienen, su día.", {"type": "object", "properties": {}}, list_tasks),
+        Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks): «ya lo hice», «tacha», «palomea».", by_id, complete_task),
     ]
+    if gate is not None:
+        tools.append(Tool("delete_task", "Borra uno o varios pendientes por sus números (de list_tasks), con una sola confirmación: "
+                          "«quita», «borra», «elimina». Solo si el usuario lo pidió.",
+                          {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
+                          delete_task))
+    return tools
 
 
-def memory_tools(store) -> list[Tool]:
+def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
     def remember(text: str) -> str:
         why = check_fact(text)
         if why:
@@ -206,7 +253,22 @@ def memory_tools(store) -> list[Tool]:
         notes = store.notes(find=buscar)
         return "\n".join(_newest(notes, NOTIFICATIONS_BUDGET)) if notes else "No hay notas con eso." if buscar else "No tienes notas."
 
-    return [
+    def delete_note(buscar: str) -> str:
+        found = store.find_notes(buscar) if len((buscar or "").strip()) >= 3 else []
+        if not found:
+            return "No encontré una nota con eso. Usa read_notes para ver cómo está escrita."
+        if len(found) > 3:
+            return f"Hay {len(found)} notas con «{buscar}»: pídele al usuario algo más preciso."
+        if gate is None:
+            return "No puedo borrar notas aquí."
+        what = f"la nota «{found[0][1][:150]}»" if len(found) == 1 else f"{len(found)} notas ({'; '.join(t[:60] for _, t in found)})"
+        q = gate.propose(f"¿Borro {what}?", lambda: str(store.delete_notes([i for i, _ in found])),
+                         ok="Listo, borrada.", fail="No pude borrarla", verb="undo", local=True, screen="notes")
+        return f"NO borrada todavía. Pregúntale al usuario exactamente: {q}"
+
+    extra = [Tool("delete_note", "Borra una nota (o hasta tres) que contenga este texto, con confirmación. Solo si el usuario lo pidió.",
+                  obj(buscar=1), delete_note)] if gate is not None else []
+    return extra + [
         Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto.", obj(text=1), add_note),
         Tool("read_notes", "Lee las notas del usuario, con su fecha; es su bitácora de trabajo y vida. Usa buscar para encontrar a qué se refiere algo.",
              {"type": "object", "properties": {"buscar": {"type": "string"}}}, read_notes),

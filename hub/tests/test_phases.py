@@ -168,6 +168,7 @@ def client(tmp_path, claude=None, **kw):
     sched = Scheduler(store, lambda r, done: None)
     gate = ReplyGate(lambda c, t: None)
     agent = Agent(claude or FakeClient(), build_tools(sched, Inbox(Config()), FakeCalendar(), gate), Config())
+    kw.setdefault("now", lambda: __import__("datetime").datetime(2026, 12, 15, 12, 0))   # el resumen solo es de día
     app = create_app(agent, Inbox(Config()), gate, outbox, store=store, sched=sched, **kw)
     return TestClient(app), store, sched, outbox
 

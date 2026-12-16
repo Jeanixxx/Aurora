@@ -44,6 +44,12 @@ def check_fact(text: str) -> str | None:
     return None
 
 
+def is_sensitive(text: str) -> bool:
+    """Tarjetas, cuentas, contraseñas o salud: nunca viajan por el túnel ni se guardan de un recado."""
+    t = text or ""
+    return bool(_LONG_NUMBER.search(t) or _SENSITIVE.search(_plain(t)))
+
+
 def _plain(s: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
 

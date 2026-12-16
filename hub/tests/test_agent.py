@@ -318,7 +318,7 @@ def test_prompt_demands_consistency_with_what_was_already_done(tmp_path):
     client = FakeClient(text("ok"))
     Agent(client, [], Config()).handle("hola")
     s = client.calls[0]["system"].lower()
-    assert "coherente" in s and "no te corrijas" in s
+    assert "coherente" in s and "nunca revises ni corrijas por tu cuenta" in s
 
 
 def test_remember_turn_adds_outcomes_that_did_not_go_through_the_model(tmp_path):

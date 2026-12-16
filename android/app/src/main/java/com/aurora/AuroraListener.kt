@@ -97,6 +97,12 @@ class AuroraListener : NotificationListenerService() {
             "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
             "media" -> PhoneActions.media(ctx, c.getString("action"))
+            // «apaga el modo coche»; si no estaba encendido no hay servicio que detener (y arrancarlo desde aquí fallaría)
+            "car_off" -> {
+                val on = CarVoiceService.running
+                if (on) CarVoiceService.stop(ctx)
+                true to (if (on) "ok" else "ok, el modo coche ya estaba apagado")
+            }
             "idea" -> EurekaWriter.capture(ctx, c.getString("id"), c.getString("text"))   // ya confirmada por el usuario en el hub
             "agenda" -> CalendarReader.read(ctx, c.optInt("days", 1))
             "abaco" -> AbacoReader.read(ctx)   // solo lectura de la copia que Ábaco comparte

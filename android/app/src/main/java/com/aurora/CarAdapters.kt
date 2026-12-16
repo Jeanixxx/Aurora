@@ -151,7 +151,8 @@ object StreamLines {
 object Briefing {
     fun fetch(done: (String?) -> Unit) {
         HubClient.post("/briefing", "{}") { r ->
-            val text = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrNull() else null
+            // vacío = ya hubo resumen hoy (o es de noche): no se dice nada, ni siquiera «Aquí estoy»
+            val text = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrNull()?.takeIf { it.isNotBlank() } else null
             if (text != null) Conversation.add(Conversation.Msg(false, text))
             done(text)
         }

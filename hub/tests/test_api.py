@@ -15,6 +15,9 @@ from aurora.store import Store
 from tests.test_agent import FakeClient, text, tool
 
 
+NOON = __import__('datetime').datetime(2026, 12, 15, 12, 0)
+
+
 def make(tmp_path, client, report=None, wait=0.3):
     cfg, outbox = Config(), Outbox()
     inbox = Inbox(cfg)
@@ -28,7 +31,7 @@ def make(tmp_path, client, report=None, wait=0.3):
             threading.Timer(0.05, lambda: outbox.report(cid, *report)).start()
             return cid
         outbox.push = push
-    return TestClient(create_app(agent, inbox, gate, outbox, result_timeout=wait))
+    return TestClient(create_app(agent, inbox, gate, outbox, result_timeout=wait, now=lambda: NOON))
 
 
 def test_post_notification_unread(tmp_path):

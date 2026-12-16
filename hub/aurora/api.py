@@ -28,6 +28,7 @@ from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
 from .screens import screen_for
 from .throttle import AuthThrottle
+from .tunnel import asks_for_check
 
 
 _WAKE = re.compile(r"^\s*aurora\b(?!\s+(boreal|austral)(es)?\b)[\s,.:;!¡¿?-]*", re.IGNORECASE)  # «aurora boreal» es tema, no llamado
@@ -43,7 +44,7 @@ MAX_ID = 2**62   # más grande no cabe en la base
 # lo único que puede usar un resumen que nadie está oyendo: leer, nunca escribir, borrar, abrir ni mandar
 READ_ONLY = frozenset({"gmail_search", "gmail_read", "drive_search", "drive_read", "gcal_list", "que_hice", "notion_search",
                        "notion_read", "consultar_agenda", "consultar_abaco", "list_reminders", "read_notifications", "list_tasks",
-                       "read_notes", "what_i_know"})
+                       "read_notes", "what_i_know", "duet_buzon", "duet_esperan_si", "duet_resultados", "duet_nuevos"})
 MAX_REQUEST = 2 * 1024 * 1024   # 2 MB: la sincronización de avisos más grande cabe de sobra
 OFFER_COOLDOWN = 1800.0   # media hora entre ofertas del mismo tipo
 BANK_COOLDOWN = 60.0      # cargos seguidos (gasolina + tienda): uno por minuto, no una ráfaga   # segundos entre ofertas del mismo tipo
@@ -97,12 +98,16 @@ class SeenIn(Incoming):
     key: str = Field(max_length=500)
 
 
-BRIEF_AGAIN = 30 * 60   # segundos
+BRIEF_HOURS = (5, 20)   # el resumen al subir al coche solo de 5 a. m. a 8 p. m.
 
 
 class AlarmIn(Incoming):
     id: int = Field(ge=0, le=MAX_ID)
     due: str = Field(max_length=40)
+
+
+class DoneIn(Incoming):
+    text: str = Field(min_length=1, max_length=500)
 
 
 class AlarmsIn(Incoming):
@@ -131,7 +136,7 @@ def _held(lock: threading.Lock):
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
-               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None) -> FastAPI:
+               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, now=datetime.now, tunnel=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -185,7 +190,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 out.append({"id": c.id, "name": c.name, "state": "off", "detail": "No pude comprobar la conexión"})
         return out
 
-    briefed: list[float] = []   # cuándo se dio el último resumen de trayecto
+    briefed: list[str] = []   # día del último resumen de trayecto (sin base de datos)
     offered: dict[str, str | None] = {}   # clave del aviso → texto ya ofrecido (el banco reenvía el mismo)
     cooled: dict[str, float] = {}   # tipo de oferta → cuándo se hizo la última (no abrumar con avisos del mismo tipo)
     offering = threading.Lock()   # dos avisos iguales a la vez (reintento del teléfono) no deben ofrecerse dos veces
@@ -256,6 +261,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"recorded": outbox.report(r.id, r.ok, r.detail)}
 
     shown: list[str] = []   # ventana a enseñar tras esta petición (la fija _answer; solo se toca con el candado)
+    stay: list[bool] = []   # esa ventana la pidió el usuario
     lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
     BUSY = {"reply": "Sigo con lo anterior. Intenta de nuevo en un momento.", "awaiting": False}
     # sin espera infinita: un pedido repetido mientras el anterior sigue no debe ejecutarse minutos después en otro orden
@@ -276,6 +282,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             out["confirm"] = True
         if shown:   # la ventana de lo que se acaba de hablar o cambiar (pendientes, recordatorios, notas…)
             out["show"] = shown[-1]
+            if stay:   # la pidió el usuario («muéstrame…»): se queda abierta en vez de volver sola al chat
+                out["stay"] = True
         return out
 
     @api.post("/utterance/stream")
@@ -352,6 +360,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         def upcoming():
             return {"items": sched.upcoming(datetime.now())}
 
+        @api.post("/reminders/done")
+        def reminder_done(d: DoneIn):
+            sched.mark_done_today(d.text.removeprefix("Recordatorio: "), datetime.now())
+            return {"ok": True}
+
         @api.post("/reminders/scheduled")
         def scheduled(a: AlarmsIn):
             sched.phone_scheduled([(i.id, i.due) for i in a.items])
@@ -393,9 +406,16 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         if not lock.acquire(timeout=busy_wait):
             return BUSY
         with _held(lock):
-            if briefed and time.monotonic() - briefed[-1] < BRIEF_AGAIN:   # reencender el modo coche no lo repite
-                return {"reply": "Aquí estoy.", "awaiting": gate.pending() is not None}
-            briefed[:] = [time.monotonic()]
+            # una vez al día y nunca de noche: encender el modo coche no debe recitar la agenda cada vez (ni «Aquí estoy»)
+            moment = now()
+            today = moment.date().isoformat()
+            said = store.setting("car_brief_day") if store is not None else (briefed[-1] if briefed else "")
+            if said == today or not BRIEF_HOURS[0] <= moment.hour < BRIEF_HOURS[1] \
+                    or (store is not None and store.setting("brief_last") == today):
+                return {"reply": "", "awaiting": gate.pending() is not None}
+            if store is not None:
+                store.set_setting("car_brief_day", today)
+            briefed[:] = [today]
             reply = agent.brief()   # el resumen también puede proponer algo: el teléfono debe quedarse escuchando
             return {"reply": reply, "awaiting": gate.pending() is not None}
 
@@ -409,6 +429,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         shown.clear()
+        stay.clear()
         u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
         pending = gate.pending()
@@ -446,9 +467,18 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
+        if tunnel is not None and tunnel.ready and asks_for_check(u.text):
+            # el código lee el buzón y hace lo que toca; en la conversación solo queda el conteo, no los recados
+            said, kept = tunnel.check()
+            agent.remember_turn(u.text, kept)
+            if on_text:
+                on_text(said)
+            return said, False
         reply = agent.handle(u.text, voice=u.voice, on_text=on_text)
-        if screen := screen_for(agent.used_tools()):
+        if screen := screen_for(agent.calls()):
             shown.append(screen)
+            if any(name == "mostrar_ventana" for name, _ in agent.calls()):
+                stay.append(True)
         if dropped and gate.pending() is None:   # si hay otra pregunta, esa la reemplaza y no hace falta avisar
             note = "Lo anterior lo descarté."
             if on_text:

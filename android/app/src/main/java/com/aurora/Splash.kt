@@ -29,11 +29,12 @@ class Splash(ctx: Context, ui: Ui) {
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(TextView(ctx).apply {
             text = "Jean Environment"
-            textSize = 12f
+            textSize = 19f
             typeface = ui.light
-            letterSpacing = 0.28f
+            letterSpacing = 0.22f
             gravity = Gravity.CENTER
-            setTextColor(Palette.mist)
+            setTextColor(Palette.ink)
+            alpha = 0.72f
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = ui.dp(44) })
         contentDescription = "Aurora, Jean Environment"
     }

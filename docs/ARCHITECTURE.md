@@ -218,3 +218,26 @@ Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con con
 - El hub rechaza pedidos de más de 2 MB antes de leerlos (la contraseña se revisa después de leer el cuerpo).
 - La app se publica como `release` (no depurable), firmada con la misma llave para instalarse encima.
 - `EurekaIdentity` verifica a Eureka igual para el puente y para la captura; sin `EUREKA_SHA256` no se le confía nada.
+
+## 0.22.0: arreglos del chat del 14-15 de diciembre y túnel con Duet
+
+Lo que falló en la conversación real y cómo se arregló:
+
+| Falla vista | Causa | Arreglo |
+|---|---|---|
+| «sí gordo», «sí elimina el de Mariano», «elimina los recordatorios» no confirmaban | el sí solo aceptaba palabras de relleno | en acciones locales (anotar, guardar, borrar) cuenta un sí con palabras de más; «sí pero…», «sí, mejor…» o un número siguen sin confirmar; enviar y llamar siguen estrictos |
+| «Antes te dije… me equivoqué» cuando no se había equivocado | el modelo revisaba turnos anteriores por su cuenta | ya no corrige nada si el usuario no lo pide; lo que dice una nota del programa es un hecho |
+| El resumen del coche salía a las 23:13, a las 8:01, a las 17:08 y a las 22:50, con clases que ya habían pasado; «Aquí estoy» suelto | se daba cada 30 min al encender el modo coche | una vez al día, de 5 a. m. a 8 p. m., nunca si ya llegó el de la mañana; solo lo que falta; respuesta vacía = la app calla |
+| La idea para Eureka se cortaba en «por máquin» | se recortaba a 200 | hasta 500 (lo que guarda Eureka); si es más larga, Aurora la resume y vuelve a preguntar |
+| «Quita el pendiente» lo marcaba hecho; las notas no se podían borrar | no había herramienta | `delete_task` y `delete_note`, con confirmación |
+| «Lo que tengo para hoy y no hice» decía que no había recordatorios | los que ya sonaron desaparecían | `list_reminders` incluye los que sonaron hoy y si se tocó «Hecho» (el botón ahora avisa al hub) |
+| Pendientes «para hoy» sin fecha | sin columna | `add_task(dia)`, migración aditiva |
+| «Muéstrame las ventanas», «apaga el modo Auto» | no había forma | `mostrar_ventana` (la ventana se queda abierta) y `modo_coche` (orden `car_off`) |
+| «No llego al hub» y el mensaje se perdía | sin reintento | la app reintenta una vez si el pedido no alcanzó a salir del teléfono (nunca si ya salió) |
+| Mencionó «read_notes» | nombre interno | prohibido nombrar herramientas |
+
+Nuevo: responder a Aurora desde la notificación («Responder»), letras de «Jean Environment» más grandes, y el túnel con
+Duet (ver `docs/superpowers/specs/2026-12-16-tunel-duet.md`).
+
+Lo aprendido se conserva: las migraciones solo agregan columnas y tablas, y al arrancar una versión nueva el hub copia la
+base a `hub/respaldos/aurora-antes-de-<versión>.db` antes de tocarla.

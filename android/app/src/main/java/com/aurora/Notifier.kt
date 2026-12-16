@@ -23,6 +23,7 @@ object Notifier {
             n.addAction(ReminderActionReceiver.action(ctx, text, ReminderActionReceiver.DONE, "Hecho"))
             n.addAction(ReminderActionReceiver.action(ctx, text, ReminderActionReceiver.LATER, "En 10 minutos"))
         }
+        n.addAction(NotificationReply.action(ctx, text.hashCode()))   // contestarle sin abrir la app
         nm.notify(text.hashCode(), n.build())
     }
 }

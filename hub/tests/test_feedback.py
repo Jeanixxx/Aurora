@@ -94,7 +94,7 @@ def test_notes_keep_their_date_and_can_be_searched(tmp_path):
 def test_the_driving_summary_is_not_repeated_right_away(tmp_path):
     c, *_ = client(tmp_path, FakeClient(text("Resumen."), text("Otro.")))
     assert c.post("/briefing").json()["reply"] == "Resumen."
-    assert c.post("/briefing").json()["reply"] == "Aquí estoy."
+    assert c.post("/briefing").json()["reply"] == ""   # una vez al día: ni la agenda otra vez ni «Aquí estoy»
 
 
 @pytest.mark.parametrize("said", ["No, son 2200", "no mejor dile que llego tarde", "no, 500 pesos"])

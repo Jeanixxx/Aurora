@@ -18,7 +18,9 @@ _NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "
          "apunta", "guárdalo", "guardalo",
          "regístrate", "registrate", "anótame", "anotame", "apúntame", "apuntame"}
 _UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo",
-         "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos"}
+         "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos", "elimina", "eliminar", "borrar", "quitar",
+         "quítala", "quitala", "bórrala", "borrala", "elimínala", "eliminala", "quítalas", "quitalas", "bórralas", "borralas",
+         "elimínalas", "eliminalas", "tacha", "táchalo", "tachalo", "táchala", "tachala", "táchalos", "tachalos"}
 _ACTIONS = _SEND | _CALL | _NOTE | _UNDO
 # cada acción solo se confirma con SUS verbos: «llámala» ante «¿La envío?» no envía el mensaje (pide otra cosa)
 _VERBS = {"send": _SEND, "call": _CALL, "note": _NOTE, "undo": _UNDO, "": set()}
@@ -31,6 +33,12 @@ UNCLEAR_MAX_WORDS = 2   # una respuesta así de corta que no es sí ni no suele 
 _QUESTION = {"qué", "que", "quién", "quien", "cuál", "cual", "cómo", "como", "cuándo", "cuando", "dónde", "donde", "cuánto", "cuanto"}
 _YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo"}
 _NO = {"no", "nel", "nop", "nope", "negativo", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
+# palabras que convierten un «sí …» en un cambio: «sí, pero a las 5», «sí, mejor mañana»
+_BUT = {"pero", "mejor", "cambia", "cámbialo", "cambialo", "cámbiale", "cambiale", "cambiar", "espera", "aunque", "modifica",
+        "corrige", "agrega", "añade", "agrégale", "agregale", "añádele", "anadele", "solo", "sólo", "excepto", "menos", "vez"}
+# las acciones que se quedan en casa (anotar, guardar, borrar lo propio) aceptan un «sí» con palabras de más
+# («sí gordo», «sí elimina el de Mariano»); enviar y llamar llegan a otra persona y siguen siendo estrictas
+_LENIENT = {"note", "undo", ""}
 
 
 @dataclass
@@ -105,6 +113,10 @@ class ReplyGate:
         if " ".join(words) in _YES_PHRASES:
             return "yes"
         if any(w in _YES for w in words) and all(w in _YES or w in _FILLER for w in words):
+            return "yes"
+        own = _VERBS.get(verb, set())
+        if verb in _LENIENT and (words[0] in _YES - _ACTIONS or words[0] in own) \
+                and not any(w in _BUT or w.isdigit() for w in words):
             return "yes"
         return "other"
 

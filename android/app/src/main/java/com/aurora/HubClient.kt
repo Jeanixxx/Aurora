@@ -65,8 +65,25 @@ object HubClient {
         return c to null
     }
 
+    /**
+     * Un pedido que no alcanzó a salir del teléfono (la red se cayó al conectar) se reintenta una vez: el hub nunca lo
+     * recibió, así que no se puede hacer dos veces. Si ya salió, no se repite (podría crear dos recordatorios).
+     */
+    private const val RETRY_AFTER_MS = 1500L
+
+    private inline fun once(attempt: (sent: BooleanArray) -> Resp): Resp {
+        val sent = BooleanArray(1)
+        val first = attempt(sent)
+        if (first.code != 0 || sent[0]) return first
+        Thread.sleep(RETRY_AFTER_MS)
+        return attempt(BooleanArray(1))
+    }
+
     /** Llamada bloqueante: usar fuera del hilo principal. */
-    fun call(method: String, path: String, json: String? = null, readTimeout: Int = 120000): Resp {
+    fun call(method: String, path: String, json: String? = null, readTimeout: Int = 120000): Resp =
+        once { sent -> callOnce(method, path, json, readTimeout, sent) }
+
+    private fun callOnce(method: String, path: String, json: String?, readTimeout: Int, sent: BooleanArray): Resp {
         var c: HttpURLConnection? = null
         return try {
             val (conn, why) = open(method, path)
@@ -77,6 +94,7 @@ object HubClient {
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(json.toByteArray()) }
             }
+            sent[0] = true
             val code = conn.responseCode
             val body = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             Resp(code in 200..299, body, code)
@@ -92,7 +110,9 @@ object HubClient {
      * Devuelve el código de respuesta; en error, el cuerpo completo llega como una sola línea. Si el hub ya respondió
      * y la respuesta se corta a medias, el código es [CUT] (el hub sí recibió el pedido), no 0 («no llego al hub»).
      */
-    fun callLines(path: String, json: String, onLine: (String) -> Unit): Resp {
+    fun callLines(path: String, json: String, onLine: (String) -> Unit): Resp = once { sent -> callLinesOnce(path, json, onLine, sent) }
+
+    private fun callLinesOnce(path: String, json: String, onLine: (String) -> Unit, sent: BooleanArray): Resp {
         var c: HttpURLConnection? = null
         var code = 0
         val body = StringBuilder()
@@ -102,6 +122,7 @@ object HubClient {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.doOutput = true
             conn.outputStream.use { it.write(json.toByteArray()) }
+            sent[0] = true
             code = conn.responseCode
             (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r ->
                 r.forEachLine { l -> if (l.isNotBlank()) { body.append(l); if (code < 400) onLine(l) } }

@@ -28,7 +28,7 @@ class MainActivity : Activity() {
     companion object {
         private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Recordatorios", "Pendientes", "Notas", "Lo que sé de ti")
         private const val CHAT = 1
-        private val WINDOWS = mapOf("reminders" to 3, "tasks" to 4, "notes" to 5, "learned" to 6)
+        private val WINDOWS = mapOf("car" to 0, "chat" to 1, "today" to 2, "reminders" to 3, "tasks" to 4, "notes" to 5, "learned" to 6)
 
         /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
         @Volatile var visible = false
@@ -134,7 +134,7 @@ class MainActivity : Activity() {
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 chat.addAurora(reply, r.ok, announce = !speak)
-                json?.optString("show")?.takeIf { it.isNotEmpty() }?.let { showWindow(it) }
+                json?.optString("show")?.takeIf { it.isNotEmpty() }?.let { showWindow(it, stay = json.optBoolean("stay", false)) }
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
@@ -147,10 +147,18 @@ class MainActivity : Activity() {
     }
 
     /** Aurora habló de pendientes, recordatorios o notas, o cambió uno: se abre su ventana con la animación y, si no la tocas, vuelve al chat. */
-    private fun showWindow(name: String) {
+    private fun showWindow(name: String, stay: Boolean = false) {
         val index = WINDOWS[name] ?: return
-        val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; else -> learned }
         val arrived = System.currentTimeMillis()
+        val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; "learned" -> learned; else -> null }
+        // pedida con «muéstrame…»: se abre y se queda (salvo si estás escribiendo o manejando)
+        if (stay) {
+            if (composer.hasDraft() || pager.index == 0) return
+            pager.goTo(index)
+            if (name == "today") todayPage.refresh() else pager.postDelayed({ if (!isDestroyed) page?.refresh(play = true) }, 420)
+            return
+        }
+        if (page == null) return
         // no se mueve si estás escribiendo, si acabas de tocar la pantalla o si estás en el modo coche (manejando)
         if (composer.hasDraft() || pager.index == 0 || arrived - pager.lastTouch < 1500) { page.refresh(); return }
         pager.goTo(index)

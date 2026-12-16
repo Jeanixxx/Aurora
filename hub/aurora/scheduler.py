@@ -6,6 +6,9 @@ from typing import Callable
 
 from .store import Reminder, Store
 
+RANG = "Sonó el recordatorio "
+DONE = "Marcaste hecho el recordatorio "
+
 STEPS = {"daily": timedelta(days=1), "weekdays": timedelta(days=1), "weekly": timedelta(weeks=1), "biweekly": timedelta(weeks=2)}
 
 
@@ -77,6 +80,7 @@ class Scheduler:
         on_phone = self._on_phone()
         for r in due:
             self._sent.add((r.id, r.due))
+            self._store.add_activity(f"{RANG}«{r.text}» (de las {r.due:%H:%M})", now)   # para «¿qué no hice hoy?»
             if (r.id, r.due.isoformat()) in on_phone:   # ya sonó allá con su propia alarma: no repetirlo
                 self._delivered(r.id, r.due)
                 continue
@@ -130,6 +134,23 @@ class Scheduler:
         pending = {(r.id, r.due.isoformat()) for r in self._store.pending_reminders()}
         kept = {(i, d) for i, d in self._on_phone() if d <= now and (i, d) in pending}
         self._store.set_setting("phone_alarms", json.dumps(sorted(kept | {(int(i), d) for i, d in items})))
+
+    def today(self, now: datetime) -> list[str]:
+        """Los recordatorios que ya sonaron hoy, con «(marcado hecho)» si el usuario tocó «Hecho»."""
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        rows = [t for t, _ in self._store.activity(since)]
+        done = {t[len(DONE):] for t in rows if t.startswith(DONE)}
+        out = []
+        for t in rows:
+            if t.startswith(RANG):
+                what = t[len(RANG):]
+                name = what.rsplit(" (de las", 1)[0]
+                out.append(what + (" (marcado hecho)" if name in done else ""))
+        return list(dict.fromkeys(out))
+
+    def mark_done_today(self, text: str, now: datetime) -> None:
+        """El botón «Hecho» de la notificación: queda en la bitácora."""
+        self._store.add_activity(f"{DONE}«{text.strip()[:200]}»", now)
 
     def pending(self) -> list[Reminder]:
         return self._store.pending_reminders()

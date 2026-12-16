@@ -16,9 +16,11 @@ from tests.test_phases import client
 
 
 def test_screen_follows_the_last_thing_talked_about():
-    assert screen_for(["add_task"]) == "tasks"
-    assert screen_for(["list_reminders", "add_note"]) == "notes"
-    assert screen_for(["consultar_agenda"]) is None and screen_for([]) is None
+    assert screen_for([("add_task", {})]) == "tasks"
+    assert screen_for([("list_reminders", {}), ("add_note", {})]) == "notes"
+    assert screen_for([("consultar_agenda", {})]) is None and screen_for([]) is None
+    assert screen_for([("mostrar_ventana", {"ventana": "hoy"})]) == "today"
+    assert screen_for([("mostrar_ventana", {"ventana": "cualquier cosa"})]) is None
 
 
 @pytest.mark.parametrize("calls,page", [
@@ -132,7 +134,13 @@ def test_what_is_saved_is_exactly_what_was_asked():
     out = tools["guardar_idea"](texto="a" * 150 + " cola escondida " + "b" * 300)
     gate.answer("sí")
     saved = outbox.pop_all()[0]["text"]
-    assert len(saved) == 200 and f"«{saved}»" in out
+    assert len(saved) == 466 and f"«{saved}»" in out   # Eureka guarda hasta 500: se pregunta por la idea completa
+
+
+def test_an_idea_too_long_for_eureka_is_not_cut_in_half():
+    tools, outbox, gate = idea_tools(True, "ok")
+    out = tools["guardar_idea"](texto="x" * 501)
+    assert "NO guardada" in out and "Resúmela" in out and gate.pending() is None
 
 
 def test_an_empty_idea_asks_what_it_is():
