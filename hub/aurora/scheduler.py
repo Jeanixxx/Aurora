@@ -100,7 +100,8 @@ class Scheduler:
         except (OverflowError, ValueError):   # ya no hay siguiente en el calendario
             following = None
         if following is None:
-            self._store.mark_done(id)
+            # sonó, pero eso no significa que se hizo: queda «vencido sin hacer» hasta que el usuario diga «hecho»
+            self._store.mark_overdue(id)
         else:
             self._store.update_reminder(id, r.text, following, r.repeat)
 
@@ -149,8 +150,27 @@ class Scheduler:
         return list(dict.fromkeys(out))
 
     def mark_done_today(self, text: str, now: datetime) -> None:
-        """El botón «Hecho» de la notificación: queda en la bitácora."""
+        """El botón «Hecho» de la notificación: queda en la bitácora y deja de estar vencido."""
         self._store.add_activity(f"{DONE}«{text.strip()[:200]}»", now)
+        self._store.complete_overdue_text(text)
+
+    def complete(self, id: int, now: datetime) -> str | None:
+        """Marca hecho un recordatorio (vencido o pendiente de una sola vez). Uno que se repite no se apaga: se pasa a su siguiente vez."""
+        r = self._store.reminder(id)
+        if r is None:
+            return None
+        if r.repeat is not None and not r.overdue:
+            try:
+                self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(now, r.due)), r.repeat)
+            except (OverflowError, ValueError):
+                self._store.complete_reminder(id)
+        else:
+            self._store.complete_reminder(id)
+        self._store.add_activity(f"{DONE}«{r.text.strip()[:200]}»", now)
+        return r.text
+
+    def overdue(self) -> list[Reminder]:
+        return self._store.overdue_reminders()
 
     def pending(self) -> list[Reminder]:
         return self._store.pending_reminders()

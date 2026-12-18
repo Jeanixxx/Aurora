@@ -12,7 +12,7 @@ import uvicorn
 
 from . import __version__
 from .agent import Agent
-from .tools import build_tools, memory_tools, task_tools
+from .tools import build_tools, context_tools, memory_tools, task_tools
 from .learning import Habits
 from .phone_tools import phone_tools
 from .api import create_app
@@ -63,12 +63,14 @@ def build_app(db_path: str = "aurora.db"):
     api: dict = {}   # el resumen necesita el candado que vive en la API
     daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
                          lambda text: outbox.push({"type": "speak", "text": text}))
-    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None) + memory_tools(store, gate) + task_tools(store, gate=gate) + phone_tools(outbox, gate, habits=habits)
+    held: dict = {}
+    heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
+    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
+             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate) + phone_tools(outbox, gate, habits=habits)
              + notion.tools() + google.tools())
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
-    held: dict = {}
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
     journal = Journal(store)

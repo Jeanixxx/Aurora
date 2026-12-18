@@ -54,7 +54,7 @@ def test_window_lists(tmp_path):
 ])
 def test_other_apps_get_an_offer(app, title, body, kind):
     found = detect_insight(app, title, body)
-    assert found is not None and found.kind == kind and "dime «" in found.message
+    assert found is not None and found.kind == kind and "dígame «" in found.message
 
 
 @pytest.mark.parametrize("app,body", [

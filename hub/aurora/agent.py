@@ -39,6 +39,7 @@ class Agent:
         self._memory = memory
         self._web = web
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
+        self.heard = ""
         self._trace: list[dict] = []
         self._only: frozenset[str] | None = None
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
@@ -90,6 +91,7 @@ class Agent:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
         only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
+        self.heard = utterance   # lo que pidió el usuario en este turno (para revisar horas de madrugada en el código)
         self._web_used = False
         self._trace = []   # un mensaje en blanco no debe heredar las herramientas (ni la ventana) del turno anterior
         self._only = only

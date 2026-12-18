@@ -11,7 +11,7 @@ from .tools import Tool
 
 # lo que trae texto de terceros
 OUTSIDE = frozenset({"gmail_search", "gmail_read", "drive_search", "drive_read", "notion_search", "notion_read",
-                     "read_notifications", "duet_buzon", "duet_esperan_si", "duet_resultados"})
+                     "read_notifications", "archivo_notificaciones", "duet_buzon", "duet_esperan_si", "duet_resultados"})
 # lo que cambia algo y, tras leer de fuera, pide sí
 GUARDED = {
     "add_event": lambda a: f"¿Agendo «{a.get('title', '')}» el {str(a.get('start_iso', '')).replace('T', ' ')[:16]}?",

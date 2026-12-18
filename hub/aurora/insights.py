@@ -20,6 +20,16 @@ _SUSPECT = re.compile(r"verific|contraseña|tu cuenta|acceso|haz clic|da clic|in
 _PROMO = re.compile(r"oferta|descuento|cup[oó]n|promo|%|env[ií]o gratis|compra ya|suscr[ií]be|premium|prueba gratis", re.IGNORECASE)
 
 
+# chats y correo: aquí sí se ofrece algo, pero solo si el texto trae un evento Y una fecha (y nunca se obedece)
+MESSAGE_APPS = ("whatsapp", "com.google.android.gm", "telegram", "com.microsoft.office.outlook", "android.apps.messaging",
+                "samsung.android.messaging")
+_EVENT = re.compile(r"\b(cita|reuni[oó]n|junta|evento|fiesta|boda|cumplea[ñn]os|cumple|cena|comida|desayuno|vuelo|entrevista|examen|"
+                    r"consulta|pago|vence|vencimiento|entrega|graduaci[oó]n|bautizo|posada|partido|concierto|clase)\b", re.IGNORECASE)
+_DATE = re.compile(r"\b(hoy|mañana|pasado mañana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|"
+                   r"\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|"
+                   r"\d{1,2}/\d{1,2}|a las \d{1,2})\b", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Insight:
     kind: str       # entrega | rendimiento | trabajo (para no repetirse ni mezclarse)
@@ -46,9 +56,16 @@ def detect_insight(app: str, title: str | None, text: str | None) -> Insight | N
     if not what:
         return None
     if _rule(app, DELIVERY_APPS, _DELIVERY, body) and "?" not in body:   # una pregunta es el chat del vendedor, no un envío
-        return Insight("entrega", "entrega", f"Tu pedido tiene novedades: {what}. Si quieres te lo dejo como recordatorio: dime «recuérdamelo».")
+        return Insight("entrega", "entrega", f"Señor, su pedido tiene novedades: {what}. Si gusta se lo dejo como recordatorio: dígame «recuérdamelo».")
     if _rule(app, PERFORMANCE_APPS, _PERFORMANCE, body):
-        return Insight("rendimiento", "rendimiento", f"Vi esto de tu rendimiento: {what}. Si quieres lo anoto en tus notas: dime «anótalo».")
+        return Insight("rendimiento", "rendimiento", f"Señor, vi esto de su rendimiento: {what}. Si gusta lo anoto en sus notas: dígame «anótalo».")
     if _rule(app, WORK_APPS, _WORK, body):
-        return Insight("trabajo", "trabajo", f"Tienes un aviso de trabajo: {what}. Si quieres lo agrego a tus pendientes: dime «agrégalo».")
+        return Insight("trabajo", "trabajo", f"Señor, tiene un aviso de trabajo: {what}. Si gusta lo agrego a sus pendientes: dígame «agrégalo».")
+    if any(a in app for a in MESSAGE_APPS) and _EVENT.search(body) and _DATE.search(body) \
+            and not _PROMO.search(body) and not _SUSPECT.search(body):
+        source = "un correo" if ("gm" in app.split(".")[-1] or "outlook" in app) else "un mensaje"
+        who = snippet(None, title, 30)
+        return Insight("evento", f"{source} con una fecha",
+                       f"Señor, en {source}{f' de {who}' if who else ''} mencionan una fecha: «{what}». "
+                       "¿Quiere que se lo deje como recordatorio? Dígame «recuérdamelo».")
     return None

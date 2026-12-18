@@ -58,6 +58,11 @@ class Inbox:
         self._items[n.key] = n
         if self._store is not None:
             self._store.save_notification(n)
+            if hasattr(self._store, "archive_notification"):
+                try:   # el archivo de largo plazo nunca debe tumbar la entrada de una notificación
+                    self._store.archive_notification(n, self._now())
+                except Exception:
+                    pass
 
     def ingest(self, n: Notification) -> bool:
         if not self._allowed(n):
@@ -90,6 +95,8 @@ class Inbox:
                 del self._items[k]
             if keys and self._store is not None:
                 self._store.delete_notifications(keys)
+            if self._store is not None and hasattr(self._store, "forget_archive_app"):
+                self._store.forget_archive_app(app)   # pediste no leerla: tampoco se queda en el archivo
         return len(keys)
 
     def mark_seen(self, key: str) -> bool:
