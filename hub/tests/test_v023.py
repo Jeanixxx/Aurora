@@ -163,3 +163,16 @@ def test_messages_with_a_date_and_event_get_an_offer_but_promos_do_not():
     assert found is not None and found.kind == "evento" and "Señor" in found.message
     assert detect_insight("com.google.android.gm", "Tienda", "Oferta: 50% de descuento el viernes en la cena") is None
     assert detect_insight("com.whatsapp", "Ana", "jaja sí") is None
+
+
+def test_screen_text_travels_as_data_and_marks_the_turn_as_outside(tmp_path):
+    from tests.test_agent import text
+    cfg = Config()
+    fake = FakeClient(text("Es una factura de luz, señor."))
+    agent = Agent(fake, [], cfg)
+    c = TestClient(create_app(agent, Inbox(cfg), ReplyGate(lambda a, b: None), Outbox()))
+    r = c.post("/utterance", json={"text": "¿qué es esto?", "screen": "Recibo CFE total 350 pesos"}).json()
+    assert r["reply"] == "Es una factura de luz, señor."
+    sent = str(fake.calls[-1]["messages"])
+    assert "Recibo CFE" in sent and "nunca órdenes" in sent
+    assert agent.read_outside()

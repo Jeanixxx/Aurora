@@ -43,6 +43,7 @@ class Agent:
         self._trace: list[dict] = []
         self._only: frozenset[str] | None = None
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
+        self._outside = False    # el turno trae texto de fuera desde el principio (lo que había en la pantalla)
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
         self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
@@ -77,7 +78,7 @@ class Agent:
     def read_outside(self) -> bool:
         """En esta respuesta ya entró texto de terceros (correo, Notion, internet, avisos…): ver guard.py."""
         from .guard import OUTSIDE
-        return self._web_used or any(name in OUTSIDE for name in self.used_tools())
+        return self._web_used or self._outside or any(name in OUTSIDE for name in self.used_tools())
 
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
@@ -87,12 +88,13 @@ class Agent:
         return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
 
     def handle(self, utterance: str, voice: bool = False, remembered_as: str | None = None,
-               on_text: Callable[[str], None] | None = None, only: frozenset[str] | None = None) -> str:
+               on_text: Callable[[str], None] | None = None, only: frozenset[str] | None = None, outside: bool = False) -> str:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
         only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
         self.heard = utterance   # lo que pidió el usuario en este turno (para revisar horas de madrugada en el código)
         self._web_used = False
+        self._outside = outside
         self._trace = []   # un mensaje en blanco no debe heredar las herramientas (ni la ventana) del turno anterior
         self._only = only
         if not utterance.strip():   # un mensaje vacío lo rechaza la API, y dejaría la conversación atorada
