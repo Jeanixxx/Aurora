@@ -62,9 +62,21 @@ class Ui(private val ctx: Context) {
     }
 }
 
-/** Elige la paleta según el modo claro u oscuro del teléfono. Se llama al abrir cada pantalla, antes de construirla. */
+/**
+ * Elige la paleta. Por omisión, «Aurora boreal»: siempre de noche, con los destellos a la vista. En Conexiones se puede
+ * cambiar a «Como el teléfono» (claro u oscuro según el modo del sistema). Se llama al abrir cada pantalla, antes de construirla.
+ */
 fun Palette.follow(ctx: Context) {
-    apply((ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+    val phoneDark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    apply(Look.aurora(ctx) || phoneDark)
+}
+
+/** La apariencia elegida: «aurora» (noche boreal, por omisión) o «phone» (como el teléfono). */
+object Look {
+    private const val KEY = "look"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
+    fun aurora(ctx: Context) = prefs(ctx).getString(KEY, "aurora") != "phone"
+    fun set(ctx: Context, aurora: Boolean) { prefs(ctx).edit().putString(KEY, if (aurora) "aurora" else "phone").apply() }
 }
 
 /** Barras del sistema con el color del fondo y los íconos legibles sobre él. */

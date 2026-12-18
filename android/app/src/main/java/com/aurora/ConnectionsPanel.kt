@@ -145,6 +145,84 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         if (learnedBox.visibility == View.VISIBLE) refreshLearned()
     }
     private val connectorRows = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+
+    // ---- asistente del teléfono: botón de encendido sostenido
+    private val assistRow = row(Glyph.MIC, "Botón de encendido") {
+        // la pantalla exacta cambia por marca; se prueba de la más directa a la más general
+        val tries = listOf(
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        tries.firstOrNull { runCatching { act.startActivity(it) }.isSuccess }
+    }
+
+    // ---- apariencia y vibración: acciones, no conexiones (sin punto de estado ni cuenta)
+    private val lookRow: Row = row(Glyph.VOICE, "Apariencia") {
+        Look.set(act, !Look.aurora(act))
+        act.recreate()   // la paleta se elige al construir la pantalla
+    }.also { it.dot.visibility = View.GONE }
+    private val hapticsRow: Row = row(Glyph.BELL, "Vibración") {
+        Haptics.set(act, !Haptics.enabled)
+        Haptics.play(act, Haptics.Kind.REPLY)
+        paintToggles()
+    }.also { it.dot.visibility = View.GONE }
+
+    private fun paintToggles() {
+        lookRow.status.text = if (Look.aurora(act)) "Aurora boreal (siempre de noche). Toca para seguir al teléfono" else "Como el teléfono. Toca para la noche boreal"
+        hapticsRow.status.text = if (Haptics.enabled) "Vibra al escuchar, responder y preguntar. Toca para apagarla" else "Apagada. Toca para encenderla"
+    }
+
+    // ---- contactos prioritarios de WhatsApp: Aurora avisa en voz alta cuando escriben
+    private val priorityBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+    private val priorityField = ui.field("Nombre como sale en WhatsApp", "")
+    private val priorityRow: Row = row(Glyph.BELL, "Contactos prioritarios") {
+        toggleForm(priorityBox)
+        if (priorityBox.visibility == View.VISIBLE) refreshPriority()
+    }.also { it.dot.visibility = View.GONE }
+
+    private fun refreshPriority() {
+        if (HubClient.token.isEmpty()) { priorityRow.status.text = "Falta la contraseña del hub"; return }
+        HubClient.get("/contacts/priority") { r ->
+            val names = if (r.ok) runCatching {
+                val a = org.json.JSONObject(r.body).getJSONArray("items")
+                (0 until a.length()).map { a.optString(it) }
+            }.getOrNull().orEmpty() else emptyList()
+            act.runOnUiThread {
+                priorityRow.status.text = when {
+                    !r.ok -> "No pude leerlos. ¿Está encendido el hub?"
+                    names.isEmpty() -> "Nadie todavía. Toca para agregar"
+                    else -> names.joinToString(", ")
+                }
+                priorityBox.removeAllViews()
+                names.forEach { name ->
+                    priorityBox.addView(LinearLayout(act).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(TextView(act).apply {
+                            text = name; textSize = 15f; setTextColor(Palette.ink)
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        addView(ui.button("Quitar", Palette.rose) { changePriority("/contacts/priority/remove", name) })
+                    })
+                }
+                priorityBox.addView(priorityField)
+                priorityBox.addView(ui.button("Agregar", Palette.mint, primary = true) {
+                    val name = priorityField.text.toString().trim()
+                    if (name.length >= 2) { priorityField.setText(""); changePriority("/contacts/priority", name) }
+                })
+            }
+        }
+    }
+
+    private fun changePriority(path: String, name: String) {
+        HubClient.post(path, org.json.JSONObject().put("name", name).toString()) { r ->
+            act.runOnUiThread {
+                if (r.ok) refreshPriority()
+                else android.widget.Toast.makeText(act, "No pude guardarlo. ¿Está encendido el hub?", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // una acción, no una conexión: no cuenta en «N de M» ni lleva punto de estado
     private val chatRow = row(Glyph.SEND, "Copiar todo el chat") { onCopyChat() }.also {
         it.dot.visibility = View.GONE
@@ -235,6 +313,10 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(chatRow.root)
         addView(clearChatRow.root)
         addView(connectorRows)
+        addView(assistRow.root)
+        addView(priorityRow.root); addView(priorityBox)
+        addView(lookRow.root)
+        addView(hapticsRow.root)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
         isVerticalScrollBarEnabled = false
@@ -291,6 +373,13 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         setRow(calRow, if (cal) DotState.ON else DotState.WARN, if (cal) "Agenda citas en tu teléfono" else "Falta el permiso. Tócalo para darlo")
         val mic = granted(Manifest.permission.RECORD_AUDIO)
         setRow(micRow, if (mic) DotState.ON else DotState.WARN, if (mic) "Te escucha cuando le hablas" else "Falta el permiso. Tócalo para darlo")
+        val assistant = listOf("assistant", "voice_interaction_service")
+            .any { Settings.Secure.getString(act.contentResolver, it)?.startsWith(act.packageName + "/") == true }
+        setRow(assistRow, if (assistant) DotState.ON else DotState.WARN,
+            if (assistant) "Aurora es tu asistente: mantén el botón de encendido para llamarla"
+            else "Elige a Aurora como «Asistente digital» y activa mantener el botón de encendido")
+        paintToggles()
+        if (priorityBox.visibility == View.VISIBLE) refreshPriority()
         refreshWake()
         refreshVoice()
         refreshAbaco()

@@ -64,7 +64,9 @@ class AuroraEars(private val ctx: Context) {
         rec?.destroy()
         rec = null
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { c.onError(-1, describe(-1)); return }
-        val r = SpeechRecognizer.createSpeechRecognizer(ctx)
+        // si Aurora es el asistente del teléfono, el reconocedor del sistema es ella misma: se usa directo el de Google
+        val r = Recognizers.other(ctx)?.takeIf { Recognizers.systemIsAurora(ctx) }
+            ?.let { SpeechRecognizer.createSpeechRecognizer(ctx, it) } ?: SpeechRecognizer.createSpeechRecognizer(ctx)
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}

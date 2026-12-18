@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- vibraciones con significado (escuchar, responder, preguntar, avisar) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- alarmas de los recordatorios: suenan aunque la PC esté apagada, también tras reiniciar el teléfono -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -44,13 +46,41 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- abrir a Aurora como asistente (botón de encendido o gesto del asistente) -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <!-- Aurora como asistente digital: aparece en Ajustes > Apps predeterminadas > Asistente digital -->
+        <service
+            android:name=".AuroraAssistService"
+            android:exported="true"
+            android:label="Aurora"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/aurora_assistant" />
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
+        </service>
+        <service
+            android:name=".AuroraAssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- Android lo exige junto al asistente; solo pasa el dictado al reconocedor que ya tenías -->
+        <service
+            android:name=".AuroraRecognitionService"
+            android:exported="true"
+            android:label="Aurora (usa el reconocedor de Google)">
+            <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
+            <meta-data android:name="android.speech" android:resource="@xml/aurora_recognition" />
+        </service>
 
         <activity
             android:name=".CarActivity"

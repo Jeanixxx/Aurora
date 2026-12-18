@@ -14,6 +14,13 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
     private val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(24)) }
     val view = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(column) }
 
+    /** Lo vencido sin hacer: (id, día y hora, texto). No forma parte de TodayData para no tocar sus pruebas. */
+    private var overdue: List<Triple<Int, String, String>> = emptyList()
+    private var overdueCount = 0
+
+    /** Al marcar algo hecho aquí, las demás ventanas se ponen al día. */
+    var onChanged: (() -> Unit)? = null
+
     init { render(TodayData()) }
 
     fun refresh() {
@@ -31,7 +38,44 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
                 notes = strings(o.optJSONArray("notes")), done = strings(o.optJSONArray("done")),
                 available = if (ok) runCatching { JSONObject(snap).getJSONObject("totals").getDouble("available") }.getOrNull() else null,
             )
-            act.runOnUiThread { render(data) }
+            val late = o.optJSONArray("overdue")
+            val lateItems = (0 until (late?.length() ?: 0)).mapNotNull { late!!.optJSONObject(it) }
+                .map { Triple(it.optInt("id"), it.optString("due"), it.optString("text")) }
+            val lateCount = o.optInt("overdue_count", lateItems.size)
+            act.runOnUiThread { overdue = lateItems; overdueCount = lateCount; render(data) }
+        }
+    }
+
+    /** Lo que sonó y nadie marcó hecho: se queda aquí, en rosa, hasta que el señor diga que ya lo hizo. */
+    private fun addOverdue() {
+        val note = if (overdueCount > overdue.size) " · $overdueCount en total" else ""
+        column.addView(TextView(act).apply {
+            text = "Vencidos sin hacer$note"; textSize = 13f; typeface = ui.medium; setTextColor(Palette.badText)
+            setPadding(ui.dp(4), ui.dp(14), 0, ui.dp(4))
+        })
+        overdue.asReversed().forEach { (id, due, text) ->
+            val row = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(ui.dp(16), ui.dp(10), ui.dp(10), ui.dp(10))
+                background = ui.fill(Palette.alpha(Palette.rose, 40), 18, Palette.rose)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) }
+            }
+            row.addView(LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(act).apply { this.text = BoardData.short(due.take(10)) + " " + due.drop(11).take(5); textSize = 12f; setTextColor(Palette.badText) })
+                addView(TextView(act).apply { this.text = text; textSize = 15f; setTextColor(Palette.ink); setLineSpacing(0f, 1.2f) })
+            })
+            row.addView(ui.button("Hecho", Palette.ok) {
+                HubClient.post("/reminders/$id/complete", "{}") { r ->
+                    act.runOnUiThread {
+                        if (r.ok) { Haptics.play(act, Haptics.Kind.TAP); onChanged?.invoke() ?: refresh() }
+                        else android.widget.Toast.makeText(act, "No pude marcarlo. ¿Está encendido el hub?", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+            column.addView(row)
         }
     }
 
@@ -41,7 +85,8 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
         column.removeAllViews()
         column.addView(Headline.make(act, ui, "Hoy", "Lo que viene y lo que pasó"))
         val blocks = TodayText.blocks(data, LocalDate.now().toString())
-        if (blocks.isEmpty()) column.addView(Headline.empty(act, ui, "Nada por ahora: sin citas, recordatorios, pendientes ni avisos sin leer."))
+        if (overdue.isNotEmpty()) addOverdue()
+        if (blocks.isEmpty() && overdue.isEmpty()) column.addView(Headline.empty(act, ui, "Nada por ahora: sin citas, recordatorios, pendientes ni avisos sin leer."))
         blocks.forEach { block ->
             column.addView(TextView(act).apply { text = block.title; textSize = 13f; setTextColor(Palette.mist); setPadding(ui.dp(4), ui.dp(14), 0, ui.dp(4)) })
             column.addView(LinearLayout(act).apply {

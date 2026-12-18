@@ -26,9 +26,17 @@ import org.json.JSONObject
  */
 class MainActivity : Activity() {
     companion object {
-        private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Recordatorios", "Pendientes", "Notas", "Lo que sé de ti")
+        private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Calendario", "Tablero", "Recordatorios", "Pendientes", "Notas", "Lo que sé de ti")
         private const val CHAT = 1
-        private val WINDOWS = mapOf("car" to 0, "chat" to 1, "today" to 2, "reminders" to 3, "tasks" to 4, "notes" to 5, "learned" to 6)
+        private val WINDOWS = mapOf(
+            "car" to 0, "chat" to 1, "today" to 2, "calendar" to 3, "board" to 4,
+            "reminders" to 5, "tasks" to 6, "notes" to 7, "learned" to 8,
+        )
+
+        /** Viene del asistente del teléfono (botón de encendido sostenido): abrir el chat escuchando. */
+        const val EXTRA_ASSIST = "aurora_assist"
+        /** Texto de la pantalla que el señor tenía abierta al llamarla (solo si el teléfono lo comparte). */
+        const val EXTRA_SCREEN = "aurora_screen"
 
         /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
         @Volatile var visible = false
@@ -48,6 +56,8 @@ class MainActivity : Activity() {
     private lateinit var tasks: ListPage
     private lateinit var notes: ListPage
     private lateinit var learned: ListPage
+    private lateinit var calendarPage: CalendarPage
+    private lateinit var boardPage: BoardPage
     private lateinit var confirm: ConfirmBar
     private lateinit var headerOrb: AuroraOrb
     private lateinit var subtitle: TextView
@@ -60,6 +70,8 @@ class MainActivity : Activity() {
     private var pending = 0
     private val blobs = mutableListOf<View>()
     private val drift = mutableListOf<ValueAnimator>()
+    /** Lo que se veía en pantalla al llamarla con el botón; viaja con el siguiente mensaje y se olvida. */
+    private var screenText: String? = null
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
@@ -117,7 +129,10 @@ class MainActivity : Activity() {
         val thinking = chat.addThinking()
         pending++
         refreshOrb()
-        HubClient.post("/utterance", JSONObject().put("text", said).put("voice", speak).toString()) { r ->
+        val body = JSONObject().put("text", said).put("voice", speak)
+        screenText?.let { body.put("screen", it.take(3900)) }
+        screenText = null
+        HubClient.post("/utterance", body.toString()) { r ->
             val json = if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null
             val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
             val awaiting = json?.optBoolean("awaiting", false) == true
@@ -134,6 +149,7 @@ class MainActivity : Activity() {
                 msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 chat.addAurora(reply, r.ok, announce = !speak)
+                Haptics.play(this, if (!r.ok) Haptics.Kind.ALERT else if (asksYesNo) Haptics.Kind.ASK else Haptics.Kind.REPLY)
                 json?.optString("show")?.takeIf { it.isNotEmpty() }?.let { showWindow(it, stay = json.optBoolean("stay", false)) }
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
@@ -151,11 +167,23 @@ class MainActivity : Activity() {
         val index = WINDOWS[name] ?: return
         val arrived = System.currentTimeMillis()
         val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; "learned" -> learned; else -> null }
+        val boardView: BoardView? = when (name) { "calendar" -> calendarPage; "board" -> boardPage; else -> null }
         // pedida con «muéstrame…»: se abre y se queda (salvo si estás escribiendo o manejando)
         if (stay) {
             if (composer.hasDraft() || pager.index == 0) return
             pager.goTo(index)
-            if (name == "today") todayPage.refresh() else pager.postDelayed({ if (!isDestroyed) page?.refresh(play = true) }, 420)
+            when {
+                name == "today" -> todayPage.refresh()
+                boardView != null -> boardView.refresh()
+                else -> pager.postDelayed({ if (!isDestroyed) page?.refresh(play = true) }, 420)
+            }
+            return
+        }
+        if (boardView != null) {   // al mover o completar algo: se pone al día y se asoma un momento
+            calendarPage.refresh(); boardPage.refresh()
+            if (composer.hasDraft() || pager.index == 0 || arrived - pager.lastTouch < 1500) return
+            pager.goTo(index)
+            pager.postDelayed({ if (pager.index == index && pager.lastTouch < arrived) pager.goTo(CHAT) }, 5500)
             return
         }
         if (page == null) return
@@ -169,6 +197,8 @@ class MainActivity : Activity() {
     private fun refreshPages() {
         todayPage.refresh()
         listOf(reminders, tasks, notes, learned).forEach { it.refresh() }
+        calendarPage.refresh()
+        boardPage.refresh()
     }
 
     private fun copyChat() {
@@ -234,6 +264,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubClient.load(this)
+        Haptics.load(this)
         Palette.follow(this)
         ui = Ui(this)
         window.paintBars()
@@ -266,6 +297,13 @@ class MainActivity : Activity() {
                 .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { runOnUiThread { learned.refresh(play = true) } } }
                 .setNegativeButton("Cancelar", null).show()
         }
+        calendarPage = CalendarPage(this, ui)
+        boardPage = BoardPage(this, ui)
+        // lo que cambies en una (marcar hecho, mover) se refleja en todas
+        val changed = { calendarPage.refresh(); boardPage.refresh(); todayPage.refresh(); reminders.refresh(); tasks.refresh() }
+        calendarPage.onChanged = changed
+        boardPage.onChanged = changed
+        todayPage.onChanged = changed
         carPage = CarPage(this, ui) { connections.toggleCar() }
         caption = TextView(this).apply {
             textSize = 18f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(Palette.ink); visibility = View.GONE
@@ -281,7 +319,7 @@ class MainActivity : Activity() {
             addView(confirm.view)
             addView(composer.view)
         }
-        pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, reminders.view, tasks.view, notes.view, learned.view)) { i ->
+        pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, calendarPage.view, boardPage.view, reminders.view, tasks.view, notes.view, learned.view)) { i ->
             indicator.select(i)
             if (i == CHAT) caption.visibility = View.GONE
             else (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(pager.windowToken, 0)
@@ -316,7 +354,27 @@ class MainActivity : Activity() {
             addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         setContentView(root)
-        if (savedInstanceState == null) Splash(this, ui).play(root)   // solo al abrir la app, no al girar la pantalla
+        val assisted = isAssist(intent)
+        // solo al abrir la app, no al girar la pantalla; si la llamaste con el botón, directo a escucharte
+        if (savedInstanceState == null && !assisted) Splash(this, ui).play(root)
+        if (savedInstanceState == null && assisted) answerAssist(intent)
+    }
+
+    // ---------------------------------------------------------------- asistente del teléfono
+
+    private fun isAssist(i: Intent?) = i != null && (i.action == Intent.ACTION_ASSIST || i.getBooleanExtra(EXTRA_ASSIST, false))
+
+    /** Botón de encendido sostenido (o el gesto de asistente): chat al frente, vibración corta y micrófono abierto. */
+    private fun answerAssist(i: Intent) {
+        screenText = i.getStringExtra(EXTRA_SCREEN)?.trim()?.takeIf { it.isNotEmpty() }
+        pager.goTo(CHAT, smooth = false)
+        chat.column.postDelayed({ if (!isDestroyed && !listening) listen() }, 350)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isAssist(intent)) answerAssist(intent)
     }
 
     // ---------------------------------------------------------------- voz
@@ -346,7 +404,7 @@ class MainActivity : Activity() {
             say("El modo coche está usando el micrófono. Apágalo para hablar desde aquí.")
             return
         }
-        composer.buzzMic()
+        if (Haptics.enabled) Haptics.play(this, Haptics.Kind.LISTEN) else composer.buzzMic()
         AuroraVoice.stop() // no escucharse a sí misma
         listening = true
         showListening(true)

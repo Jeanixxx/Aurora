@@ -26,7 +26,7 @@ object Palette {
     val orbCore get() = pick(0xFFFFFFFF, 0xFF3A3060)    // el centro de la perla
     val warnText get() = pick(0xFF975800, 0xFFF2B45E)   // estados en texto pequeño (contraste AA)
     val badText get() = pick(0xFFC0394A, 0xFFFF8F9A)
-    val glowAlpha get() = if (dark) 70 else 120         // intensidad de los destellos de fondo
+    val glowAlpha get() = if (dark) 105 else 120        // intensidad de los destellos de fondo
 
     val mint = 0xFF5ED9B8.toInt()
     val lilac = 0xFF9B87F5.toInt()

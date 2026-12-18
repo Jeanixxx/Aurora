@@ -29,7 +29,7 @@ class WelcomeStage(ctx: Context, private val ui: Ui, private val onSuggestion: (
         setPadding(0, ui.dp(4), 0, ui.dp(8))
         addView(orb)
         addView(TextView(ctx).apply {
-            text = Greeting.forHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+            text = Greeting.forHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) + ", señor"
             textSize = 28f
             typeface = ui.serif
             setTextColor(Palette.ink)
