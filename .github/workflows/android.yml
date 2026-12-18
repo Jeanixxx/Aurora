@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [ccr-9317f205-8wuwl8]
+    branches: [main, 'actualizacion-*']
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
@@ -40,9 +40,9 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Publicar en el enlace fijo
-        # https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk siempre es el último APK de esta rama
-        # solo desde esta rama: un lanzamiento manual desde otra no reemplaza el APK que instalas
-        if: github.ref == 'refs/heads/ccr-9317f205-8wuwl8'
+        # https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk siempre es el último APK de main
+        # solo desde main: las ramas «actualizacion-*» compilan y prueban, pero no reemplazan el APK que instalas
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

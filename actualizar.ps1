@@ -31,6 +31,23 @@ if ($cambios) {
     throw "Guarda o descarta esos cambios (o mándale este mensaje a Claude) y vuelve a correr el script."
 }
 $antes = git rev-parse HEAD
+# Desde 0.23.0 la rama principal es «main». Si esta PC sigue en la rama vieja, se pasa a main una sola vez
+# (solo si main ya contiene todo lo de aquí: nunca se pierde nada).
+$rama = git rev-parse --abbrev-ref HEAD
+if ($rama -ne "main") {
+    $ErrorActionPreference = "Continue"
+    git fetch origin main 2>&1 | Out-Null
+    $hayMain = ($LASTEXITCODE -eq 0)
+    if ($hayMain) { git merge-base --is-ancestor HEAD origin/main; $contenida = ($LASTEXITCODE -eq 0) } else { $contenida = $false }
+    $ErrorActionPreference = "Stop"
+    if ($hayMain -and $contenida) {
+        git checkout -B main --track origin/main
+        if ($LASTEXITCODE -ne 0) { throw "No pude cambiar a la rama main. Copia el mensaje de arriba y mándaselo a Claude." }
+        Bien "Ahora esta PC sigue la rama main (antes: $rama)."
+    } elseif ($hayMain) {
+        Aviso "La rama $rama tiene cambios que main no tiene; me quedo en $rama. Mándale este mensaje a Claude."
+    }
+}
 git pull --ff-only
 if ($LASTEXITCODE -ne 0) { throw "git pull falló. Copia el mensaje de arriba y mándaselo a Claude." }
 $despues = git rev-parse HEAD
