@@ -50,7 +50,9 @@ android {
 // solo corren con -Pcapturas; las pruebas de siempre no cambian.
 tasks.withType<Test>().configureEach {
     if (project.hasProperty("capturas")) {
-        filter { includeTestsMatching("capturas.*") }
+        // -Pcapturas: las pantallas; -Pcapturas=datos: solo escribe los datos de muestra (para el hub falso del emulador)
+        val datos = project.findProperty("capturas")?.toString() == "datos"
+        filter { includeTestsMatching(if (datos) "capturas.DatosDeMuestra" else "capturas.Capturas") }
         systemProperty("capturas.dir", project.findProperty("capturasDir")?.toString() ?: layout.buildDirectory.dir("capturas").get().asFile.path)
         systemProperty("user.timezone", "America/Mexico_City")
         systemProperty("user.language", "es")

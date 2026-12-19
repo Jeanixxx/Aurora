@@ -1,0 +1,56 @@
+"""Hub de mentira para el emulador: sirve los datos de muestra que escribió DatosDeMuestra (misma forma que el hub real).
+
+Uso: python3 hub_falso.py <carpeta de datos> <puerto>. Escucha solo en 127.0.0.1 (el emulador lo ve como 10.0.2.2).
+"""
+import json
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+folder, port = sys.argv[1], int(sys.argv[2])
+FILES = {"/board": "board", "/notes": "notes", "/today": "today", "/learned": "learned", "/connectors": "connectors",
+         "/contacts/priority": "priority"}
+REPLIES = {
+    "Hola Aurora": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?",
+}
+
+
+class Hub(BaseHTTPRequestHandler):
+    def send(self, body, code=200):
+        data = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path in FILES:
+            with open(os.path.join(folder, FILES[path] + ".json"), encoding="utf-8") as f:
+                return self.send(f.read())
+        if path == "/commands":
+            time.sleep(20)   # la app espera órdenes con una petición larga
+            return self.send('{"items": []}')
+        if path == "/reminders/upcoming":
+            return self.send('{"items": []}')
+        self.send('{"ok": true}')
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        if self.path.split("?")[0] == "/utterance":
+            text = json.loads(raw or b"{}").get("text", "")
+            time.sleep(1.2)
+            return self.send(json.dumps({"reply": REPLIES.get(text, "Listo, señor.")}, ensure_ascii=False))
+        self.send('{"ok": true}')
+
+    def do_DELETE(self):
+        self.send('{"ok": true}')
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("hub falso: " + (fmt % args) + "\n")
+
+
+ThreadingHTTPServer(("127.0.0.1", port), Hub).serve_forever()
