@@ -53,6 +53,16 @@ object PhoneAlarms {
         HubClient.call("POST", "/reminders/scheduled", JSONObject().put("items", json).toString())
     }
 
+    /**
+     * Sin conexión (0.24): las alarmas se acomodan con la agenda guardada en el teléfono (lo que cambiaste sin red).
+     * No le avisa al hub; al volver la conexión, [sync] lo deja todo como diga el hub.
+     */
+    @Synchronized fun local(ctx: Context, wanted: List<AlarmPlan.Item>) {
+        val now = now()
+        AlarmPlan.toCancel(saved(ctx), wanted, now).forEach { cancel(ctx, it) }
+        store(ctx, KEY, AlarmPlan.toSet(wanted, now).filter { schedule(ctx, it) })
+    }
+
     /** Al reiniciar el teléfono Android borra las alarmas: se vuelven a poner desde lo guardado. */
     @Synchronized fun restore(ctx: Context) {
         AlarmPlan.toSet(saved(ctx) + saved(ctx, SNOOZED), now()).forEach { schedule(ctx, it) }

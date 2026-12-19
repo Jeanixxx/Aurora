@@ -18,6 +18,9 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
     private var overdue: List<Triple<Int, String, String>> = emptyList()
     private var overdueCount = 0
 
+    /** Lo que se ve es la copia guardada: no se llegó al hub. */
+    private var offline = false
+
     /** Al marcar algo hecho aquí, las demás ventanas se ponen al día. */
     var onChanged: (() -> Unit)? = null
 
@@ -26,7 +29,15 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
     fun refresh() {
         if (HubClient.token.isEmpty()) return
         HubClient.get("/today") { r ->
-            val o = (if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null) ?: return@get
+            // 0.24: la última «Hoy» que llegó se guarda; sin conexión se enseña esa (con aviso) en vez de quedar en blanco
+            val prefs = act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE)
+            val body = when {
+                r.ok -> r.body.also { prefs.edit().putString("today_cache", it).apply() }
+                r.code == 0 -> prefs.getString("today_cache", null)
+                else -> null
+            }
+            offline = !r.ok
+            val o = body?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@get
             val rem = o.optJSONArray("reminders")
             // el saldo y la agenda se leen aquí mismo en el teléfono: no viajan al hub
             val (ok, snap) = AbacoReader.read(act)
@@ -83,7 +94,7 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
 
     private fun render(data: TodayData) {
         column.removeAllViews()
-        column.addView(Headline.make(act, ui, "Hoy", "Lo que viene y lo que pasó"))
+        column.addView(Headline.make(act, ui, "Hoy", if (offline) "Sin conexión: lo último que guardé" else "Lo que viene y lo que pasó"))
         val blocks = TodayText.blocks(data, LocalDate.now().toString())
         if (overdue.isNotEmpty()) addOverdue()
         if (blocks.isEmpty() && overdue.isEmpty()) column.addView(Headline.empty(act, ui, "Nada por ahora: sin citas, recordatorios, pendientes ni avisos sin leer."))

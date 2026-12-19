@@ -26,11 +26,15 @@ import org.json.JSONObject
  */
 class MainActivity : Activity() {
     companion object {
-        private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Calendario", "Tablero", "Recordatorios", "Pendientes", "Notas", "Lo que sé de ti")
+        // 0.24: Calendario, Recordatorios, Pendientes (con Tablero) y Notas viven en «Agenda», con su propia barra inferior
+        private val TITLES = listOf("Modo coche", "Chat", "Hoy", "Agenda", "Lo que sé de ti")
+        private const val CAR = 0
         private const val CHAT = 1
+        private const val AGENDA = 3
         private val WINDOWS = mapOf(
-            "car" to 0, "chat" to 1, "today" to 2, "calendar" to 3, "board" to 4,
-            "reminders" to 5, "tasks" to 6, "notes" to 7, "learned" to 8,
+            "car" to CAR, "chat" to CHAT, "today" to 2,
+            "calendar" to AGENDA, "board" to AGENDA, "reminders" to AGENDA, "tasks" to AGENDA, "notes" to AGENDA,
+            "learned" to 4,
         )
 
         /** Viene del asistente del teléfono (botón de encendido sostenido): abrir el chat escuchando. */
@@ -52,12 +56,9 @@ class MainActivity : Activity() {
     private lateinit var indicator: PageIndicator
     private lateinit var carPage: CarPage
     private lateinit var caption: TextView
-    private lateinit var reminders: ListPage
-    private lateinit var tasks: ListPage
-    private lateinit var notes: ListPage
     private lateinit var learned: ListPage
-    private lateinit var calendarPage: CalendarPage
-    private lateinit var boardPage: BoardPage
+    private lateinit var agenda: AgendaPage
+    private lateinit var root: FrameLayout
     private lateinit var confirm: ConfirmBar
     private lateinit var headerOrb: AuroraOrb
     private lateinit var subtitle: TextView
@@ -150,7 +151,10 @@ class MainActivity : Activity() {
                 msg.label.text = if (r.ok) "Entregado" else "No llegó"
                 chat.addAurora(reply, r.ok, announce = !speak)
                 Haptics.play(this, if (!r.ok) Haptics.Kind.ALERT else if (asksYesNo) Haptics.Kind.ASK else Haptics.Kind.REPLY)
-                json?.optString("show")?.takeIf { it.isNotEmpty() }?.let { showWindow(it, stay = json.optBoolean("stay", false)) }
+                val ui = UiCommand.parse(json)
+                val show = json?.optString("show")?.takeIf { it.isNotEmpty() }
+                if (show != null) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
+                else if (ui != null && ui.ops.isNotEmpty()) AgendaStore.refresh()   // cambió algo de la agenda sin abrirla
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
@@ -162,43 +166,51 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Aurora habló de pendientes, recordatorios o notas, o cambió uno: se abre su ventana con la animación y, si no la tocas, vuelve al chat. */
-    private fun showWindow(name: String, stay: Boolean = false) {
+    /**
+     * Aurora habló de pendientes, recordatorios o notas, o cambió uno: se abre su ventana con la animación y, si no la tocas,
+     * vuelve al chat. Lo decide el código: la ventana viene en «show», la vista y lo que cambió en «ui» (valores cerrados).
+     * Guardas: no se mueve si estás escribiendo, en el modo coche (ventana 0, manejando), si acabas de tocar la pantalla o si
+     * hay una hoja abierta; aun así los datos se ponen al día.
+     */
+    private fun showWindow(name: String, stay: Boolean = false, cmd: UiCommand? = null) {
         val index = WINDOWS[name] ?: return
         val arrived = System.currentTimeMillis()
-        val page = when (name) { "tasks" -> tasks; "reminders" -> reminders; "notes" -> notes; "learned" -> learned; else -> null }
-        val boardView: BoardView? = when (name) { "calendar" -> calendarPage; "board" -> boardPage; else -> null }
+        val ops = cmd?.ops.orEmpty()
+        val inAgenda = index == AGENDA
+        fun refresh(animate: Boolean) {
+            when {
+                inAgenda -> {
+                    if (animate && pager.index == AGENDA) agenda.prepare(ops)
+                    AgendaStore.refresh { if (animate && pager.index == AGENDA && !isDestroyed) agenda.play(ops) }
+                }
+                name == "today" -> todayPage.refresh()
+                name == "learned" -> pager.postDelayed({ if (!isDestroyed) learned.refresh(play = animate) }, 420)
+            }
+            if (!inAgenda && ops.isNotEmpty()) AgendaStore.refresh()   // otras ventanas cambiaron: se ponen al día sin ruido
+        }
+        val busy = composer.hasDraft() || pager.index == CAR || agenda.sheetOpen()
         // pedida con «muéstrame…»: se abre y se queda (salvo si estás escribiendo o manejando)
         if (stay) {
-            if (composer.hasDraft() || pager.index == 0) return
+            if (busy) { refresh(false); return }
+            if (inAgenda) agenda.apply(cmd?.view, name)
             pager.goTo(index)
-            when {
-                name == "today" -> todayPage.refresh()
-                boardView != null -> boardView.refresh()
-                else -> pager.postDelayed({ if (!isDestroyed) page?.refresh(play = true) }, 420)
-            }
+            refresh(true)
             return
         }
-        if (boardView != null) {   // al mover o completar algo: se pone al día y se asoma un momento
-            calendarPage.refresh(); boardPage.refresh()
-            if (composer.hasDraft() || pager.index == 0 || arrived - pager.lastTouch < 1500) return
-            pager.goTo(index)
-            pager.postDelayed({ if (pager.index == index && pager.lastTouch < arrived) pager.goTo(CHAT) }, 5500)
-            return
-        }
-        if (page == null) return
-        // no se mueve si estás escribiendo, si acabas de tocar la pantalla o si estás en el modo coche (manejando)
-        if (composer.hasDraft() || pager.index == 0 || arrived - pager.lastTouch < 1500) { page.refresh(); return }
+        // al cambiar algo: se asoma un momento, salvo que la acabes de tocar
+        if (busy || arrived - pager.lastTouch < 1500 || arrived - agenda.lastTouch < 1500) { refresh(pager.index == index); return }
+        if (inAgenda) agenda.apply(cmd?.view, name)
         pager.goTo(index)
-        pager.postDelayed({ if (!isDestroyed) page.refresh(play = true) }, 420)
-        pager.postDelayed({ if (pager.index == index && pager.lastTouch < arrived) pager.goTo(CHAT) }, 5500)
+        refresh(true)
+        pager.postDelayed({
+            if (!isDestroyed && pager.index == index && pager.lastTouch < arrived && agenda.lastTouch < arrived && !agenda.sheetOpen()) pager.goTo(CHAT)
+        }, 5500)
     }
 
     private fun refreshPages() {
         todayPage.refresh()
-        listOf(reminders, tasks, notes, learned).forEach { it.refresh() }
-        calendarPage.refresh()
-        boardPage.refresh()
+        learned.refresh()
+        AgendaStore.refresh()
     }
 
     private fun copyChat() {
@@ -285,25 +297,20 @@ class MainActivity : Activity() {
         composer = Composer(this, ui, onSend = { send(it, false) }, onMic = { listen() })
 
         todayPage = TodayPage(this, ui)
-        reminders = ListPage(this, ui, "Recordatorios", "Lo que viene", "/reminders/upcoming",
-            "No tienes recordatorios próximos. Dime «recuérdame…» y aparecerá aquí.", PageData::reminders)
-        tasks = ListPage(this, ui, "Pendientes", "Lo que falta por hacer", "/tasks",
-            "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí.", PageData::tasks)
-        notes = ListPage(this, ui, "Notas", "Lo que me pediste anotar", "/notes",
-            "Aún no hay notas. Dime «anótame que…» y aparecerá aquí.", PageData::notes)
         learned = ListPage(this, ui, "Lo que sé de ti", "Lo que guardé o aprendí; tú decides qué se queda", "/learned",
             "Todavía no sé nada tuyo. Lo que me pidas recordar aparecerá aquí.", PageData::learned) { total ->
             android.app.AlertDialog.Builder(this).setMessage(LearnedText.confirmAll(total))
                 .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { runOnUiThread { learned.refresh(play = true) } } }
                 .setNegativeButton("Cancelar", null).show()
         }
-        calendarPage = CalendarPage(this, ui)
-        boardPage = BoardPage(this, ui)
+        // la agenda (0.24): una copia en el teléfono para verla y cambiarla sin conexión; las hojas se abren sobre toda la pantalla
+        root = FrameLayout(this)
+        AgendaStore.load(this)
+        agenda = AgendaPage(this, ui, root)
+        AgendaStore.onError = { msg -> if (!isDestroyed) agenda.say(msg) }
+        AgendaStore.onQuestion = { q -> if (!isDestroyed) askAfterReconnect(q) }
         // lo que cambies en una (marcar hecho, mover) se refleja en todas
-        val changed = { calendarPage.refresh(); boardPage.refresh(); todayPage.refresh(); reminders.refresh(); tasks.refresh() }
-        calendarPage.onChanged = changed
-        boardPage.onChanged = changed
-        todayPage.onChanged = changed
+        todayPage.onChanged = { AgendaStore.refresh(); todayPage.refresh() }
         carPage = CarPage(this, ui) { connections.toggleCar() }
         caption = TextView(this).apply {
             textSize = 18f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(Palette.ink); visibility = View.GONE
@@ -319,7 +326,7 @@ class MainActivity : Activity() {
             addView(confirm.view)
             addView(composer.view)
         }
-        pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, calendarPage.view, boardPage.view, reminders.view, tasks.view, notes.view, learned.view)) { i ->
+        pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, agenda.view, learned.view)) { i ->
             indicator.select(i)
             if (i == CHAT) caption.visibility = View.GONE
             else (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(pager.windowToken, 0)
@@ -348,7 +355,7 @@ class MainActivity : Activity() {
         blobs.add(blob(Palette.mint, 340, -110, 30))
         blobs.add(blob(Palette.lilac, 380, 110, 230))
         blobs.add(blob(Palette.peach, 320, -70, 520))
-        val root = FrameLayout(this).apply {
+        root.apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.paper, Palette.dawn))
             blobs.forEach { addView(it) }
             addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -358,6 +365,18 @@ class MainActivity : Activity() {
         // solo al abrir la app, no al girar la pantalla; si la llamaste con el botón, directo a escucharte
         if (savedInstanceState == null && !assisted) Splash(this, ui).play(root)
         if (savedInstanceState == null && assisted) answerAssist(intent)
+    }
+
+    /**
+     * Al volver la conexión, algo de lo que cambiaste sin red chocó con la PC: Aurora lo pregunta en el chat y se responde
+     * como cualquier mensaje (escrito o por voz). En el modo coche, además, lo dice.
+     */
+    private fun askAfterReconnect(q: String) {
+        syncConversation()
+        say(q)
+        Conversation.add(Conversation.Msg(false, q)); rendered = Conversation.total()
+        Haptics.play(this, Haptics.Kind.ASK)
+        if (CarVoiceService.running) AuroraVoice.say(q)
     }
 
     // ---------------------------------------------------------------- asistente del teléfono
@@ -491,6 +510,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        agenda.onLeave()   // lo que esperaba su «Deshacer» se manda ya
         drift.forEach { it.cancel() }
         drift.clear()
         if (listening) {
@@ -506,6 +526,9 @@ class MainActivity : Activity() {
         if (earsLazy.isInitialized()) ears.cancel()   // no crear un reconocedor solo para cancelarlo
         AuroraVoice.onSpeaking = null
         if (::chat.isInitialized) chat.stop()
+        if (::agenda.isInitialized) agenda.dispose()
+        AgendaStore.onError = null
+        AgendaStore.onQuestion = null
         super.onDestroy()
     }
 }
