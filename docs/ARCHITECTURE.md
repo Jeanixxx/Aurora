@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.24.0)
+# Aurora: mapa del proyecto (versión 0.24.1)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -259,3 +259,20 @@ Diseño y decisiones: `docs/superpowers/specs/2026-12-19-agenda-nueva-design.md`
 - Sin conexión: copia en el teléfono, fila de cambios, alarmas locales y `POST /sync` con preguntas si algo choca.
 - Nada de esto se ha probado en un teléfono real.
 
+
+## 0.24.1: arreglos de la auditoría de interfaz (solo la app)
+
+Informe: «Auditoría de interfaz de Aurora 0.24» (19 dic 2026). El hub no cambia.
+
+- Atrás cierra primero lo abierto encima (pregunta, hoja, tarjeta, arrastre). Si Aurora pregunta sí o no, la app no
+  cambia de ventana (los botones Sí/Cambiar/No están en el chat).
+- Preguntas y avisos con el estilo de la app (`Sheets.kt`: `Ask` y `Notice`) en vez del cuadro y el aviso del sistema.
+  «Olvidar» en Conexiones ahora pregunta. Los botones dentro de una fila miden su palabra (`Ui.button(inRow = true)`).
+- Movimiento: curvas compartidas (`Motion`), sin retrasos heredados del escalonado, desplegar interrumpible, la vista se
+  desplaza sola al arrastrar cerca del borde, la papelera reacciona. La entrada larga solo la primera vez del día; la
+  esfera se pausa cuando no se ve (su dibujo no cambia).
+- Crear: «a las 5», «18:30» o «en 10 min» se ofrecen ya elegidos (`Agenda.timeIn`). «Mover a…» tiene «Elegir día» y
+  «Elegir hora». «Hecho» en Hoy va por la fila de la Agenda (sirve sin conexión) y se puede deshacer.
+- Estilo y acceso: una sola tarjeta (radios 16/12, anillo de tinta al 7 %), títulos de 26 sp, letra mínima 12 sp, zonas
+  táctiles de 48 dp, contraste revisado fuera de la Agenda (`AppContrastTest`).
+- Nada de esto se ha probado en un teléfono real.

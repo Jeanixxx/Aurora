@@ -36,6 +36,7 @@ private val RED = Palette.bad
 /** Tiempo transcurrido entre cuadros, con tope para que un salto largo no dispare la animación. */
 private class FrameClock {
     private var last = 0L
+    fun reset() { last = 0L }
     fun dt(): Float {
         val now = System.nanoTime()
         val d = if (last == 0L) 0f else min(0.05f, (now - last) / 1_000_000_000f)
@@ -174,8 +175,18 @@ class AuroraOrb(context: Context) : View(context) {
                 canvas.drawCircle(cx, cy, r * (1.04f + 0.4f * t * (0.5f + amp)), ring)
             }
         }
-        if (animate) postInvalidateOnAnimation()
+        // 0.24.1: se pausa cuando no se ve (otra ventana, otra pantalla); wake() la despierta. El dibujo no cambia.
+        if (animate) { if (onScreen()) postInvalidateOnAnimation() else paused = true }
     }
+
+    private var paused = false
+    private val seen = android.graphics.Rect()
+    private fun onScreen() = isShown && getGlobalVisibleRect(seen)
+
+    /** Vuelve a animar si estaba en pausa por no verse. */
+    fun wake() { if (paused) { paused = false; clock.reset(); invalidate() } }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) wake() }
 }
 
 /** Barras de voz que siguen el volumen del micrófono mientras Aurora escucha. */

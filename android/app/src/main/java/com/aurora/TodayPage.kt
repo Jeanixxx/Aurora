@@ -18,6 +18,8 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
     private var overdue: List<Triple<Int, String, String>> = emptyList()
     private var overdueCount = 0
 
+    private var last = TodayData()
+
     /** Lo que se ve es la copia guardada: no se llegó al hub. */
     private var offline = false
 
@@ -53,7 +55,7 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
             val lateItems = (0 until (late?.length() ?: 0)).mapNotNull { late!!.optJSONObject(it) }
                 .map { Triple(it.optInt("id"), it.optString("due"), it.optString("text")) }
             val lateCount = o.optInt("overdue_count", lateItems.size)
-            act.runOnUiThread { overdue = lateItems; overdueCount = lateCount; render(data) }
+            act.runOnUiThread { overdue = lateItems; overdueCount = lateCount; last = data; render(data) }
         }
     }
 
@@ -69,7 +71,7 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(ui.dp(16), ui.dp(10), ui.dp(10), ui.dp(10))
-                background = ui.fill(Palette.alpha(Palette.rose, 40), 18, Palette.rose)
+                background = ui.fill(Palette.tint(Palette.rose, 0.14f), 16, Palette.alpha(Palette.ink, 18))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) }
             }
             row.addView(LinearLayout(act).apply {
@@ -78,14 +80,14 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
                 addView(TextView(act).apply { this.text = BoardData.short(due.take(10)) + " " + due.drop(11).take(5); textSize = 12f; setTextColor(Palette.badText) })
                 addView(TextView(act).apply { this.text = text; textSize = 15f; setTextColor(Palette.ink); setLineSpacing(0f, 1.2f) })
             })
-            row.addView(ui.button("Hecho", Palette.ok) {
-                HubClient.post("/reminders/$id/complete", "{}") { r ->
-                    act.runOnUiThread {
-                        if (r.ok) { Haptics.play(act, Haptics.Kind.TAP); onChanged?.invoke() ?: refresh() }
-                        else android.widget.Toast.makeText(act, "No pude marcarlo. ¿Está encendido el hub?", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            })
+            row.addView(ui.button("Hecho", Palette.mint, inRow = true) {
+                // 0.24.1: el mismo camino que la Agenda: se ve al instante, sin conexión espera en fila y se puede deshacer
+                Haptics.play(act, Haptics.Kind.TAP)
+                val p = AgendaStore.act(Change("complete", Change.REMINDER, id))
+                overdue = overdue.filter { it.first != id }; overdueCount = (overdueCount - 1).coerceAtLeast(0)
+                render(last)   // sin volver a pedir «Hoy» en este momento: el hub aún podría no tenerlo
+                Notice.show(act, "Hecho: ${text.take(60)}", "Deshacer") { AgendaStore.undo(p); refresh() }
+            }.apply { contentDescription = "Marcar hecho: $text" })
             column.addView(row)
         }
     }
@@ -103,7 +105,7 @@ class TodayPage(private val act: Activity, private val ui: Ui) {
             column.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
-                background = ui.card(18)
+                background = ui.card(16)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 block.lines.forEach { addView(TextView(act).apply { text = it; textSize = 15f; setTextColor(Palette.ink); setLineSpacing(0f, 1.25f); setPadding(0, ui.dp(3), 0, ui.dp(3)) }) }
             })

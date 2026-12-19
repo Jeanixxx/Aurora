@@ -27,8 +27,8 @@ class Ui(private val ctx: Context) {
         if (strokeColor != 0) setStroke(dp(1), strokeColor)
     }
 
-    /** Superficie blanca con borde fino y una sombra apenas perceptible. */
-    fun card(radius: Int) = fill(Palette.alpha(Palette.surface, 0xF5), radius, Palette.line)
+    /** Superficie con anillo de 1 dp (tinta al 7 %), la misma de la Agenda (0.24.1: un solo estilo de tarjeta). */
+    fun card(radius: Int = 16) = fill(Palette.alpha(Palette.surface, 0xF5), radius, Palette.alpha(Palette.ink, 18))
 
     fun lift(v: View, depth: Int = 3) {
         v.elevation = dp(depth).toFloat()
@@ -36,6 +36,7 @@ class Ui(private val ctx: Context) {
     }
 
     fun field(hint: String, value: String) = EditText(ctx).apply {
+        minHeight = dp(48)
         this.hint = hint
         setText(value)
         setSingleLine(true)
@@ -44,12 +45,13 @@ class Ui(private val ctx: Context) {
         textSize = 15f
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         setPadding(dp(16), dp(12), dp(16), dp(12))
-        background = fill(Palette.surface, 14, Palette.line)
+        background = fill(Palette.surface, 12, Palette.alpha(Palette.ink, 18))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
     }
 
     /** Botón de formulario. El principal va en tinta ciruela; los demás, en un tinte suave del color. */
-    fun button(label: String, accent: Int, primary: Boolean = false, onClick: () -> Unit) = TextView(ctx).apply {
+    /** [inRow]: va junto a un texto en una fila; mide lo que su palabra (a todo lo ancho dejaría el texto en cero). */
+    fun button(label: String, accent: Int, primary: Boolean = false, inRow: Boolean = false, onClick: () -> Unit) = TextView(ctx).apply {
         text = label
         textSize = 14f
         gravity = Gravity.CENTER
@@ -57,7 +59,9 @@ class Ui(private val ctx: Context) {
         setTextColor(if (primary) Palette.onInk else Palette.ink)
         setPadding(dp(16), dp(12), dp(16), dp(12))
         background = if (primary) fill(Palette.ink, 16) else fill(Palette.alpha(accent, 70), 16)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+        minHeight = dp(48)
+        layoutParams = if (inRow) LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) }
+                       else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
         setOnClickListener { onClick() }
     }
 }

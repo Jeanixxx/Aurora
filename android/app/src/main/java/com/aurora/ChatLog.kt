@@ -9,7 +9,6 @@ import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -50,7 +49,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         val mark = SendMark(ctx).apply { layoutParams = LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)) }
         val label = TextView(ctx).apply {
             this.text = "Enviando"
-            textSize = 11f
+            textSize = 12f
             setTextColor(Palette.mist)
             setPadding(ui.dp(5), 0, 0, 0)
         }
@@ -75,7 +74,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
             translationY = ui.dp(36).toFloat()
         }
         column.addView(box)
-        box.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator(1.8f)).start()
+        box.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(Motion.ease).start()
         follow()
         return UserMsg(mark, label)
     }
@@ -91,18 +90,18 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val width = tv.paint.measureText("Pensando")
+        val shine = LinearGradient(0f, 0f, width, 0f,
+            intArrayOf(Palette.alpha(Palette.mist, 0xD0), Palette.lilac, Palette.alpha(Palette.mist, 0xD0)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        val shift = android.graphics.Matrix()
+        tv.paint.shader = shine
         val anim = ValueAnimator.ofFloat(-width, width * 2f).apply {
             duration = 1500
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {
-                val x = it.animatedValue as Float
-                tv.paint.shader = LinearGradient(
-                    x, 0f, x + width, 0f,
-                    intArrayOf(Palette.alpha(Palette.mist, 0x90), Palette.lilac, Palette.alpha(Palette.mist, 0x90)),
-                    floatArrayOf(0f, 0.5f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
+                shift.setTranslate(it.animatedValue as Float, 0f)
+                shine.setLocalMatrix(shift)
                 tv.invalidate()
             }
         }
@@ -140,7 +139,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
      *  [reading]: nadie la está oyendo (la escribiste): avanza al ritmo de lectura, no al de la voz. */
     fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false, reading: Boolean = announce) {
         singing?.finish()
-        lastAurora?.animate()?.alpha(0.55f)?.setDuration(300)?.start()   // lo anterior se aparta para que lo nuevo sea lo importante
+        lastAurora?.animate()?.alpha(0.72f)?.setDuration(280)?.setInterpolator(Motion.ease)?.start()   // 0.24.1: .72 se sigue leyendo (con .55 no llegaba a 4.5:1 de día)   // lo anterior se aparta para que lo nuevo sea lo importante
         val tv = TextView(ctx).apply {
             if (announce) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             textSize = 22f
@@ -156,7 +155,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         tv.setOnClickListener { singing?.takeIf { it.tv === tv }?.finish() }   // tocarla la muestra completa
         column.addView(tv)
         lastAurora = tv
-        tv.animate().translationY(0f).setDuration(280).setInterpolator(DecelerateInterpolator()).start()
+        tv.animate().translationY(0f).setDuration(280).setInterpolator(Motion.ease).start()
         sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate, reading)
     }
 
@@ -171,8 +170,8 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         if (!animate || !ValueAnimator.areAnimatorsEnabled() || sp == null) { followIfNear(); return }
         val starts = lines.runningFold(0) { at, l -> at + l.length + 1 }
         val said = ForegroundColorSpan(color)
-        val now = ForegroundColorSpan(Palette.lilac)
-        val next = ForegroundColorSpan(Palette.alpha(Palette.mist, 140))
+        val now = ForegroundColorSpan(Palette.lilacInk)   // el lila de texto (el de relleno no se lee de día)
+        val next = ForegroundColorSpan(Palette.mist)   // lo que falta, en el gris de texto secundario (legible de día y de noche)
         val song = Song(tv, sp, listOf(said, now, next))
         singing = song
         fun show(i: Int) {

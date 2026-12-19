@@ -18,6 +18,8 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
     private var doneOpen = false
     private var col = 0
     private var ringPlayed = false
+    private var filterScroll = 0
+    private var lanes: android.widget.HorizontalScrollView? = null
 
     fun setMode(board: Boolean) { if (this.board != board) { this.board = board; expanded = null } }
     fun setFilter(f: String) { filter = when (f) { "today" -> Agenda.Filter.TODAY; "next" -> Agenda.Filter.NEXT; "none" -> Agenda.Filter.NONE; else -> Agenda.Filter.ALL } }
@@ -58,11 +60,16 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         column.addView(ring); staggered.add(ring)
         val filters = kit.row().apply {
             Agenda.Filter.values().forEach { f ->
-                addView(kit.chip("${f.label} ${v.counts[f]}", f == filter) { filter = f; expanded = null; render(false) },
+                addView(kit.chip("${f.label} ${v.counts[f]}", f == filter) { filter = f; expanded = null; render(false); page.refreshTitle() },
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = kit.dp(6) })
             }
         }
-        column.addView(sideScroller().apply { addView(filters) }, kit.lp(top = 8)); staggered.add(filters)
+        // la fila de filtros conserva su desplazamiento al tocar uno (antes volvía al inicio)
+        column.addView(sideScroller().apply {
+            addView(filters)
+            post { scrollTo(filterScroll, 0) }
+            setOnScrollChangeListener { _, x, _, _, _ -> filterScroll = x }
+        }, kit.lp(top = 8)); staggered.add(filters)
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.TODAY) {
             column.addView(kit.groupHead("Mis 3 de hoy · ${v.tops.size}/${Agenda.TOP}", color = Palette.ink).also { staggered.add(it) })
             v.tops.forEach { column.addView(row(it, today)) }
@@ -84,16 +91,22 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         if (filter == Agenda.Filter.NONE && v.noDate.isEmpty()) column.addView(empty("Todo tiene fecha."))
         if (s.tasks().isEmpty()) column.addView(empty(if (s.loaded) "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí." else "Aún no llegan tus pendientes del hub."))
         if (v.done.isNotEmpty()) {
+            val chevron = kit.text(if (doneOpen) "⌄" else "›", 18f, Palette.mist).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             val head = kit.row().apply {
                 minimumHeight = kit.dp(48)
                 addView(kit.text("Hechos · últimos 7 días · ${v.done.size}", 14f, Palette.mist, bold = true), kit.lp(0, weight = 1f))
-                addView(kit.text(if (doneOpen) "⌄" else "›", 18f, Palette.mist).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+                addView(chevron)
                 isClickable = true
                 contentDescription = "Hechos de los últimos 7 días, ${v.done.size}. ${if (doneOpen) "Plegar" else "Desplegar"}"
             }
             val box = kit.column().apply { visibility = if (doneOpen) View.VISIBLE else View.GONE }
             v.done.forEach { box.addView(row(it, today)) }
-            head.setOnClickListener { doneOpen = !doneOpen; kit.expand(box, doneOpen); render(false) }
+            // 0.24.1: se despliega con su animación (antes se rehacía todo en el mismo instante y no se veía)
+            head.setOnClickListener {
+                doneOpen = !doneOpen; kit.expand(box, doneOpen)
+                chevron.text = if (doneOpen) "⌄" else "›"
+                head.contentDescription = "Hechos de los últimos 7 días, ${v.done.size}. ${if (doneOpen) "Plegar" else "Desplegar"}"
+            }
             column.addView(head, kit.lp(top = 14)); column.addView(box)
         }
     }
@@ -130,6 +143,7 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
             addView(text, kit.lp(0, weight = 1f))
             if (done) alpha = 0.7f
         }
+        kit.press(text, target = head)   // tocar el texto hunde la fila entera, como las notas
         val acts = kit.row().apply {
             setPadding(kit.dp(4), kit.dp(8), 0, kit.dp(4)); tag = "acts"
             visibility = if (expanded == i.key) View.VISIBLE else View.GONE
@@ -158,9 +172,10 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
     /** La casilla se dibuja, la fila baja a 45 % y 8 dp a la derecha, y luego se recoloca (420 ms). */
     private fun toggleDone(i: Item, check: CheckView) {
         if (i.status == Item.Status.DONE) { status(i, "todo"); return }
+        if (check.checked) return   // ya se está marcando: un segundo toque no manda otro cambio
         check.set(true, true)
         val rowView = find(i.key)
-        if (!kit.still && rowView != null) rowView.animate().alpha(.45f).translationX(kit.dp(8).toFloat()).setDuration(260).setInterpolator(kit.ease).start()
+        if (!kit.still && rowView != null) rowView.animate().alpha(.45f).translationX(kit.dp(8).toFloat()).setStartDelay(0).setDuration(260).setInterpolator(kit.ease).start()
         kit.buzz()
         check.postDelayed({ status(i, "done") }, if (kit.still) 0 else 420)
     }
@@ -203,10 +218,16 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         val today = AgendaStore.today()
         val width = (act.resources.displayMetrics.widthPixels * 0.72f).toInt()
         val scroller = sideScroller()
+        lanes = scroller
         val jump = kit.row()
-        cols.forEachIndexed { x, (st, name) ->
-            jump.addView(kit.chip("$name · ${Agenda.column(s.items, st).size}", col == x) {
-                col = x; scroller.smoothScrollTo(x * (width + kit.dp(10)), 0); render(false)
+        val labels = cols.map { (st, name) -> "$name · ${Agenda.column(s.items, st).size}" }
+        fun paintJump(c: Int) { for (k in 0 until jump.childCount) kit.paintChip(jump.getChildAt(k) as android.widget.TextView, labels[k], k == c) }
+        cols.forEachIndexed { x, _ ->
+            // 0.24.1: salta con desplazamiento suave, sin rehacer el tablero (antes el salto se perdía)
+            jump.addView(kit.chip(labels[x], col == x) {
+                col = x; paintJump(x)
+                val to = x * (width + kit.dp(10))
+                if (kit.still) scroller.scrollTo(to, 0) else scroller.smoothScrollTo(to, 0)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(6) })
         }
         column.addView(jump, kit.lp(top = 10)); staggered.add(jump)
@@ -237,13 +258,27 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         scroller.post { scroller.scrollTo(col * (width + kit.dp(10)), 0) }
         scroller.setOnScrollChangeListener { _, x, _, _, _ ->
             val c = ((x + width / 2) / (width + kit.dp(10))).coerceIn(0, 2)
-            if (c != col) { col = c; (jump.getChildAt(0).parent as LinearLayout).let { for (k in 0 until it.childCount) it.getChildAt(k).isSelected = k == c } }
+            if (c != col) { col = c; paintJump(c) }   // los botones de arriba siguen a las columnas al desplazar con el dedo
         }
         column.addView(kit.text("Mantén una tarjeta para levantarla y llévala a otra columna o a la papelera. Un toque la mueve sin arrastrar.", 12f, Palette.mist)
             .apply { setPadding(kit.dp(4), kit.dp(10), 0, 0) })
     }
 
     private var boardTargets: List<Pair<View, Item.Status>> = emptyList()
+
+    /** Arrastrando una tarjeta cerca del borde izquierdo o derecho, las columnas se desplazan solas (y arriba o abajo, la lista). */
+    override fun autoScroll(x: Float, y: Float): Boolean {
+        val h = lanes
+        if (board && h != null && h.isAttachedToWindow) {
+            val r = android.graphics.Rect()
+            if (h.getGlobalVisibleRect(r) && y >= r.top && y <= r.bottom) {
+                val zone = kit.dp(48)
+                val dx = when { x < r.left + zone -> -kit.dp(12); x > r.right - zone -> kit.dp(12); else -> 0 }
+                if (dx != 0 && h.canScrollHorizontally(dx)) { h.scrollBy(dx, 0); return true }
+            }
+        }
+        return super.autoScroll(x, y)
+    }
 
     private fun card(i: Item, today: String, st: Item.Status): View {
         val label = chips(i, today).replace("En curso", "").trim(' ', '·')

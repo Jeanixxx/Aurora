@@ -1,7 +1,6 @@
 package com.aurora
 
 import android.Manifest
-import android.animation.LayoutTransition
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
@@ -153,8 +152,9 @@ class MainActivity : Activity() {
                 Haptics.play(this, if (!r.ok) Haptics.Kind.ALERT else if (asksYesNo) Haptics.Kind.ASK else Haptics.Kind.REPLY)
                 val ui = UiCommand.parse(json)
                 val show = json?.optString("show")?.takeIf { it.isNotEmpty() }
-                if (show != null) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
-                else if (ui != null && ui.ops.isNotEmpty()) AgendaStore.refresh()   // cambió algo de la agenda sin abrirla
+                // 0.24.1: si Aurora pregunta sí o no (p. ej. «¿lo borro?»), no se cambia de ventana: los botones están aquí
+                if (show != null && !asksYesNo) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
+                else if (show != null || (ui != null && ui.ops.isNotEmpty())) { AgendaStore.refresh(); todayPage.refresh() }
                 Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
                 if (speak) {
                     // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
@@ -214,11 +214,11 @@ class MainActivity : Activity() {
     }
 
     private fun copyChat() {
-        android.widget.Toast.makeText(this, "Preparando el chat…", android.widget.Toast.LENGTH_SHORT).show()
+        Notice.show(this, "Preparando el chat…")
         val app = applicationContext
         Thread {   // puede ser un archivo de 20 MB: leerlo en la pantalla la congelaría
             val said = ChatExport.copyAll(app)
-            runOnUiThread { android.widget.Toast.makeText(app, said, android.widget.Toast.LENGTH_LONG).show() }
+            runOnUiThread { if (!isDestroyed) Notice.show(this, said) }
         }.start()
     }
 
@@ -299,9 +299,9 @@ class MainActivity : Activity() {
         todayPage = TodayPage(this, ui)
         learned = ListPage(this, ui, "Lo que sé de ti", "Lo que guardé o aprendí; tú decides qué se queda", "/learned",
             "Todavía no sé nada tuyo. Lo que me pidas recordar aparecerá aquí.", PageData::learned) { total ->
-            android.app.AlertDialog.Builder(this).setMessage(LearnedText.confirmAll(total))
-                .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { runOnUiThread { learned.refresh(play = true) } } }
-                .setNegativeButton("Cancelar", null).show()
+            Ask.show(this, LearnedText.confirmAll(total), "Borrar") {
+                HubClient.request("DELETE", "/learned") { runOnUiThread { learned.refresh(play = true) } }
+            }
         }
         // la agenda (0.24): una copia en el teléfono para verla y cambiarla sin conexión; las hojas se abren sobre toda la pantalla
         root = FrameLayout(this)
@@ -314,9 +314,11 @@ class MainActivity : Activity() {
         carPage = CarPage(this, ui) { connections.toggleCar() }
         caption = TextView(this).apply {
             textSize = 18f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(Palette.ink); visibility = View.GONE
-            setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(4))
+            setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8))
+            maxLines = 3
         }
-        indicator = PageIndicator(this, ui, TITLES) { pager.goTo(it) }
+        // en la Agenda el nombre bajo los puntos sobra: la Agenda ya dice en qué vista estás
+        indicator = PageIndicator(this, ui, TITLES, quiet = setOf(AGENDA)) { pager.goTo(it) }
         // antes que la página del chat, que la contiene
         confirm = ConfirmBar(this, ui, onYes = { send("sí", false) }, onNo = { send("no", false) },
             onChange = { composer.prefill("") })   // lo que escribas reemplaza lo propuesto
@@ -328,27 +330,29 @@ class MainActivity : Activity() {
         }
         pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, agenda.view, learned.view)) { i ->
             indicator.select(i)
+            carPage.wake()
             if (i == CHAT) caption.visibility = View.GONE
             else (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(pager.windowToken, 0)
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
-        // la línea que Aurora está diciendo se ve como subtítulo en cualquier ventana que no sea el chat
+        pager.onScroll = { carPage.wake() }   // la esfera del modo coche se pausa fuera de pantalla y despierta al asomarse
+        // la línea que Aurora está diciendo se ve como subtítulo en cualquier ventana que no sea el chat (0.24.1: arriba,
+        // así no empuja la barra de la Agenda)
         chat.onLine = { line ->
             caption.text = line.orEmpty()
-            caption.visibility = if (line == null || pager.index == CHAT) View.GONE else View.VISIBLE
+            val show = line != null && pager.index != CHAT
+            if (show && caption.visibility != View.VISIBLE && ValueAnimator.areAnimatorsEnabled()) { caption.alpha = 0f; caption.animate().alpha(1f).setDuration(200).start() }
+            caption.visibility = if (show) View.VISIBLE else View.GONE
         }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(16))
-            layoutTransition = LayoutTransition().apply {
-                enableTransitionType(LayoutTransition.CHANGING)
-                setDuration(240)
-            }
+            // 0.24.1: sin animar cada cambio de tamaño (el teclado o el subtítulo estiraban toda la pantalla)
             addView(header())
             addView(connections.panel)
             addView(indicator)
-            addView(pager)
             addView(caption)
+            addView(pager)
         }
         pager.goTo(CHAT, smooth = false)
 
@@ -388,6 +392,15 @@ class MainActivity : Activity() {
         screenText = i.getStringExtra(EXTRA_SCREEN)?.trim()?.takeIf { it.isNotEmpty() }
         pager.goTo(CHAT, smooth = false)
         chat.column.postDelayed({ if (!isDestroyed && !listening) listen() }, 350)
+    }
+
+    /** Atrás cierra primero lo que esté abierto encima (una pregunta, una hoja, un arrastre); si no hay nada, lo normal. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (Ask.close()) return
+        if (::agenda.isInitialized && agenda.back()) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onNewIntent(intent: Intent) {

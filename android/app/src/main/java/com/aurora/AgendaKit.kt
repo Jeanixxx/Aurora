@@ -25,17 +25,27 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
+
+/** Las curvas de toda la app (0.24.1): la Agenda, el chat, las listas y Conexiones se mueven igual. */
+object Motion {
+    val ease = PathInterpolator(.23f, 1f, .32f, 1f)
+    val spring = PathInterpolator(.34f, 1.45f, .64f, 1f)
+    val barSpring = PathInterpolator(.34f, 1.3f, .64f, 1f)
+}
 
 /**
  * Piezas de la agenda nueva (0.24), con la forma y el movimiento del prototipo: radios 16/12/24, anillo de 1 dp en vez de
  * borde, franja de color de 4 dp, y animaciones cortas (menos de 300 ms) que se apagan con «reducir movimiento».
  */
 class Kit(val act: Activity, val ui: Ui) {
-    val ease = PathInterpolator(.23f, 1f, .32f, 1f)
-    val spring = PathInterpolator(.34f, 1.45f, .64f, 1f)
-    val barSpring = PathInterpolator(.34f, 1.3f, .64f, 1f)
+    val ease = Motion.ease
+    val spring = Motion.spring
+    val barSpring = Motion.barSpring
+    private val heights = WeakHashMap<View, ValueAnimator>()   // el desplegar en curso de cada vista (para interrumpirlo)
+    private val halos = WeakHashMap<View, android.graphics.drawable.Drawable?>()
 
     /** «Reducir movimiento» (escala de animación en 0): se aplica el estado final sin animar. */
     val still get() = !ValueAnimator.areAnimatorsEnabled() ||
@@ -92,16 +102,22 @@ class Kit(val act: Activity, val ui: Ui) {
         setOnClickListener { onClick() }
     }
 
-    fun chip(label: String, on: Boolean, onClick: () -> Unit) = TextView(act).apply {
+    fun chip(label: String, on: Boolean, bad: Boolean = false, onClick: () -> Unit) = TextView(act).apply {
         text = label; textSize = 14f; gravity = Gravity.CENTER
-        setTextColor(if (on) Palette.onAccent else Palette.ink)
-        background = if (on) ui.fill(Palette.lilac, 12) else surface(12)
         setPadding(dp(14), 0, dp(14), 0)
         minHeight = dp(48)
-        isSelected = on
-        contentDescription = label + if (on) ", elegido" else ""
+        if (bad && !on) { setTextColor(Palette.badText); background = surface(12, Palette.tint(Palette.rose, 0.18f)); contentDescription = label }
+        else paintChip(this, label, on)
         press(this)
         setOnClickListener { onClick() }
+    }
+
+    /** Pinta un chip como elegido o no (también cuando cambia sin rehacerlo, p. ej. al desplazar el tablero). */
+    fun paintChip(v: TextView, label: String, on: Boolean) {
+        v.setTextColor(if (on) Palette.onAccent else Palette.ink)
+        v.background = if (on) ui.fill(Palette.lilac, 12) else surface(12)
+        v.isSelected = on
+        v.contentDescription = label + if (on) ", elegido" else ""
     }
 
     /** Segmentado (Día/Semana/Mes, Lista/Tablero): radio 14 con botones internos de 11. */
@@ -114,7 +130,7 @@ class Kit(val act: Activity, val ui: Ui) {
                 text = o; textSize = 14f; gravity = Gravity.CENTER; typeface = if (i == selected) ui.medium else null
                 setTextColor(Palette.ink)
                 background = if (i == selected) surface(11) else null
-                minHeight = dp(44)
+                minHeight = dp(48)
                 isSelected = i == selected
                 contentDescription = o + if (i == selected) ", elegido" else ""
                 press(this)
@@ -133,11 +149,11 @@ class Kit(val act: Activity, val ui: Ui) {
 
     /** Presionar: escala a .97. No consume el toque (el clic, el arrastre y el deslizar siguen igual). */
     @SuppressLint("ClickableViewAccessibility")
-    fun press(v: View) {
+    fun press(v: View, target: View = v) {
         v.setOnTouchListener { _, e ->
             if (!still) when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate().scaleX(.97f).scaleY(.97f).setDuration(90).setInterpolator(ease).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(ease).start()
+                MotionEvent.ACTION_DOWN -> target.animate().scaleX(.97f).scaleY(.97f).setStartDelay(0).setDuration(90).setInterpolator(ease).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> target.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(160).setInterpolator(ease).start()
             }
             false
         }
@@ -147,7 +163,7 @@ class Kit(val act: Activity, val ui: Ui) {
     fun enter(v: View, dir: Int) {
         if (still) return
         v.alpha = 0f; v.translationX = dp(20) * dir.toFloat()
-        v.animate().alpha(1f).translationX(0f).setDuration(240).setInterpolator(ease).start()
+        v.animate().alpha(1f).translationX(0f).setStartDelay(0).setDuration(240).setInterpolator(ease).start()
     }
 
     /** Escalonado: hasta 10 elementos, 28 ms entre uno y otro (260 ms cada uno); el resto entra junto. */
@@ -155,7 +171,8 @@ class Kit(val act: Activity, val ui: Ui) {
         if (still) return
         views.forEachIndexed { i, v ->
             v.alpha = 0f; v.translationY = dp(8).toFloat()
-            v.animate().alpha(1f).translationY(0f).setStartDelay(minOf(i, 10) * 28L).setDuration(260).setInterpolator(ease).start()
+            v.animate().alpha(1f).translationY(0f).setStartDelay(minOf(i, 10) * 28L).setDuration(260).setInterpolator(ease)
+                .withEndAction { v.animate().setStartDelay(0) }.start()
         }
     }
 
@@ -168,16 +185,18 @@ class Kit(val act: Activity, val ui: Ui) {
 
     /** Halo menta de 1.2 s alrededor de lo que Aurora acaba de agregar o cambiar. */
     fun halo(v: View) {
-        val old = v.foreground
-        v.foreground = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setStroke(dp(2), Palette.mint); setColor(Palette.alpha(Palette.mint, 40)) }
-        v.postDelayed({ v.foreground = old }, 1200)
+        if (!halos.containsKey(v)) halos[v] = v.foreground
+        val r = (v.background as? GradientDrawable)?.cornerRadius?.takeIf { it > 0f } ?: dp(12).toFloat()
+        val mine = GradientDrawable().apply { cornerRadius = r; setStroke(dp(2), Palette.mint); setColor(Palette.alpha(Palette.mint, 40)) }
+        v.foreground = mine
+        v.postDelayed({ if (v.foreground === mine) { v.foreground = halos[v]; halos.remove(v) } }, 1200)
     }
 
     /** Se encoge y desaparece (borrado). */
     fun vanish(v: View, done: () -> Unit = {}) {
         if (still || v.height == 0) { done(); return }
         val h = v.height
-        v.animate().alpha(0f).translationX(dp(40).toFloat()).setDuration(220).setInterpolator(ease).withEndAction {
+        v.animate().alpha(0f).translationX(dp(40).toFloat()).setStartDelay(0).setDuration(220).setInterpolator(ease).withEndAction {
             ValueAnimator.ofInt(h, 0).apply {
                 duration = 200; interpolator = ease
                 addUpdateListener { v.layoutParams = v.layoutParams.apply { height = it.animatedValue as Int }; v.requestLayout() }
@@ -189,28 +208,32 @@ class Kit(val act: Activity, val ui: Ui) {
 
     /** Desplegar o plegar (acciones de una fila, paneles): se anima la altura (240 ms). */
     fun expand(v: View, open: Boolean) {
-        if (still) { v.visibility = if (open) View.VISIBLE else View.GONE; return }
+        val running = heights.remove(v)?.also { it.removeAllListeners(); it.cancel() }
+        if (still) { v.visibility = if (open) View.VISIBLE else View.GONE; v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }; return }
+        // si iba a medias, parte de la altura que tiene ahora (se puede interrumpir con otro toque)
+        val from = if (v.visibility == View.VISIBLE) v.height else 0
         if (open) {
             v.measure(View.MeasureSpec.makeMeasureSpec((v.parent as? View)?.width?.takeIf { it > 0 } ?: act.resources.displayMetrics.widthPixels, View.MeasureSpec.AT_MOST),
                       View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             val target = v.measuredHeight
-            v.layoutParams = v.layoutParams.apply { height = 0 }
+            if (running == null && v.visibility == View.VISIBLE) return
+            v.layoutParams = v.layoutParams.apply { height = from }
             v.visibility = View.VISIBLE
-            ValueAnimator.ofInt(0, target).apply {
+            heights[v] = ValueAnimator.ofInt(from, target).apply {
                 duration = 240; interpolator = ease
                 addUpdateListener { v.layoutParams = v.layoutParams.apply { height = it.animatedValue as Int }; v.requestLayout() }
                 addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: Animator) { v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } }
+                    override fun onAnimationEnd(a: Animator) { heights.remove(v); v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } }
                 })
                 start()
             }
         } else {
-            val h = v.height
-            ValueAnimator.ofInt(h, 0).apply {
+            if (v.visibility != View.VISIBLE) return
+            heights[v] = ValueAnimator.ofInt(from, 0).apply {
                 duration = 200; interpolator = ease
                 addUpdateListener { v.layoutParams = v.layoutParams.apply { height = it.animatedValue as Int }; v.requestLayout() }
                 addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: Animator) { v.visibility = View.GONE; v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } }
+                    override fun onAnimationEnd(a: Animator) { heights.remove(v); v.visibility = View.GONE; v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } }
                 })
                 start()
             }
@@ -226,13 +249,15 @@ class CheckView(ctx: Context, private val kit: Kit) : View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = kit.dp(2).toFloat() * 1.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private var drawn = 0f
+    private var anim: ValueAnimator? = null
     var checked = false
         private set
 
     fun set(on: Boolean, animate: Boolean) {
         checked = on
+        anim?.cancel(); anim = null
         if (!animate || kit.still) { drawn = if (on) 1f else 0f; invalidate(); return }
-        ValueAnimator.ofFloat(drawn, if (on) 1f else 0f).apply {
+        anim = ValueAnimator.ofFloat(drawn, if (on) 1f else 0f).apply {
             startDelay = 60; duration = 260; interpolator = kit.ease
             addUpdateListener { drawn = it.animatedValue as Float; invalidate() }
             start()
@@ -330,6 +355,8 @@ class SwipeRow(ctx: Context, private val kit: Kit, val front: View, private val 
     private var downX = 0f; private var downY = 0f; private var swiping = false; private var tracking = false
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private val edge = kit.dp(24)
+    private val doneBack = kit.surface(12, Palette.mint)
+    private val deleteBack = kit.surface(12, Palette.rose)
 
     init {
         back.addView(leftText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -365,7 +392,8 @@ class SwipeRow(ctx: Context, private val kit: Kit, val front: View, private val 
                 val allowed = if (dx > 0 && onRight == null || dx < 0 && onLeft == null) 0f else dx
                 front.translationX = allowed
                 back.visibility = View.VISIBLE
-                back.background = kit.surface(12, if (allowed >= 0) Palette.mint else Palette.rose)
+                val bg = if (allowed >= 0) doneBack else deleteBack
+                if (back.background !== bg) back.background = bg
                 leftText.visibility = if (allowed > 0) View.VISIBLE else View.INVISIBLE
                 rightText.visibility = if (allowed < 0) View.VISIBLE else View.INVISIBLE
             }
@@ -404,7 +432,7 @@ class Hold(private val kit: Kit, private val delay: Long, private val onHold: (V
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 x = e.rawX; y = e.rawY; held = false; dragging = false
-                if (!kit.still) v.animate().scaleX(.96f).scaleY(.96f).setDuration(delay).setInterpolator(kit.ease).start()
+                if (!kit.still) v.animate().scaleX(.96f).scaleY(.96f).setStartDelay(0).setDuration(delay).setInterpolator(kit.ease).start()
                 pending = Runnable {
                     held = true
                     v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -443,7 +471,7 @@ class Hold(private val kit: Kit, private val delay: Long, private val onHold: (V
         pending?.let { handler.removeCallbacks(it) }
         pending = null
         held = false; dragging = false
-        v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+        v.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(120).start()
     }
 }
 

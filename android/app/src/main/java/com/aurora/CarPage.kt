@@ -41,6 +41,9 @@ class CarPage(private val act: Activity, private val ui: Ui, private val onToggl
 
     init { render(false) }
 
+    /** La esfera se pausa fuera de pantalla; al asomarse esta ventana, vuelve a moverse. */
+    fun wake() = orb.wake()
+
     fun render(on: Boolean) {
         orb.state = if (on) OrbState.LISTENING else OrbState.IDLE
         status.text = if (on) "Encendido. Di «Aurora» cuando quieras." else "Apagado"

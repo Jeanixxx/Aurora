@@ -21,6 +21,8 @@ class RemindersTab(page: AgendaPage) : AgendaTab(page) {
     private fun tick() {
         view.removeCallbacks(ticker)
         if (!view.isAttachedToWindow) return
+        // con el dedo encima (deslizando una fila) se espera: rehacer la lista cortaría el gesto
+        if (page.busy) { view.postDelayed(ticker, 2000); return }
         render(false)
         page.refreshTitle()
     }
@@ -93,6 +95,7 @@ class RemindersTab(page: AgendaPage) : AgendaTab(page) {
             }, kit.lp(0, weight = 1f))
             if (i.done) addView(kit.text("✓", 18f, Palette.ink).apply { contentDescription = "Hecho" })
             isClickable = true
+            kit.press(this)   // tocar la fila la hunde un poco, como las notas y los botones
             contentDescription = "${i.title}, ${i.time}" + (if (sub.isNotEmpty()) ", $sub" else "") + (if (over) ", vencido" else "") + (if (i.done) ", hecho" else "") +
                 ". Toca para ver acciones."
             setOnClickListener { toggle(i.key) }

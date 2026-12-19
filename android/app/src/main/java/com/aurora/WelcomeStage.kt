@@ -18,7 +18,8 @@ class WelcomeStage(ctx: Context, private val ui: Ui, private val onSuggestion: (
         textSize = 14f
         setTextColor(Palette.ink)
         setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(10))
-        background = ui.fill(Palette.surface, 20, Palette.line)
+        minHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL
+        background = ui.fill(Palette.surface, 12, Palette.alpha(Palette.ink, 18))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) }
         setOnClickListener { onSuggestion(text, sendNow) }
     }
@@ -56,7 +57,7 @@ class WelcomeStage(ctx: Context, private val ui: Ui, private val onSuggestion: (
     fun hide(): Boolean {
         if (!shown) return false
         shown = false
-        view.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(240).withEndAction { view.visibility = View.GONE }.start()
+        view.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(240).setInterpolator(Motion.ease).withEndAction { view.visibility = View.GONE }.start()
         return true
     }
 }

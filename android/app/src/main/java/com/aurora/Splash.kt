@@ -82,6 +82,17 @@ class Splash(private val ctx: Context, private val ui: Ui) {
             jean.alpha = 0f; assistant.alpha = 1f
             view.postDelayed({ leave() }, 900); return
         }
+        // 0.24.1: la entrada completa (unos 4 s) solo la primera vez del día; las demás, la esfera y «Aurora» un momento
+        val prefs = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
+        val today = java.time.LocalDate.now().toString()
+        if (prefs.getString("splash_day", "") == today) {
+            jean.alpha = 0f
+            assistant.alpha = 0f; assistant.scaleX = .96f; assistant.scaleY = .96f
+            assistant.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(Motion.ease).start()
+            view.postDelayed({ leave() }, 900)
+            return
+        }
+        prefs.edit().putString("splash_day", today).apply()
         Haptics.play(ctx, Haptics.Kind.TAP)
         // las luces se mueven despacio, como una aurora de verdad
         lights.forEachIndexed { i, l ->

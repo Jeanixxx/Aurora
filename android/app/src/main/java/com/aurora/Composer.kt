@@ -9,7 +9,6 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -54,7 +53,7 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
     }
     private val sendGlyph = GlyphView(ctx).apply {
         glyph = Glyph.SEND
-        tint = 0xFFFFFFFF.toInt()
+        tint = Palette.onAccent   // 0.24.1: tinta oscura sobre lila y rosa, como el «+» (el blanco no llegaba a 3:1)
         setPadding(ui.dp(13), ui.dp(13), ui.dp(13), ui.dp(13))
         layoutParams = FrameLayout.LayoutParams(ui.dp(48), ui.dp(48))
     }
@@ -104,7 +103,7 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         input.visibility = if (on) View.GONE else View.VISIBLE
         listenBox.visibility = if (on) View.VISIBLE else View.GONE
         mic.glyph = if (on) Glyph.STOP else Glyph.MIC
-        mic.tint = if (on) Palette.rose else Palette.ink
+        mic.tint = if (on) Palette.badText else Palette.ink
         mic.contentDescription = if (on) "Dejar de escuchar" else "Hablar"
         if (on) partial.text = "Te escucho…"
         setLevel(0f)
@@ -120,7 +119,7 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         val off = ui.dp(26).toFloat()
         sendGlyph.animate().translationY(-off).alpha(0f).setDuration(150).withEndAction {
             sendGlyph.translationY = off
-            sendGlyph.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(OvershootInterpolator(1.6f)).start()
+            sendGlyph.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(Motion.spring).start()
         }.start()
     }
 }

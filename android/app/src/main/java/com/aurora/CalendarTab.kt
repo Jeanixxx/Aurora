@@ -129,7 +129,10 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
                    mapOf("day" to cur, "time" to Agenda.hm(m), "dur" to (if (i.dur > 0) i.dur else 30)))
         })
         line.onGuide = { y -> Agenda.snap(y, rs, re) }
-        if (full && cur == today) view.post { (view as ScrollView).smoothScrollTo(0, (line.top + nowMin / 1440f * height - kit.dp(160)).toInt().coerceAtLeast(0)) }
+        if (full && cur == today) view.post {
+            val y = (line.top + nowMin / 1440f * height - kit.dp(160)).toInt().coerceAtLeast(0)
+            (view as ScrollView).let { if (kit.still) it.scrollTo(0, y) else it.smoothScrollTo(0, y) }
+        }
     }
 
     private fun eventView(p: Agenda.Placed, total: Int): View {
@@ -143,7 +146,7 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
             setPadding(kit.dp(6), kit.dp(4), kit.dp(6), kit.dp(2))
             addView(kit.stripe(kit.color(tone)).apply { layoutParams = LinearLayout.LayoutParams(kit.dp(4), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = kit.dp(6) } })
             addView(kit.column().apply {
-                if (!narrow) addView(kit.text(i.time.orEmpty(), 11f, Palette.mist))
+                if (!narrow) addView(kit.text(i.time.orEmpty(), 12f, Palette.mist))
                 addView(kit.text(i.title, 13f, Palette.ink, bold = true, lines = 2).apply { tag = "title"; if (i.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG })
             }, kit.lp(0, weight = 1f))
             if (i.isDone) alpha = .6f
@@ -167,14 +170,14 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
                 minimumHeight = kit.dp(260)
                 addView(kit.column().apply {
                     gravity = Gravity.CENTER_HORIZONTAL; minimumHeight = kit.dp(48)
-                    addView(kit.text("LMMJVSD"[k].toString(), 11f, Palette.mist).apply { gravity = Gravity.CENTER })
+                    addView(kit.text("LMMJVSD"[k].toString(), 12f, Palette.mist).apply { gravity = Gravity.CENTER })
                     addView(kit.text(Agenda.date(d).dayOfMonth.toString(), 16f, Palette.ink, bold = d == today).apply { gravity = Gravity.CENTER })
                     isClickable = true; contentDescription = Agenda.longDate(d) + ", ${list.size} actividades"
                     setOnClickListener { cur = d; mode = "day"; render(true); stagger() }
                 })
                 list.take(4).forEach { i -> addView(weekCard(i), kit.lp(top = 4)) }
                 if (list.size > 4) addView(kit.text("+${list.size - 4}", 12f, Palette.lilacInk, bold = true).apply {
-                    gravity = Gravity.CENTER; minHeight = kit.dp(44); isClickable = true; contentDescription = "${list.size - 4} más el ${Agenda.longDate(d)}"
+                    gravity = Gravity.CENTER; minHeight = kit.dp(48); isClickable = true; contentDescription = "${list.size - 4} más el ${Agenda.longDate(d)}"
                     setOnClickListener { cur = d; mode = "day"; render(true) }
                 })
             }
@@ -192,11 +195,11 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
 
     private fun weekCard(i: Item): View {
         val tone = Agenda.lookOf(i, nowKey())
-        return kit.text((i.time?.let { "$it " } ?: "") + i.title, 11f, Palette.ink, lines = 1).apply {
+        return kit.text(i.title, 12f, Palette.ink, lines = 2).apply {
             tag = i.key
             background = kit.tinted(tone, 8)
             setPadding(kit.dp(4), kit.dp(6), kit.dp(2), kit.dp(6))
-            minHeight = kit.dp(32)
+            minHeight = kit.dp(48); gravity = Gravity.CENTER_VERTICAL
             if (i.isDone) { paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG; alpha = .6f }
             contentDescription = "${i.title}, ${Agenda.range(i)}. Toca para moverlo."
             hookItem(this, i)
@@ -212,7 +215,7 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
         val lead = first.dayOfWeek.value - 1
         val grid = kit.column().apply { background = kit.surface(16); setPadding(kit.dp(4), kit.dp(6), kit.dp(4), kit.dp(6)) }
         grid.addView(kit.row().apply {
-            "LMMJVSD".forEach { addView(kit.text(it.toString(), 11f, Palette.mist).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+            "LMMJVSD".forEach { addView(kit.text(it.toString(), 12f, Palette.mist).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
         })
         var day = 1 - lead
         val agenda = kit.column()
@@ -290,12 +293,12 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
             if (g == null) { page.float(card("Nada este día", Agenda.longDate(date)), v); return@Hold }
             peekFrom = view.scrollY
             for (k in 0 until agenda.childCount) agenda.getChildAt(k).let { if (it.tag != null && it !== g) it.animate().alpha(.35f).setDuration(160).start() }
-            (view as ScrollView).smoothScrollTo(0, (agenda.top + g.top - kit.dp(110)).coerceAtLeast(0))
+            (agenda.top + g.top - kit.dp(110)).coerceAtLeast(0).let { y -> (view as ScrollView).let { if (kit.still) it.scrollTo(0, y) else it.smoothScrollTo(0, y) } }
         }, onRelease = {
             page.unfloat()
             if (peekFrom >= 0) {
                 for (k in 0 until agenda.childCount) agenda.getChildAt(k).animate().alpha(1f).setDuration(160).start()
-                (view as ScrollView).smoothScrollTo(0, peekFrom); peekFrom = -1
+                (view as ScrollView).let { if (kit.still) it.scrollTo(0, peekFrom) else it.smoothScrollTo(0, peekFrom) }; peekFrom = -1
             }
         }).attach(cell)
         targets.add(cell to { _, _ ->
@@ -342,7 +345,7 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
             val chip = kit.text(i.title, 13f, Palette.ink, lines = 1).apply {
                 tag = i.key
                 background = kit.tinted(Agenda.lookOf(i, nowKey()), 12)
-                setPadding(kit.dp(12), 0, kit.dp(12), 0); minHeight = kit.dp(40); gravity = Gravity.CENTER_VERTICAL
+                setPadding(kit.dp(12), 0, kit.dp(12), 0); minHeight = kit.dp(48); gravity = Gravity.CENTER_VERTICAL
                 maxWidth = max
                 contentDescription = "${i.title}. Toca para moverlo."
                 hookItem(this, i)
@@ -401,7 +404,10 @@ class Timeline(ctx: Context, private val kit: Kit, private val start: Int, priva
         if (g != guide) { guide = g; invalidate() }
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = kit.dp(1).toFloat() }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = kit.dp(11).toFloat(); fontFeatureSettings = "tnum" }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, ctx.resources.displayMetrics)
+        fontFeatureSettings = "tnum"
+    }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = kit.dp(2).toFloat() }
     private val gutter = kit.dp(48)
 

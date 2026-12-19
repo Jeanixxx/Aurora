@@ -11,7 +11,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -44,7 +43,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(ui.dp(12), ui.dp(9), ui.dp(14), ui.dp(9))
-        background = ui.fill(Palette.surface, 22, Palette.line)
+        minimumHeight = ui.dp(48)
+        background = ui.fill(Palette.surface, 12, Palette.alpha(Palette.ink, 18))
         contentDescription = "Conexiones"
         addView(GlyphView(act).apply {
             glyph = Glyph.NETWORK
@@ -203,7 +203,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                             text = name; textSize = 15f; setTextColor(Palette.ink)
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         })
-                        addView(ui.button("Quitar", Palette.rose) { changePriority("/contacts/priority/remove", name) })
+                        addView(ui.button("Quitar", Palette.rose, inRow = true) { changePriority("/contacts/priority/remove", name) }
+                            .apply { contentDescription = "Quitar a $name de prioritarios" })
                     })
                 }
                 priorityBox.addView(priorityField)
@@ -219,7 +220,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         HubClient.post(path, org.json.JSONObject().put("name", name).toString()) { r ->
             act.runOnUiThread {
                 if (r.ok) refreshPriority()
-                else android.widget.Toast.makeText(act, "No pude guardarlo. ¿Está encendido el hub?", android.widget.Toast.LENGTH_LONG).show()
+                else Notice.show(act, "No pude guardarlo. ¿Está encendido el hub?")
             }
         }
     }
@@ -230,12 +231,10 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     }
     // el chat se guarda solo en este teléfono; aquí se borra (lo que sabe el hub se borra en «Lo que sé de ti»)
     private val clearChatRow = row(Glyph.STOP, "Borrar el chat guardado") {
-        android.app.AlertDialog.Builder(act)
-            .setMessage("¿Borro todo el chat guardado en este teléfono? No se puede deshacer. Lo que Aurora sabe de ti no cambia.")
-            .setPositiveButton("Borrar") { _, _ ->
-                ChatArchive.clear()
-                android.widget.Toast.makeText(act, "Borré el chat guardado.", android.widget.Toast.LENGTH_SHORT).show()
-            }.setNegativeButton("Cancelar", null).show()
+        Ask.show(act, "¿Borro todo el chat guardado en este teléfono? No se puede deshacer. Lo que Aurora sabe de ti no cambia.", "Borrar") {
+            ChatArchive.clear()
+            Notice.show(act, "Borré el chat guardado.")
+        }
     }.also {
         it.dot.visibility = View.GONE
         it.status.text = "Solo en este teléfono"
@@ -321,7 +320,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
         isVerticalScrollBarEnabled = false
         addView(inner)
-        background = ui.card(24)
+        background = ui.card(16)
         ui.lift(this)
         visibility = if (HubClient.token.isEmpty()) View.VISIBLE else View.GONE
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) }
@@ -334,7 +333,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         allRows().forEachIndexed { i, r ->
             r.root.alpha = 0f
             r.root.translationY = ui.dp(10).toFloat()
-            r.root.animate().alpha(1f).translationY(0f).setStartDelay(50L * i + 40L).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+            r.root.animate().alpha(1f).translationY(0f).setStartDelay(minOf(i, 10) * 28L).setDuration(260).setInterpolator(Motion.ease)
+                .withEndAction { r.root.animate().setStartDelay(0) }.start()
         }
     }
 
@@ -356,7 +356,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                     setRow(row, state, o.optString("detail"))
                     row.root.alpha = 0f
                     row.root.translationY = ui.dp(10).toFloat()
-                    row.root.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(260).start()
+                    row.root.animate().alpha(1f).translationY(0f).setStartDelay(minOf(i, 10) * 28L).setDuration(260).setInterpolator(Motion.ease)
+                        .withEndAction { row.root.animate().setStartDelay(0) }.start()
                 }
             }
         }
@@ -448,9 +449,11 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                         text = label; textSize = 14f; setTextColor(Palette.ink)
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
-                    addView(ui.button("Olvidar", Palette.rose) {
-                        HubClient.request("DELETE", path) { act.runOnUiThread { refreshLearned() } }
-                    })
+                    addView(ui.button("Olvidar", Palette.rose, inRow = true) {
+                        Ask.show(act, "¿Olvido «${label.take(80)}»?", "Olvidar") {
+                            HubClient.request("DELETE", path) { act.runOnUiThread { refreshLearned() } }
+                        }
+                    }.apply { contentDescription = "Olvidar: $label" })
                 })
                 // un dato con otra forma (hub más nuevo o más viejo) se salta en vez de cerrar la app
                 for (i in 0 until facts.length()) facts.optJSONObject(i)?.takeIf { it.has("id") && it.has("text") }
@@ -458,9 +461,9 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                 for (i in 0 until habits.length()) habits.optJSONObject(i)?.takeIf { it.has("id") && it.has("label") }
                     ?.let { item(it.optString("label"), "/learned/habits/${it.optInt("id")}") }
                 if (total > 0) learnedBox.addView(ui.button("Olvidar todo", Palette.rose) {
-                    android.app.AlertDialog.Builder(act).setMessage(LearnedText.confirmAll(total))
-                        .setPositiveButton("Borrar") { _, _ -> HubClient.request("DELETE", "/learned") { act.runOnUiThread { refreshLearned() } } }
-                        .setNegativeButton("Cancelar", null).show()
+                    Ask.show(act, LearnedText.confirmAll(total), "Borrar") {
+                        HubClient.request("DELETE", "/learned") { act.runOnUiThread { refreshLearned() } }
+                    }
                 })
             }
         }

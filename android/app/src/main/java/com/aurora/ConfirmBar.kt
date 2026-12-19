@@ -19,6 +19,16 @@ class ConfirmBar(act: Activity, ui: Ui, onYes: () -> Unit, onNo: () -> Unit, onC
         }
     }
 
-    fun show() { view.visibility = View.VISIBLE }
+    /** Aparece en 240 ms con la curva de la app y TalkBack avisa que Aurora espera respuesta. */
+    fun show() {
+        if (view.visibility == View.VISIBLE) return
+        view.visibility = View.VISIBLE
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            view.alpha = 0f; view.translationY = view.resources.displayMetrics.density * 12
+            view.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(Motion.ease).start()
+        }
+        view.announceForAccessibility("Aurora espera tu respuesta: Sí, Cambiar o No")
+    }
+
     fun hide() { view.visibility = View.GONE }
 }

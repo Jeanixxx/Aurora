@@ -6,7 +6,6 @@ import android.graphics.Paint
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -66,7 +65,7 @@ class ListPage(
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12))
-        background = ui.card(18)
+        background = ui.card(16)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) }
         addView(LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -79,15 +78,14 @@ class ListPage(
             contentDescription = "Olvidar: $text"
             minimumHeight = ui.dp(48)
             setOnClickListener {
-                android.app.AlertDialog.Builder(act).setMessage("¿Olvido «${text.take(80)}»?")
-                    .setPositiveButton("Olvidar") { _, _ ->
-                        HubClient.request("DELETE", forget) { r ->
-                            act.runOnUiThread {
-                                if (r.ok) refresh(play = true)
-                                else android.widget.Toast.makeText(act, "No pude olvidarlo: ${HubClient.explain(r)}", android.widget.Toast.LENGTH_LONG).show()
-                            }
+                Ask.show(act, "¿Olvido «${text.take(80)}»?", "Olvidar") {
+                    HubClient.request("DELETE", forget) { r ->
+                        act.runOnUiThread {
+                            if (r.ok) refresh(play = true)
+                            else Notice.show(act, "No pude olvidarlo: ${HubClient.explain(r)}")
                         }
-                    }.setNegativeButton("Cancelar", null).show()
+                    }
+                }
             }
         })
     }
@@ -95,26 +93,29 @@ class ListPage(
     /** Las filas entran una tras otra. */
     private fun reveal(row: View, i: Int) {
         row.alpha = 0f
-        row.translationX = ui.dp(28).toFloat()
-        row.animate().alpha(1f).translationX(0f).setStartDelay((i * 60L).coerceAtMost(540L)).setDuration(320).start()
+        row.translationY = ui.dp(8).toFloat()
+        row.animate().alpha(1f).translationY(0f).setStartDelay(minOf(i, 10) * 28L).setDuration(260).setInterpolator(Motion.ease)
+            .withEndAction { row.animate().setStartDelay(0) }.start()
     }
 
     /** Lo nuevo entra con un destello menta que se apaga solo. */
     private fun celebrate(row: View) {
-        row.background = ui.fill(Palette.alpha(Palette.mint, 110), 18, Palette.mint)
-        row.alpha = 0f
+        row.background = ui.fill(Palette.tint(Palette.mint, 0.34f), 16, Palette.mint)
+        row.alpha = .4f
         row.scaleX = 0.9f; row.scaleY = 0.9f
-        row.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(260).setDuration(420).setInterpolator(OvershootInterpolator(1.6f)).start()
-        row.postDelayed({ row.background = ui.card(18) }, 2200)
+        row.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(300).setInterpolator(Motion.spring)
+            .withEndAction { row.animate().setStartDelay(0) }.start()
+        row.postDelayed({ row.background = ui.card(16) }, 1200)
     }
 
     /** Lo quitado se tacha, se desliza y la lista se cierra donde estaba. */
     private fun vanish(row: LinearLayout) {
         (row.getChildAt(0) as LinearLayout).let { box -> (box.getChildAt(box.childCount - 1) as TextView).paintFlags = Paint.STRIKE_THRU_TEXT_FLAG }
-        row.animate().alpha(0f).translationX(ui.dp(60).toFloat()).setStartDelay(700).setDuration(450).withEndAction {
+        row.animate().alpha(0f).translationX(ui.dp(40).toFloat()).setStartDelay(300).setDuration(220).setInterpolator(Motion.ease).withEndAction {
             val h = row.height
             ValueAnimator.ofInt(h, 0).apply {
-                duration = 220
+                duration = 200
+                interpolator = Motion.ease
                 addUpdateListener {
                     row.layoutParams = row.layoutParams.apply { height = it.animatedValue as Int }
                     row.requestLayout()

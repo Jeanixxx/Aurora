@@ -64,6 +64,59 @@ object Agenda {
 
     fun looksTimed(text: String) = REM_RE.containsMatchIn(text)
 
+    private val IN_RE = Regex("""\ben\s+(\d{1,3})\s*(min|minuto|minutos|h|hora|horas)\b""")
+    private val CLOCK_RE = Regex("""\b(\d{1,2}):(\d{2})\b""")
+    private val AMPM_RE = Regex("""\b(\d{1,2})\s?(am|pm|a\.\s?m\.|p\.\s?m\.)""")
+    private val ALAS_RE = Regex("""\ba las?\s+(\d{1,2})\b""")
+    private val PM_RE = Regex("""de la (tarde|noche)|\bpm\b|p\.\s?m\.""")
+    private val AM_RE = Regex("""de la (mañana|madrugada)|\bam\b|a\.\s?m\.""")
+    private val TOMORROW_RE = Regex("""(?<!de la )(?<!pasado )\bmañana\b""")
+
+    /**
+     * La hora escrita en el texto, ya como (día, «HH:MM»), para ofrecerla elegida al crear: «en 10 min», «en 2 horas»,
+     * «18:30», «5 pm», «a las 5 de la tarde», «mañana a las 9». Sin «am/pm» ni «de la tarde», una hora de 1 a 11 se toma
+     * en la próxima vez que llegue (a las 3 de la tarde, «a las 7» es hoy 19:00). Si la hora ya pasó hoy, es mañana.
+     * Sin hora clara: null (la persona elige entre las opciones de siempre).
+     */
+    fun timeIn(text: String, today: String, nowMin: Int): Pair<String, String>? {
+        val t = text.lowercase(Locale.ROOT)
+        IN_RE.find(t)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            val plus = if (m.groupValues[2].startsWith("m")) n else n * 60
+            if (plus <= 0 || plus > 48 * 60) return null
+            val total = nowMin + plus
+            return add(today, total / 1440) to hm(total % 1440)
+        }
+        val pm = PM_RE.containsMatchIn(t)
+        val am = AM_RE.containsMatchIn(t)
+        var h: Int; var m = 0
+        val clock = CLOCK_RE.find(t); val ampm = AMPM_RE.find(t); val alas = ALAS_RE.find(t)
+        when {
+            clock != null -> { h = clock.groupValues[1].toInt(); m = clock.groupValues[2].toInt() }
+            ampm != null -> h = ampm.groupValues[1].toInt()
+            alas != null -> h = alas.groupValues[1].toInt()
+            else -> return null
+        }
+        if (h > 23 || m > 59) return null
+        when {
+            pm && h in 1..11 -> h += 12
+            am && h == 12 -> h = 0
+            !pm && !am && h in 1..11 && clock?.groupValues?.get(1)?.length != 2 -> {
+                // sin marca: la próxima vez que llegue esa hora (mañana o tarde)
+                val morning = h * 60 + m; val evening = (h + 12) * 60 + m
+                h = if (morning > nowMin || evening <= nowMin) h else h + 12
+            }
+        }
+        val at = h * 60 + m
+        val day = when {
+            t.contains("pasado mañana") -> add(today, 2)
+            TOMORROW_RE.containsMatchIn(t) -> add(today, 1)
+            at > nowMin -> today
+            else -> add(today, 1)
+        }
+        return day to hm(at)
+    }
+
     // ---------------------------------------------------------------- horas y fechas
 
     fun mins(t: String): Int = (t.substring(0, 2).toIntOrNull() ?: 0) * 60 + (t.substring(3, 5).toIntOrNull() ?: 0)

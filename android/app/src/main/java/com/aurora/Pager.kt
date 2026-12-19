@@ -17,6 +17,8 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     /** Cuándo tocó la persona esta pantalla por última vez: si ya lo hizo, Aurora no la regresa sola al chat. */
     @Volatile var lastTouch = 0L
         private set
+    /** Cada vez que se desplaza (para despertar lo que estaba en pausa fuera de pantalla). */
+    var onScroll: (() -> Unit)? = null
     private var gestureStart = 0
     private var downX = 0f
     private var downY = 0f
@@ -86,6 +88,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     // TalkBack (y otros servicios) desplazan sin tocar la pantalla: la ventana actual se toma de donde quedó
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
+        onScroll?.invoke()
         val w = width.takeIf { it > 0 } ?: return
         if (heading >= 0) { if (l == heading * w) heading = -1; return }
         if (dragging || l % w != 0) return
@@ -98,7 +101,8 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
         val changed = target != index
         index = target
         heading = if (width > 0 && scrollX != target * width) target else -1
-        if (smooth) smoothScrollTo(target * width, 0) else scrollTo(target * width, 0)
+        // con «Quitar animaciones» se salta directo
+        if (smooth && android.animation.ValueAnimator.areAnimatorsEnabled()) smoothScrollTo(target * width, 0) else scrollTo(target * width, 0)
         if (changed) onPage(target)
     }
 }

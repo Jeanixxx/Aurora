@@ -14,21 +14,22 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** Puntos de las ventanas y el nombre de la que estás viendo. Tocar un punto te lleva a esa ventana. */
-class PageIndicator(ctx: Context, private val ui: Ui, private val titles: List<String>, private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
+class PageIndicator(ctx: Context, private val ui: Ui, private val titles: List<String>, private val quiet: Set<Int> = emptySet(),
+                    private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
     private val label = TextView(ctx).apply { textSize = 12f; setTextColor(Palette.mist); gravity = Gravity.CENTER; text = titles.firstOrNull().orEmpty() }
     private var current = 0
 
     private val dots = object : View(ctx) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val gap = ui.dp(16).toFloat()
+        private val gap = ui.dp(32).toFloat()   // 0.24.1: cada punto con 32 dp de ancho y 48 de alto para tocarlo (antes 16)
 
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((gap * titles.size).toInt() + ui.dp(12), ui.dp(40))
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension((gap * titles.size).toInt() + ui.dp(12), ui.dp(48))
 
         override fun onDraw(c: Canvas) {
             val cy = height / 2f
             titles.indices.forEach { i ->
                 val cx = ui.dp(6) + gap * i + gap / 2
-                paint.color = if (i == current) Palette.lilac else Palette.alpha(Palette.mist, 120)
+                paint.color = if (i == current) Palette.lilac else Palette.alpha(Palette.mist, 190)
                 val half = if (i == current) ui.dp(5).toFloat() else ui.dp(3).toFloat()
                 c.drawRoundRect(RectF(cx - half, cy - ui.dp(3), cx + half, cy + ui.dp(3)), ui.dp(3).toFloat(), ui.dp(3).toFloat(), paint)
             }
@@ -71,6 +72,7 @@ class PageIndicator(ctx: Context, private val ui: Ui, private val titles: List<S
     fun select(i: Int) {
         current = i
         label.text = titles[i]
+        label.visibility = if (i in quiet) View.GONE else View.VISIBLE
         describe()
         dots.invalidate()
     }

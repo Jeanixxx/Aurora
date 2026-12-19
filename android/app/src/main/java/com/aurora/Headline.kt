@@ -10,7 +10,7 @@ object Headline {
     fun make(ctx: Context, ui: Ui, title: String, subtitle: String) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(ui.dp(4), ui.dp(4), 0, ui.dp(6))
-        addView(TextView(ctx).apply { text = title; textSize = 28f; typeface = ui.serif; setTextColor(Palette.ink) })
+        addView(TextView(ctx).apply { text = title; textSize = 26f; typeface = ui.serif; setTextColor(Palette.ink) })
         addView(TextView(ctx).apply { text = subtitle; textSize = 13f; setTextColor(Palette.mist) })
     }
 
