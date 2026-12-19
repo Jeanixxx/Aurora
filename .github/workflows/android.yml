@@ -93,6 +93,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - run: pip install -q pillow   # para ubicar el botón de enviar en la captura del emulador
       - name: APK de prueba y datos de muestra
         working-directory: android
         run: |
@@ -110,7 +111,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1220x2712
           script: bash android/capturas/emulador.sh "$GITHUB_WORKSPACE/emulador-out" "$GITHUB_WORKSPACE/datos"
       - name: Video a GIF
         run: |

@@ -158,7 +158,9 @@ class Capturas : Camara() {
         }
         step("recordatorio abierto") {
             agenda.apply(null, "reminders"); advance(600)
-            if (tap("Cambiar el filtro del agua")) { advance(800); shot("agenda-recordatorio-acciones", "Recordatorio tocado: sus acciones", hojas); tap("Cambiar el filtro del agua"); advance(600) }
+            val r = listOf("Llamar a mamá", "Regar las plantas", "Pagar la luz", "Cambiar el filtro del agua")
+                .firstOrNull { t -> findText(t)?.let { clickableOf(it).hasOnClickListeners() } == true }
+            if (r != null && tap(r)) { advance(800); shot("agenda-recordatorio-acciones", "Recordatorio tocado: sus acciones", hojas); tap(r); advance(600) }
         }
         step("pendiente abierto") {
             agenda.apply(UiView(tasks = "list"), "tasks"); advance(600)
@@ -235,6 +237,7 @@ class Capturas : Camara() {
         println("splash_day = " + act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).getString("splash_day", "(nada)"))
         if (kids.none { it.contentDescription?.startsWith("Jean Environment") == true }) {
             System.err.println("La entrada no está en pantalla al abrir; la pongo con el mismo código de la app (Splash.play)")
+            act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).edit().remove("splash_day").commit()
             com.aurora.Splash(act, com.aurora.Ui(act)).play(root)
         }
         record("entrada", "Entrada de la app (primera vez del día)", 4600)
