@@ -28,7 +28,7 @@ from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
 from .store import _fold as fold, Limit
 from .tools import EARLY_HOURS, REPEATS
-from .screens import screen_for
+from .screens import screen_for, view_for
 from .throttle import AuthThrottle
 from .tunnel import asks_for_check
 
@@ -322,6 +322,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     shown: list[str] = []   # ventana a enseñar tras esta petición (la fija _answer; solo se toca con el candado)
     stay: list[bool] = []   # esa ventana la pidió el usuario
+    views: list[dict] = []  # la vista dentro de esa ventana (semana, tablero, una fecha…), de valores cerrados
     lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
     BUSY = {"reply": "Sigo con lo anterior. Intenta de nuevo en un momento.", "awaiting": False}
     # sin espera infinita: un pedido repetido mientras el anterior sigue no debe ejecutarse minutos después en otro orden
@@ -344,6 +345,15 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             out["show"] = shown[-1]
             if stay:   # la pidió el usuario («muéstrame…»): se queda abierta en vez de volver sola al chat
                 out["stay"] = True
+        # 0.24: qué cambió y qué vista abrir. Una app vieja no conoce «ui» y la ignora.
+        ui: dict = {}
+        if views and views[-1]:
+            ui["view"] = views[-1]
+        ops = store.ops.items() if store is not None else []
+        if ops:
+            ui["ops"] = ops
+        if ui:
+            out["ui"] = ui
         return out
 
     @api.post("/utterance/stream")
@@ -653,6 +663,9 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         shown.clear()
         stay.clear()
+        views.clear()
+        if store is not None:
+            store.ops.clear()   # solo lo que cambie este turno (también lo que haga un «sí» a un borrado)
         u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
         pending = gate.pending()
@@ -706,6 +719,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         reply = agent.handle(asked_text, voice=u.voice, on_text=on_text, outside=outside)
         if screen := screen_for(agent.calls()):
             shown.append(screen)
+            views.append(view_for(agent.calls(), screen))
             if any(name == "mostrar_ventana" for name, _ in agent.calls()):
                 stay.append(True)
         if dropped and gate.pending() is None:   # si hay otra pregunta, esa la reemplaza y no hace falta avisar

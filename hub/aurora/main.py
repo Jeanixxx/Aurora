@@ -66,7 +66,7 @@ def build_app(db_path: str = "aurora.db"):
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
-             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate) + phone_tools(outbox, gate, habits=habits)
+             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits)
              + notion.tools() + google.tools())
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()

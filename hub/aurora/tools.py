@@ -199,18 +199,61 @@ def _day(dia: str) -> str | None:
         return None
 
 
-def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGate | None = None) -> list[Tool]:
-    """Pendientes: cosas por hacer sin hora fija (con hora es un recordatorio; si es solo información, una nota)."""
+_HOUR = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def _hour(hora: str) -> str | None:
+    """HH:MM válido (con cero a la izquierda), o None."""
+    m = _HOUR.match((hora or "").strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
+
+
+def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGate | None = None,
+               heard: Callable[[], str] = lambda: "") -> list[Tool]:
+    """Pendientes: cosas por hacer (con o sin hora; con hora también suenan, desde 0.24)."""
+    from .store import Limit   # aquí para no cruzar importaciones al cargar
     by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
 
-    def add_task(text: str, dia: str = "") -> str:
-        if not text.strip():
-            return "No entendí el pendiente; pregúntale cuál es."
+    def _when(dia: str, hora: str, confirmed: bool) -> tuple[str | None, str | None, str | None]:
+        """(día, hora, problema). El problema es un texto para el modelo; si lo hay, no se guarda nada."""
         day = _day(dia)
         if dia and day is None:
-            return "El día va como AAAA-MM-DD. No guardé nada."
-        store.add_task(text.strip()[:300], day)
-        return "Lo puse en tus pendientes" + (f" para el {day}." if day else ".")
+            return None, None, "El día va como AAAA-MM-DD. No guardé nada."
+        time = _hour(hora) if hora else None
+        if hora and time is None:
+            return None, None, "La hora va como HH:MM. No guardé nada."
+        if time and not day:
+            return None, None, "Para ponerle hora, dime también el día (dia). No guardé nada."
+        if time and not early_ok(datetime.fromisoformat(f"{day}T{time}"), heard(), confirmed):
+            return None, None, _early_ask(datetime.fromisoformat(f"{day}T{time}"))
+        return day, time, None
+
+    def add_task(text: str, dia: str = "", hora: str = "", confirmado_madrugada: bool = False) -> str:
+        if not text.strip():
+            return "No entendí el pendiente; pregúntale cuál es."
+        day, time, problem = _when(dia, hora, bool(confirmado_madrugada))
+        if problem:
+            return problem
+        store.add_task(text.strip()[:300], day, time)
+        return "Lo puse en tus pendientes" + (f" para el {day}" if day else "") + (f" a las {time} (sonará)" if time else "") + "."
+
+    def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False) -> str:
+        if store.task_item(int(id)) is None:
+            return f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
+        day, time, problem = _when(dia, hora, bool(confirmado_madrugada))
+        if problem:
+            return problem
+        store.schedule_task(int(id), day, time)
+        return "Listo: " + (f"para el {day}" + (f" a las {time} (sonará)" if time else "") if day else "quedó sin fecha") + "."
+
+    def top_task(id: int, quitar: bool = False) -> str:
+        try:
+            text = store.set_task_top(int(id), not quitar, now())
+        except Limit as e:
+            return f"No lo cambié: {e} Pregúntale al usuario cuál quita."
+        if text is None:
+            return f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
+        return f"Salió de tus 3 de hoy: {text}" if quitar else f"Entró a tus 3 de hoy: {text}"
 
     def list_tasks() -> str:
         days, today = store.task_days(), now().date().isoformat()
@@ -224,7 +267,10 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         status = {"por hacer": "todo", "todo": "todo", "en curso": "doing", "doing": "doing", "hecho": "done", "done": "done"}.get((estado or "").strip().lower())
         if status is None:
             return "estado va como «por hacer», «en curso» o «hecho». No cambié nada."
-        text = store.set_task_status(int(id), status, now())
+        try:
+            text = store.set_task_status(int(id), status, now())
+        except Limit as e:   # la misma regla que en la pantalla
+            return f"No lo moví: {e}"
         return f"Movido a {estado}: {text}" if text else f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
 
     def complete_task(id: int) -> str:
@@ -244,8 +290,15 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
 
     tools = [
-        Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer y no tiene hora. dia (AAAA-MM-DD) solo si dijo para qué día.",
-             {"type": "object", "properties": {"text": {"type": "string"}, "dia": {"type": "string"}}, "required": ["text"]}, add_task),
+        Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer. dia (AAAA-MM-DD) solo si dijo para qué día; "
+             "hora (HH:MM) solo si pidió el pendiente a una hora (entonces suena).",
+             {"type": "object", "properties": {"text": {"type": "string"}, "dia": {"type": "string"}, "hora": {"type": "string"},
+                                               "confirmado_madrugada": {"type": "boolean"}}, "required": ["text"]}, add_task),
+        Tool("reprogramar_pendiente", "Cambia el día (AAAA-MM-DD) y la hora (HH:MM) de un pendiente por su número. Sin dia queda sin fecha.",
+             {"type": "object", "properties": {"id": {"type": "integer"}, "dia": {"type": "string"}, "hora": {"type": "string"},
+                                               "confirmado_madrugada": {"type": "boolean"}}, "required": ["id"]}, reschedule_task),
+        Tool("prioridad_pendiente", "Pone un pendiente en «Mis 3 de hoy» (máximo 3), o lo quita con quitar=true.",
+             {"type": "object", "properties": {"id": {"type": "integer"}, "quitar": {"type": "boolean"}}, "required": ["id"]}, top_task),
         Tool("list_tasks", "Lista los pendientes sin hacer, con su número y, si tienen, su día.", {"type": "object", "properties": {}}, list_tasks),
         Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks): «ya lo hice», «tacha», «palomea».", by_id, complete_task),
         Tool("move_task", "Mueve un pendiente en el tablero (kanban) por su número: estado «por hacer», «en curso» o «hecho».",
@@ -312,9 +365,19 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
                          ok="Listo, borrada.", fail="No pude borrarla", verb="undo", local=True, screen="notes")
         return f"NO borrada todavía. Pregúntale al usuario exactamente: {q}"
 
+    def pin_note(buscar: str, fijar: bool = True) -> str:
+        found = store.find_notes(buscar) if len((buscar or "").strip()) >= 3 else []
+        if len(found) != 1:
+            return "No encontré una nota con eso. Usa read_notes para ver cómo está escrita." if not found else \
+                f"Hay {len(found)} notas con «{buscar}»: pídele al usuario algo más preciso."
+        store.pin_note(found[0][0], bool(fijar))
+        return ("Fijé" if fijar else "Desfijé") + f" la nota «{found[0][1][:80]}»."
+
     extra = [Tool("delete_note", "Borra una nota (o hasta tres) que contenga este texto, con confirmación. Solo si el usuario lo pidió.",
                   obj(buscar=1), delete_note)] if gate is not None else []
     return extra + [
+        Tool("fijar_nota", "Fija (arriba en Notas) o desfija una nota que contenga este texto.",
+             {"type": "object", "properties": {"buscar": {"type": "string"}, "fijar": {"type": "boolean"}}, "required": ["buscar"]}, pin_note),
         Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto.", obj(text=1), add_note),
         Tool("read_notes", "Lee las notas del usuario, con su fecha; es su bitácora de trabajo y vida. Usa buscar para encontrar a qué se refiere algo.",
              {"type": "object", "properties": {"buscar": {"type": "string"}}}, read_notes),
