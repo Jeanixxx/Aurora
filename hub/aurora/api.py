@@ -27,6 +27,7 @@ from .insights import detect_insight
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
 from .store import _fold as fold, Limit
+from .sync import Sync, question as sync_question
 from .tools import EARLY_HOURS, REPEATS
 from .screens import screen_for, view_for
 from .throttle import AuthThrottle
@@ -144,6 +145,21 @@ class TaskIn(WhenIn):
 
 class NoteIn(Incoming):
     text: str = Field(min_length=1, max_length=4000)
+
+
+class SyncOp(Incoming):
+    seq: int = Field(ge=0, le=MAX_ID)
+    at: str = Field(default="", max_length=40)   # cuándo se hizo en el teléfono (hora local)
+    op: str = Field(pattern="^(add|reschedule|complete|reopen|delete|schedule|status|top|pin|to_task)$")
+    kind: str = Field(pattern="^(reminder|task|note)$")
+    id: int = Field(default=0, ge=-(2**31), le=MAX_ID)   # negativo: creado sin conexión
+    base: str | None = Field(default=None, max_length=40)   # updated_at que el teléfono vio antes de cambiarlo
+    data: dict = Field(default_factory=dict)
+
+
+class SyncBatchIn(Incoming):
+    device: str = Field(min_length=1, max_length=64)
+    ops: list[SyncOp] = Field(max_length=500)
 
 
 class FlagIn(Incoming):
@@ -616,6 +632,22 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         @api.delete("/notes/{item_id}")
         def note_delete(item_id: int = Path(ge=0, le=MAX_ID)):
             return {"deleted": store.delete_notes([item_id])}
+
+        syncer = Sync(store, sched)
+
+        @api.post("/sync")
+        def sync(b: SyncBatchIn):
+            """Lo que se hizo en el teléfono sin conexión. Si algo chocó con la PC, Aurora lo pregunta (y recuerda los números)."""
+            if not lock.acquire(timeout=busy_wait):   # la pregunta entra a la conversación: no a media respuesta
+                raise HTTPException(status_code=503, detail="ocupado")
+            with _held(lock):
+                out = syncer.apply([o.model_dump() for o in b.ops], b.device, datetime.now())
+                asked = sync_question(out.pop("conflicts"))
+                if asked:
+                    said, note = asked
+                    agent.remember_turn(note, said)
+                    out["question"] = said
+                return out
 
         @api.post("/notes/{item_id}/to-task")
         def note_to_task(item_id: int = Path(ge=0, le=MAX_ID)):
