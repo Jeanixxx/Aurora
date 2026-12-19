@@ -1,0 +1,55 @@
+# Capturas de la interfaz
+
+Cada vez que cambia algo en `android/` (en `main` o en una rama `actualizacion-*`), GitHub dibuja todas las ventanas de
+Aurora y las deja en la rama **`capturas`**, en una carpeta con el nombre de la rama:
+
+- Ver en el navegador: https://github.com/jeanixxx/aurora/tree/capturas/main (el README muestra todas las fotos).
+- Una imagen suelta: `https://raw.githubusercontent.com/jeanixxx/aurora/capturas/main/noche/hoy.png`
+- La lista completa (archivo, sección y título, una por línea): `capturas/main/lista.txt`.
+- También quedan como artefacto «capturas» de la corrida «Android APK» en Actions.
+
+## Para una sesión de Claude
+
+```bash
+git fetch --depth 1 origin capturas
+git show origin/capturas:main/lista.txt                       # qué hay
+git show origin/capturas:main/noche/agenda-calendario-dia.png > /tmp/dia.png   # y luego abrir /tmp/dia.png con Read
+```
+
+Para ver los cambios de una rama antes de unirla a main, usa su carpeta (`actualizacion-…`) en lugar de `main`.
+Las capturas tardan unos minutos más que el APK; el commit dibujado viene en el README de la carpeta.
+
+## Qué se dibuja
+
+`noche/` es la apariencia «Aurora boreal» (la de siempre) y `dia/` es «Como el teléfono» con el teléfono en modo claro.
+Hay capturas de: Chat (al abrir, pensando, conversación con Sí/Cambiar/No, escuchando), Modo coche (apagado y encendido),
+Hoy, Agenda (Calendario día, semana y mes, Recordatorios, Pendientes lista y tablero, Notas), hojas y tarjetas (nuevo
+recordatorio, pendiente y nota, nota abierta, «Mover a…», tarjeta de detalle, acciones de una fila), avisos («Deshacer»,
+aviso corto, pregunta de borrar), Lo que sé de ti, el panel de conexiones y la app sin conexión. Las que no caben en la
+pantalla tienen además una versión `-completa` con la lista entera.
+
+`animaciones/` tiene GIF (y una tira de 8 cuadros) de: la entrada, enviar un mensaje y la respuesta línea por línea, los
+estados de la esfera, deslizar entre ventanas, cambiar de pestaña en la Agenda, abrir y cerrar una hoja, y el aviso.
+
+## Cómo se hacen
+
+`android/app/src/test/java/capturas/`: pruebas de Robolectric con el dibujo real de Android (`GraphicsMode.NATIVE`).
+Abren `MainActivity` de verdad contra un hub de mentira en `127.0.0.1` (`HubFalso.kt`) que contesta con datos de muestra
+inventados (`Muestra.kt`, con fechas alrededor de hoy), la recorren como una persona y guardan cada pantalla en PNG.
+El reloj de la pantalla es de la prueba, así las animaciones se fotografían cuadro por cuadro; `android/capturas/gifs.sh`
+las junta en GIF con ffmpeg y `android/capturas/indice.py` arma el README.
+
+En tu PC (con el SDK de Android): `cd android && gradle testDebugUnitTest -Pcapturas` deja todo en
+`android/app/build/capturas/`. Sin `-Pcapturas` estas pruebas no corren, y las de siempre no cambian.
+
+Para agregar una ventana nueva: un `step(...)` con `shot(...)` en `Capturas.kt` y, si necesita datos, su ruta en
+`HubFalso.kt`.
+
+## En qué se distinguen del teléfono
+
+- Pantalla de 1220 × 2712 px (Motorola Edge 70 Fusion). La densidad se supone de 440 dpi (unos 443 × 986 dp); si el
+  teléfono usa otra (Ajustes › Pantalla › Tamaño de visualización), cambia cuánto cabe a lo ancho.
+- Sin sombras de elevación (el dibujo es por software), sin barra de estado ni de navegación.
+- Fuentes estándar de Android (Roboto y Noto Serif), no las que trae el teléfono.
+- Sin eventos del calendario del teléfono ni saldo de Ábaco en «Hoy» (vienen del teléfono, no del hub).
+- Los GIF van a 20 cuadros por segundo y a menor tamaño; en el teléfono las animaciones corren más fluidas.

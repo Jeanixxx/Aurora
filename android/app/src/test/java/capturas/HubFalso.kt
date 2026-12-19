@@ -1,49 +1,71 @@
 package capturas
 
-import com.sun.net.httpserver.HttpServer
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.util.concurrent.Executors
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Un hub de mentira en 127.0.0.1 para las capturas: contesta lo mismo que el hub real (mismas rutas y forma de JSON) con
  * datos de muestra ([Muestra]). Así la app corre su código de siempre (HubClient, AgendaStore, TodayPage…) sin la PC.
- * Nada sale de la máquina que corre las pruebas.
+ * Nada sale de la máquina que corre las pruebas. HTTP mínimo a mano (en las pruebas de Android no está el servidor del JDK).
  */
 class HubFalso {
-    private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+    private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val busy = AtomicInteger(0)
-    @Volatile var lastDone = 0L
-        private set
     /** Respuestas de /utterance según lo que se le dice (texto exacto). */
     val replies = HashMap<String, String>()
     /** Tiempo real que tarda en contestar /utterance (para ver «Pensando»). */
     @Volatile var thinkMs = 0L
 
-    val base get() = "http://127.0.0.1:${server.address.port}"
+    val base get() = "http://127.0.0.1:${server.localPort}"
 
     init {
-        server.executor = Executors.newCachedThreadPool()
-        server.createContext("/") { ex ->
-            busy.incrementAndGet()
+        Thread {
+            while (!server.isClosed) {
+                val s = runCatching { server.accept() }.getOrNull() ?: break
+                busy.incrementAndGet()
+                Thread { try { serve(s) } finally { busy.decrementAndGet() } }.apply { isDaemon = true }.start()
+            }
+        }.apply { isDaemon = true; name = "hub-falso" }.start()
+    }
+
+    private fun line(input: InputStream): String {
+        val b = ByteArrayOutputStream()
+        while (true) {
+            val c = input.read()
+            if (c < 0 || c == '\n'.code) break
+            if (c != '\r'.code) b.write(c)
+        }
+        return b.toString("UTF-8")
+    }
+
+    private fun serve(s: Socket) {
+        s.use { sock ->
             try {
-                val path = ex.requestURI.path
-                val method = ex.requestMethod
-                val body = ex.requestBody.bufferedReader().readText()
-                val (code, out) = answer(method, path, body)
-                val bytes = out.toByteArray()
-                ex.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-                ex.sendResponseHeaders(code, bytes.size.toLong())
-                ex.responseBody.use { it.write(bytes) }
+                val input = BufferedInputStream(sock.getInputStream())
+                val first = line(input).split(" ")
+                if (first.size < 2) return
+                var length = 0
+                while (true) {
+                    val h = line(input)
+                    if (h.isEmpty()) break
+                    if (h.lowercase().startsWith("content-length:")) length = h.substringAfter(":").trim().toIntOrNull() ?: 0
+                }
+                val body = ByteArray(length)
+                var read = 0
+                while (read < length) { val n = input.read(body, read, length - read); if (n < 0) break; read += n }
+                val (code, out) = answer(first[0], first[1].substringBefore("?"), String(body, Charsets.UTF_8))
+                val bytes = out.toByteArray(Charsets.UTF_8)
+                val head = "HTTP/1.1 $code OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                sock.getOutputStream().apply { write(head.toByteArray(Charsets.US_ASCII)); write(bytes); flush() }
             } catch (e: Exception) {
                 System.err.println("Hub falso: ${e.message}")
-            } finally {
-                lastDone = System.nanoTime()
-                busy.decrementAndGet()
             }
         }
-        server.start()
     }
 
     val idle get() = busy.get() == 0
@@ -67,5 +89,5 @@ class HubFalso {
         else -> 200 to """{"ok": true}"""
     }
 
-    fun stop() = server.stop(0)
+    fun stop() = runCatching { server.close() }
 }
