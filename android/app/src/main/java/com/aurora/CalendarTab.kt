@@ -39,6 +39,8 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
 
     override fun subtitle() = ""
 
+    fun currentDay() = cur
+
     override fun render(entering: Boolean) {
         staggered.clear()
         column.removeAllViews()

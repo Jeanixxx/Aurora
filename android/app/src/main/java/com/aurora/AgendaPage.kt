@@ -164,7 +164,8 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         fab.background = GradientDrawable().apply { setColor(Palette.lilac); cornerRadius = kit.dp(18).toFloat() }
         fab.elevation = kit.dp(4).toFloat()
         kit.press(fab)
-        fab.setOnClickListener { create() }
+        // desde el calendario, el pendiente nuevo va al día que estás viendo (como el «+» del prototipo)
+        fab.setOnClickListener { if (tab == Tab.CALENDAR) create("task", calendar.currentDay(), byHand = false) else create() }
         fab.contentDescription = tab.add
     }
 
@@ -372,10 +373,10 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     // ---------------------------------------------------------------- crear
 
     /** El botón +: Recordatorio, Pendiente o Nota. Si escribes una hora en un pendiente, cambia solo a Recordatorio. */
-    fun create(kind: String? = null, day: String? = null) {
+    fun create(kind: String? = null, day: String? = null, byHand: Boolean = kind != null) {
         lastTouch = System.currentTimeMillis()
         var k = kind ?: when (tab) { Tab.CALENDAR, Tab.REMINDERS -> "rem"; Tab.TASKS -> "task"; Tab.NOTES -> "note" }
-        var chosenByHand = kind != null
+        var chosenByHand = byHand
         var whenRem = "tm9"; var whenTask = if (day != null) "cur" else "today"
         val today = AgendaStore.today()
         val far = day != null && day != today && day != Agenda.add(today, 1)
