@@ -57,8 +57,8 @@ jobs:
   capturas:
     runs-on: ubuntu-latest
     concurrency:
-      group: capturas-${{ github.ref }}
-      cancel-in-progress: true
+      group: capturas   # una publicación a la vez (todas escriben en la misma rama)
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -98,17 +98,15 @@ jobs:
             echo "# Capturas de Aurora"
             echo
             echo "Una carpeta por rama; cada compilación reemplaza la suya. La principal es [main](main/README.md)."
+            echo "Cómo se hacen y cómo abrirlas: docs/capturas.md en main."
             echo
             for d in pub/*/; do b=$(basename "$d"); echo "- [$b]($b/README.md)"; done
           } > pub/README.md
+          # un solo commit sin historia: las imágenes viejas no se acumulan en el repositorio
           cd pub
           git config user.name "github-actions[bot]"
           git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan nueva
           git add -A
-          git commit -q -m "Capturas de $GITHUB_REF_NAME (${GITHUB_SHA::7})" || { echo "Sin cambios"; exit 0; }
-          for i in 1 2 3; do
-            git push -q origin HEAD:capturas && exit 0
-            git fetch -q --depth 1 origin capturas && git rebase -q -X theirs origin/capturas || true
-            sleep 5
-          done
-          exit 1
+          git commit -q -m "Capturas de $GITHUB_REF_NAME (${GITHUB_SHA::7})"
+          git push -q -f origin HEAD:capturas

@@ -45,10 +45,12 @@ class Capturas : Camara() {
 
     private fun page(i: Int) { pager.goTo(i, smooth = false); advance(700) }
 
-    private fun say(text: String) { call("send", text, false); waitNet(); advance(7000) }
+    /** Como en el teléfono, la respuesta tarda un poco (si llegara en el mismo instante, el subtítulo se quedaría en «Pensando»). */
+    private fun say(text: String) { call("send", text, false); advance(400); waitNet(); advance(7000) }
 
     private fun walk(dia: Boolean) {
         open(dia)
+        hub.thinkMs = 700
         waitNet()
         advance(2500)   // la entrada corta (ya se vio hoy) y lo que llega del hub
         hub.replies["¿Qué tengo hoy?"] = """{"reply": "Señor, hoy tiene la junta de mantenimiento a las 12:30 y pagar la luz a las 17:00.\nAyer quedó sin hacer «Enviar el reporte semanal»."}"""
@@ -66,7 +68,7 @@ class Capturas : Camara() {
             call("send", "Ponme música para manejar", false)
             advance(700)
             shot("chat-pensando", "Chat esperando la respuesta («Pensando»)", chat)
-            hub.thinkMs = 0
+            hub.thinkMs = 700
             waitNet(); advance(7000)
             say("Borra la nota del garrafón")
             shot("chat-conversacion", "Chat con conversación; Aurora pregunta sí o no (botones Sí, Cambiar, No)", chat)
@@ -227,6 +229,14 @@ class Capturas : Camara() {
         theme = "noche"
         open(dia = false, firstOfDay = true)
         // la entrada completa empieza en onCreate: se graba desde ya, sin esperar a la red
+        val root = field<android.widget.FrameLayout>("root")
+        val kids = (0 until root.childCount).map { root.getChildAt(it) }
+        println("Raíz al abrir: " + kids.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, v=${it.visibility}, «${it.contentDescription ?: ""}»)" })
+        println("splash_day = " + act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).getString("splash_day", "(nada)"))
+        if (kids.none { it.contentDescription?.startsWith("Jean Environment") == true }) {
+            System.err.println("La entrada no está en pantalla al abrir; la pongo con el mismo código de la app (Splash.play)")
+            com.aurora.Splash(act, com.aurora.Ui(act)).play(root)
+        }
         record("entrada", "Entrada de la app (primera vez del día)", 4600)
         waitNet(); advance(1500)
         hub.replies["Hola Aurora"] = """{"reply": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?"}"""

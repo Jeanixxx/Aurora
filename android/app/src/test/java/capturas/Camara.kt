@@ -141,7 +141,9 @@ open class Camara {
 
     val root: View get() = act.window.decorView
 
+    /** Busca solo en lo que se ve en pantalla (las otras ventanas del deslizador también existen, pero fuera de la vista). */
     fun findText(text: String, from: View = root): TextView? {
+        if (!from.isShown || !from.getGlobalVisibleRect(android.graphics.Rect())) return null
         if (from is TextView && from.isShown && from.text?.toString()?.contains(text) == true) return from
         if (from is ViewGroup) for (i in 0 until from.childCount) findText(text, from.getChildAt(i))?.let { return it }
         return null

@@ -11,7 +11,7 @@ Aurora y las deja en la rama **`capturas`**, en una carpeta con el nombre de la 
 ## Para una sesión de Claude
 
 ```bash
-git fetch --depth 1 origin capturas
+git fetch --depth 1 origin capturas:refs/remotes/origin/capturas   # también en un clon de una sola rama
 git show origin/capturas:main/lista.txt                       # qué hay
 git show origin/capturas:main/noche/agenda-calendario-dia.png > /tmp/dia.png   # y luego abrir /tmp/dia.png con Read
 ```
