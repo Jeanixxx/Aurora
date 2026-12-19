@@ -164,7 +164,7 @@ class Capturas : Camara() {
         }
         step("pendiente abierto") {
             agenda.apply(UiView(tasks = "list"), "tasks"); advance(600)
-            if (tap("Ordenar la bodega")) { advance(800); shot("agenda-pendiente-acciones", "Pendiente tocado: sus acciones", hojas); tap("Ordenar la bodega"); advance(600) }
+            if (tap("Revisar la tarjeta del variador")) { advance(800); shot("agenda-pendiente-acciones", "Pendiente tocado: sus acciones", hojas); tap("Revisar la tarjeta del variador"); advance(600) }
         }
         step("mover a") {
             agenda.apply(UiView(calendar = "week"), "calendar"); advance(600)
