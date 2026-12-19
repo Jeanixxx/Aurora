@@ -7,13 +7,39 @@
 - Mismas reglas que la pantalla (3 en curso, 3 prioridades, sin hora no hay recordatorio). La madrugada ya la confirmó el teléfono.
 """
 import json
-from datetime import datetime
+import re
+from datetime import date, datetime
 
 from .store import Limit
+from .tools import REPEATS
 
 MAX_KEPT = 600   # números de cambio ya aplicados que se recuerdan (para no repetirlos)
 KINDS = {"reminder": "recordatorio", "task": "pendiente", "note": "nota"}
 STATUS = {"todo": "por hacer", "doing": "en curso", "done": "hecho"}
+
+
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _clean(data: dict) -> dict:
+    """Lo que trae el teléfono, revisado: fechas y horas válidas, duración en rango y repetición conocida. Lo demás se tira."""
+    out = dict(data)
+    day = out.get("day")
+    if day is not None:
+        out["day"] = date.fromisoformat(str(day)[:10]).isoformat()   # ValueError: ese cambio no se aplica
+    time = out.get("time")
+    if time is not None and not _TIME.match(str(time)):
+        raise ValueError("hora inválida")
+    dur = out.get("dur")
+    out["dur"] = dur if isinstance(dur, int) and not isinstance(dur, bool) and 5 <= dur <= 1440 else None
+    if out.get("repeat") not in REPEATS:
+        out["repeat"] = None
+    for key, cap in (("text", 4000), ("note", 1000)):
+        if out.get(key) is not None:
+            out[key] = str(out[key])[:cap]
+    if out.get("status") not in (None, "todo", "doing", "done"):
+        out["status"] = None
+    return out
 
 
 def _when(day: str | None, time: str | None) -> str:
@@ -95,7 +121,7 @@ class Sync:
         return {"results": results, "conflicts": conflicts, "ids": {str(k): v for k, v in ids.items()}}
 
     def _one(self, raw: dict, ids: dict, now: datetime, conflicts: list, touched: set) -> dict:
-        kind, op, data = raw.get("kind"), raw.get("op"), raw.get("data") or {}
+        kind, op, data = raw.get("kind"), raw.get("op"), _clean(raw.get("data") or {})
         if kind not in KINDS:
             return {"ok": False, "why": "tipo"}
         id = raw.get("id")

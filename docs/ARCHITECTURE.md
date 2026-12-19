@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.19.0)
+# Aurora: mapa del proyecto (versión 0.24.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -43,6 +43,11 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /briefing` | modo coche al encender | resumen del trayecto → `{reply, awaiting}` |
 | `GET /connectors` | panel de conexiones | estado de Notion y Google |
 | `GET /learned`, `DELETE /learned`, `DELETE /learned/facts/{id}`, `DELETE /learned/habits/{id}` | «Lo que sé de ti» | ver y borrar lo aprendido |
+| `GET /board`, `GET /notes`, `GET /today` | Agenda y Hoy | la agenda completa (desde 0.24 con hora, duración, «Mis 3», notas con id) |
+| `POST /reminders`, `POST /reminders/{id}/reschedule`, `/reopen`, `/complete`, `DELETE /reminders/{id}`, `POST /reminders/overdue/tomorrow` | Agenda | crear, mover, reabrir, marcar, borrar; vencidos a mañana |
+| `POST /tasks`, `POST /tasks/{id}/schedule`, `/status`, `/top`, `DELETE /tasks/{id}` | Agenda | pendientes (3 en curso y 3 prioridades: 409) |
+| `POST /notes`, `POST /notes/{id}/pin`, `/to-task`, `DELETE /notes/{id}` | Agenda | notas |
+| `POST /sync` | Agenda al reconectar | aplica lo hecho sin conexión; si algo chocó, devuelve la pregunta de Aurora |
 
 ## Variables del hub
 `ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
@@ -241,3 +246,16 @@ Duet (ver `docs/superpowers/specs/2026-12-16-tunel-duet.md`).
 
 Lo aprendido se conserva: las migraciones solo agregan columnas y tablas, y al arrancar una versión nueva el hub copia la
 base a `hub/respaldos/aurora-antes-de-<versión>.db` antes de tocarla.
+
+## 0.24.0: agenda nueva (calendario, recordatorios, pendientes y notas)
+
+Diseño y decisiones: `docs/superpowers/specs/2026-12-19-agenda-nueva-design.md`.
+
+- La app es un deslizador de 5 ventanas (Modo coche · Chat · Hoy · Agenda · Lo que sé de ti). Agenda tiene barra
+  inferior con Calendario (día, semana, mes), Recordatorios, Pendientes (lista y tablero) y Notas.
+- Paleta del documento: `mist` más legible, `lilacInk` y `onAccent`; la esfera no cambió.
+- `/utterance` suma `ui` (`view` y `ops`) para que la app abra la vista pedida y anime lo que cambió.
+- Pendientes con hora suenan como recordatorios. Reglas en el hub: 3 en curso, 3 prioridades, madrugada.
+- Sin conexión: copia en el teléfono, fila de cambios, alarmas locales y `POST /sync` con preguntas si algo choca.
+- Nada de esto se ha probado en un teléfono real.
+

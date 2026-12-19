@@ -89,7 +89,7 @@ class RemindersTab(page: AgendaPage) : AgendaTab(page) {
             addView(kit.column().apply {
                 addView(kit.text(i.title, 15f, Palette.ink, lines = 2).apply { if (i.done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG })
                 if (sub.isNotEmpty()) addView(kit.text(sub, 12f, Palette.mist))
-                if (over) addView(kit.text("Vencido", 12f, Palette.badText, bold = true))   // el color no es el único aviso
+                if (over) addView(kit.text("Vencido", 12f, Palette.ink, bold = true))   // el color no es el único aviso
             }, kit.lp(0, weight = 1f))
             if (i.done) addView(kit.text("✓", 18f, Palette.ink).apply { contentDescription = "Hecho" })
             isClickable = true

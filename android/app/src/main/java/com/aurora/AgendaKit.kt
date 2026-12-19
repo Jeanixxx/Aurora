@@ -87,7 +87,7 @@ class Kit(val act: Activity, val ui: Ui) {
         setTextColor(when { main -> Palette.onInk; bad -> Palette.badText; else -> Palette.ink })
         background = when { main -> ui.fill(Palette.ink, 12); bad -> surface(12, Palette.tint(Palette.rose, 0.18f)); else -> surface(12) }
         setPadding(dp(14), 0, dp(14), 0)
-        minimumHeight = dp(44); minHeight = dp(44)
+        minimumHeight = dp(48); minHeight = dp(48)
         press(this)
         setOnClickListener { onClick() }
     }
@@ -97,7 +97,7 @@ class Kit(val act: Activity, val ui: Ui) {
         setTextColor(if (on) Palette.onAccent else Palette.ink)
         background = if (on) ui.fill(Palette.lilac, 12) else surface(12)
         setPadding(dp(14), 0, dp(14), 0)
-        minHeight = dp(44)
+        minHeight = dp(48)
         isSelected = on
         contentDescription = label + if (on) ", elegido" else ""
         press(this)
@@ -114,7 +114,7 @@ class Kit(val act: Activity, val ui: Ui) {
                 text = o; textSize = 14f; gravity = Gravity.CENTER; typeface = if (i == selected) ui.medium else null
                 setTextColor(Palette.ink)
                 background = if (i == selected) surface(11) else null
-                minHeight = dp(40)
+                minHeight = dp(44)
                 isSelected = i == selected
                 contentDescription = o + if (i == selected) ", elegido" else ""
                 press(this)

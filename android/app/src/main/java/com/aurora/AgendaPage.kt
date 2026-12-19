@@ -44,7 +44,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     }
     private val toast = LinearLayout(act)
     private val toastText = kit.text("", 14f, Palette.onInk)
-    private val toastUndo = kit.text("Deshacer", 14f, Palette.mint, bold = true)
+    private val toastUndo = kit.text("Deshacer", 14f, Palette.onInk, bold = true)
     private var toastHide: Runnable? = null
     private val icons = mutableListOf<TabIcon>()
     private val labels = mutableListOf<TextView>()
@@ -63,7 +63,22 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     /** Cuándo la tocó la persona por última vez (para no moverla sola mientras la usa). */
     var lastTouch = 0L
 
-    val view: View = LinearLayout(act).apply {
+    /** Hay un dedo en la agenda: lo que llegue del hub espera a que lo levante (no se rehace la vista bajo el dedo). */
+    private var touching = false
+    private var stale = false
+
+    val view: View = object : LinearLayout(act) {
+        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> touching = true
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    touching = false
+                    if (stale) post { if (!touching && ghost == null && stale) renderNow() }
+                }
+            }
+            return super.dispatchTouchEvent(e)
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
         val top = kit.row().apply {
             setPadding(kit.dp(4), kit.dp(4), 0, kit.dp(2))
@@ -84,7 +99,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         addView(bar)
     }
 
-    private val onData: () -> Unit = { renderNow() }
+    private val onData: () -> Unit = { if (touching || ghost != null) stale = true else renderNow() }
 
     init {
         content.addView(current().view)
@@ -174,6 +189,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     fun tasksTab() = tasks
 
     private fun renderNow(enterDir: Int? = null) {
+        stale = false
         val c = current()
         c.render(enterDir != null)
         header.text = tab.label
@@ -235,7 +251,9 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         toast.addView(toastText, kit.lp(0, weight = 1f))
         toastUndo.minHeight = kit.dp(44); toastUndo.gravity = Gravity.CENTER; toastUndo.setPadding(kit.dp(12), 0, kit.dp(12), 0)
         toast.addView(toastUndo)
-        toastUndo.setTextColor(Palette.tint(Palette.mint, 1f))
+        // sobre la tinta del aviso: el mismo color de su texto (de noche la tinta es clara y el menta no se leería)
+        toastUndo.setTextColor(Palette.onInk)
+        toastUndo.paintFlags = toastUndo.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
     }
 
     /** El aviso dura 4.5 s; entra en 240 ms y sale en 180. Se anuncia a TalkBack. */
@@ -539,6 +557,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         ghost?.let { overlay.removeView(it) }; ghost = null
         trash?.let { overlay.removeView(it) }; trash = null
         dropTargets = emptyList()
+        if (stale) view.post { if (!touching) renderNow() }
         if (!dropped) return false
         if (onTrash) { remove(i); return true }
         val c = target?.second?.invoke(x, y) ?: return false

@@ -102,9 +102,9 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
                 val strip = kit.row().apply {
                     background = kit.surface(12, Palette.tint(Palette.rose, 0.3f))
                     setPadding(kit.dp(12), kit.dp(10), kit.dp(12), kit.dp(10)); minimumHeight = kit.dp(48)
-                    addView(kit.text("Vencido", 12f, Palette.badText, bold = true).apply { setPadding(0, 0, kit.dp(8), 0) })
+                    addView(kit.text("Vencido", 12f, Palette.ink, bold = true).apply { setPadding(0, 0, kit.dp(8), 0) })
                     addView(kit.text(od[0].title + if (od.size > 1) " y ${od.size - 1} más" else "", 14f, Palette.ink, lines = 1), kit.lp(0, weight = 1f))
-                    addView(kit.text("Ver ›", 13f, Palette.lilacInk, bold = true))
+                    addView(kit.text("Ver ›", 13f, Palette.ink, bold = true))
                     isClickable = true; contentDescription = "Ver recordatorios vencidos"
                     setOnClickListener { page.select(AgendaPage.Tab.REMINDERS, fromUser = true) }
                 }

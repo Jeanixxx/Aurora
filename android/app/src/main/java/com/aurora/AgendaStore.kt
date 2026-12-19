@@ -227,14 +227,14 @@ object AgendaStore {
         save()
         render()
         if (p.change.touchesAlarms) applyLocalAlarms()
-        scheduleFlush()
+        scheduleFlush(soon = true)
     }
 
     private val retry = Runnable { flush() }
 
-    private fun scheduleFlush() {
+    private fun scheduleFlush(soon: Boolean = false) {
         main.removeCallbacks(retry)
-        if (!queue.isEmpty()) main.postDelayed(retry, if (online) 500 else RETRY_MS)
+        if (!queue.isEmpty()) main.postDelayed(retry, if (!online) RETRY_MS else if (soon) 800L else 5_000L)
     }
 
     /** Manda la fila de cambios hechos sin conexión. */

@@ -94,3 +94,14 @@ def test_the_conflict_question_is_remembered_for_the_answer(tmp_path):
     c.post("/utterance", json={"text": "déjalo así"})
     sent = str(fake.calls[-1]["messages"])
     assert "Nota del programa" in sent and "task #9" in sent and "¿Lo dejo así o lo cambio?" in sent
+
+
+def test_what_the_phone_sends_is_checked(tmp_path):
+    c, store, sched, _ = client(tmp_path)
+    out = c.post("/sync", json={"device": "tel", "ops": [
+        op(1, "reminder", "add", id=-1, text="x", day=TOMORROW, time="09:00", repeat="cada rato", dur="mucho"),
+        op(2, "task", "add", id=-2, text="y", day=TOMORROW, time="99:99"),
+        op(3, "task", "add", id=-3, text="z", day="ayer"),
+    ]}).json()
+    assert out["results"][0]["ok"] is True and sched.get(1).repeat is None and sched.get(1).dur is None
+    assert [r["ok"] for r in out["results"][1:]] == [False, False] and store.tasks() == []
