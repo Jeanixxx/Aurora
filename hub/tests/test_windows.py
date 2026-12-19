@@ -44,7 +44,7 @@ def test_window_lists(tmp_path):
     store.add_task("chillers")
     store.add_note("filtro de la torre", datetime(2026, 12, 11))
     assert c.get("/tasks").json() == {"items": [{"id": 1, "text": "chillers"}]}
-    assert c.get("/notes").json() == {"items": ["11/12/2026: filtro de la torre"]}
+    assert c.get("/notes").json()["items"] == ["11/12/2026: filtro de la torre"]   # lo que lee una app vieja no cambia
 
 
 @pytest.mark.parametrize("app,title,body,kind", [

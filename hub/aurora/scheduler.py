@@ -4,9 +4,11 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Callable
 
-from .store import Reminder, Store
+from .store import TASK_ALARM, Reminder, Store
 
 RANG = "Sonó el recordatorio "
+RANG_TASK = "Sonó el pendiente "
+TASK_LATE = timedelta(hours=2)   # un pendiente con hora que se pasó hace más (hub apagado) ya no suena: se ve en la agenda
 DONE = "Marcaste hecho el recordatorio "
 
 STEPS = {"daily": timedelta(days=1), "weekdays": timedelta(days=1), "weekly": timedelta(weeks=1), "biweekly": timedelta(weeks=2)}
@@ -78,6 +80,7 @@ class Scheduler:
     def tick(self, now: datetime) -> int:
         due = [r for r in self._store.due_reminders(now) if (r.id, r.due) not in self._sent]
         on_phone = self._on_phone()
+        rung = self._tick_tasks(now, on_phone)
         for r in due:
             self._sent.add((r.id, r.due))
             self._store.add_activity(f"{RANG}«{r.text}» (de las {r.due:%H:%M})", now)   # para «¿qué no hice hoy?»
@@ -89,7 +92,23 @@ class Scheduler:
             except Exception:
                 self._sent.discard((r.id, r.due))
                 raise
-        return len(due)
+        return len(due) + rung
+
+    def _tick_tasks(self, now: datetime, on_phone: set[tuple[int, str]]) -> int:
+        """Los pendientes con hora también suenan (0.24). Normalmente suena la alarma del teléfono; si el teléfono no la tenía,
+        lo avisa el hub. Cada hora suena una sola vez (columna rang); cambiarle la hora la vuelve a armar."""
+        count = 0
+        for t in self._store.timed_tasks():
+            due = t["due"]
+            if due > now or t["rang"] == due.isoformat() or due < now - TASK_LATE:
+                continue
+            count += 1
+            self._store.mark_task_rang(t["id"], due)
+            self._store.add_activity(f"{RANG_TASK}«{t['text']}» (de las {due:%H:%M})", now)
+            if (TASK_ALARM + t["id"], due.isoformat()) in on_phone:
+                continue
+            self._notify(Reminder(TASK_ALARM + t["id"], t["text"], due), lambda: None)
+        return count
 
     def _delivered(self, id: int, due: datetime) -> None:
         r = self._store.reminder(id)
@@ -103,12 +122,13 @@ class Scheduler:
             # sonó, pero eso no significa que se hizo: queda «vencido sin hacer» hasta que el usuario diga «hecho»
             self._store.mark_overdue(id)
         else:
-            self._store.update_reminder(id, r.text, following, r.repeat)
+            self._store.update_reminder(id, r.text, following, r.repeat, record=False)
 
     # ---- alarmas dentro del teléfono: suenan aunque la PC esté apagada
 
-    def upcoming(self, now: datetime, days: int = 7, limit: int = 60) -> list[dict]:
-        """Lo que el teléfono debe programar: cada vez que toca en los próximos [days] días."""
+    def upcoming(self, now: datetime, days: int = 7, limit: int = 60, tasks: bool = False) -> list[dict]:
+        """Lo que el teléfono debe programar: cada vez que toca en los próximos [days] días. Con [tasks], también los pendientes
+        con hora (id = TASK_ALARM + id del pendiente, kind "task"): una app vieja los pone como alarma igual que un recordatorio."""
         end, out = now + timedelta(days=days), []
         for r in self._store.pending_reminders():
             due = r.due
@@ -117,10 +137,15 @@ class Scheduler:
                     continue
                 due = _after(due, r.repeat, now)
             while due <= end and len(out) < limit * 2:
-                out.append({"id": r.id, "due": due.isoformat(), "text": r.text})
+                out.append({"id": r.id, "due": due.isoformat(), "text": r.text, "repeat": r.repeat, "dur": r.dur, "note": r.note or "",
+                            "updated_at": r.updated_at})
                 if r.repeat is None:
                     break
                 due = next_due(due, r.repeat)
+        if tasks:
+            for t in self._store.timed_tasks():
+                if now < t["due"] <= end:
+                    out.append({"id": TASK_ALARM + t["id"], "due": t["due"].isoformat(), "text": t["text"], "kind": "task", "task": t["id"]})
         return sorted(out, key=lambda i: i["due"])[:limit]
 
     def _on_phone(self) -> set[tuple[int, str]]:
@@ -152,7 +177,8 @@ class Scheduler:
     def mark_done_today(self, text: str, now: datetime) -> None:
         """El botón «Hecho» de la notificación: queda en la bitácora y deja de estar vencido."""
         self._store.add_activity(f"{DONE}«{text.strip()[:200]}»", now)
-        self._store.complete_overdue_text(text)
+        if not self._store.complete_overdue_text(text):
+            self._store.complete_task_text(text, now)   # la alarma de un pendiente con hora trae el mismo botón «Hecho»
 
     def complete(self, id: int, now: datetime) -> str | None:
         """Marca hecho un recordatorio (vencido o pendiente de una sola vez). Uno que se repite no se apaga: se pasa a su siguiente vez."""
@@ -161,7 +187,8 @@ class Scheduler:
             return None
         if r.repeat is not None and not r.overdue:
             try:
-                self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(now, r.due)), r.repeat)
+                self._store.update_reminder(id, r.text, _after(r.due, r.repeat, max(now, r.due)), r.repeat, record=False)
+                self._store.ops.add("done", "reminder", id)
             except (OverflowError, ValueError):
                 self._store.complete_reminder(id)
         else:

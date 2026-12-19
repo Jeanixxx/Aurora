@@ -26,7 +26,8 @@ from .inbox import Inbox, Notification
 from .insights import detect_insight
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
-from .store import _fold as fold
+from .store import _fold as fold, Limit
+from .tools import EARLY_HOURS, REPEATS
 from .screens import screen_for
 from .throttle import AuthThrottle
 from .tunnel import asks_for_check
@@ -115,6 +116,38 @@ class DoneIn(Incoming):
 
 class StatusIn(Incoming):
     status: str = Field(pattern="^(todo|doing|done)$")
+
+
+DAY = r"^\d{4}-\d{2}-\d{2}$"
+TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class WhenIn(Incoming):
+    """Nuevo día y hora. confirm_early: el usuario ya confirmó una hora de madrugada (0 a 5)."""
+    day: str | None = Field(default=None, pattern=DAY)
+    time: str | None = Field(default=None, pattern=TIME)
+    dur: int | None = Field(default=None, ge=5, le=1440)
+    confirm_early: bool = False
+
+
+class ReminderIn(WhenIn):
+    text: str = Field(min_length=1, max_length=500)
+    repeat: str | None = Field(default=None, max_length=20)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class TaskIn(WhenIn):
+    text: str = Field(min_length=1, max_length=300)
+    note: str | None = Field(default=None, max_length=1000)
+    top: bool = False
+
+
+class NoteIn(Incoming):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class FlagIn(Incoming):
+    on: bool = True
 
 
 class ContactIn(Incoming):
@@ -385,7 +418,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     if sched is not None and store is not None:
         @api.get("/reminders/upcoming")
         def upcoming():
-            return {"items": sched.upcoming(datetime.now())}
+            return {"items": sched.upcoming(datetime.now(), tasks=True)}   # 0.24: los pendientes con hora también suenan
 
         @api.post("/reminders/done")
         def reminder_done(d: DoneIn):
@@ -406,9 +439,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             """Calendario y tablero juntos: lo vencido sin hacer, lo que viene y los pendientes por columna."""
             moment = datetime.now()
             span = max(1, min(days, 120))
-            late = [{"id": r.id, "due": r.due.isoformat(), "text": r.text} for r in sched.overdue()]
+            late = [{"id": r.id, "due": r.due.isoformat(), "text": r.text, "repeat": r.repeat, "dur": r.dur, "note": r.note or "",
+                     "updated_at": r.updated_at} for r in sched.overdue()]
+            week_ago = (moment - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
             return {"overdue": late, "reminders": sched.upcoming(moment, days=span, limit=300),
-                    "tasks": store.task_board(moment), "today": moment.date().isoformat()}
+                    "done_reminders": store.done_reminders(week_ago), "version": 2,
+                    "tasks": store.task_board(moment), "today": moment.date().isoformat(), "now": moment.isoformat(timespec="seconds")}
 
         @api.post("/reminders/{item_id}/complete")
         def reminder_complete(item_id: int = Path(ge=0, le=MAX_ID)):
@@ -416,7 +452,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         @api.post("/tasks/{item_id}/status")
         def task_status(s: StatusIn, item_id: int = Path(ge=0, le=MAX_ID)):
-            return {"moved": store.set_task_status(item_id, s.status, datetime.now()) is not None}
+            try:
+                return {"moved": store.set_task_status(item_id, s.status, datetime.now()) is not None}
+            except Limit as e:   # la cuarta «en curso»: la app vieja solo ve que no se movió
+                raise HTTPException(status_code=409, detail={"why": "limite", "message": str(e)})
 
         @api.get("/contacts/priority")
         def priority_list():
@@ -432,7 +471,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         @api.get("/notes")
         def notes():
-            return {"items": store.notes(limit=200)}
+            # items: el texto como lo lee una app vieja; notes (0.24): con id, fecha y si está fijada
+            return {"items": store.notes(limit=200), "notes": store.note_items(limit=300)}
 
         @api.get("/today")
         def today():
@@ -447,6 +487,132 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             return {"overdue": late[-10:], "overdue_count": len(late), "reminders": soon[:5], "tasks": tasks[:8], "task_count": len(tasks),
                     "unread": [f"{n.chat or n.app}: {n.text.splitlines()[-1][:80]}" for n in unread[-4:]], "unread_count": len(unread),
                     "notes": store.notes(limit=4), "done": done[-6:]}
+
+    if sched is not None and store is not None:
+        # ---- 0.24: la agenda nueva (calendario, recordatorios, pendientes y notas) cambia cosas desde la pantalla.
+        # Un toque en pantalla es una orden directa de la persona (no del modelo): no pasa por el «sí», pero sí por las reglas
+        # de la agenda (madrugada, 3 en curso, 3 prioridades), que son las mismas para la voz.
+
+        def _day(day: str | None) -> str | None:
+            if day is None:
+                return None
+            try:
+                return datetime.fromisoformat(day).date().isoformat()
+            except ValueError:
+                raise HTTPException(status_code=422, detail="fecha inválida")
+
+        def _early(new: datetime, old: datetime | None, confirmed: bool) -> None:
+            """Una hora de 0 a 5 casi nunca es la que se quería: se confirma, salvo que ya tuviera esa misma hora."""
+            if confirmed or new.hour not in EARLY_HOURS or (old is not None and (old.hour, old.minute) == (new.hour, new.minute)):
+                return
+            raise HTTPException(status_code=409, detail={"why": "madrugada", "time": f"{new:%H:%M}",
+                                                         "message": f"¿A las {new:%H:%M} de la madrugada?"})
+
+        def _limit(fn):
+            try:
+                return fn()
+            except Limit as e:
+                raise HTTPException(status_code=409, detail={"why": "limite", "message": str(e)})
+
+        def _when(day: str | None, time: str | None) -> datetime:
+            if not day or not time:
+                # un recordatorio necesita hora para sonar
+                raise HTTPException(status_code=422, detail={"why": "sin_hora", "message": "Un recordatorio necesita día y hora para sonar."})
+            return datetime.fromisoformat(f"{_day(day)}T{time}")
+
+        @api.post("/reminders")
+        def reminder_add(r: ReminderIn):
+            if r.repeat is not None and r.repeat not in REPEATS:
+                raise HTTPException(status_code=422, detail="repetición desconocida")
+            when = _when(r.day, r.time)
+            _early(when, None, r.confirm_early)
+            rid = sched.schedule(r.text.strip(), when, r.repeat)
+            if r.dur is not None or r.note:
+                store.set_reminder_details(rid, r.dur, r.note)
+            return {"id": rid}
+
+        @api.post("/reminders/overdue/tomorrow")
+        def overdue_tomorrow():
+            """«Pasar todo a mañana»: cada vencido a mañana con su misma hora. Devuelve lo de antes para poder deshacer."""
+            tomorrow, before = datetime.now().date() + timedelta(days=1), []
+            for r in sched.overdue():
+                before.append({"id": r.id, "due": r.due.isoformat()})
+                sched.edit(r.id, due=datetime.combine(tomorrow, r.due.time()))
+            return {"ids": [b["id"] for b in before], "before": before}
+
+        @api.post("/reminders/{item_id}/reschedule")
+        def reminder_reschedule(w: WhenIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            r = sched.get(item_id)
+            if r is None:
+                raise HTTPException(status_code=404, detail="no existe")
+            when = _when(w.day, w.time)
+            _early(when, r.due, w.confirm_early)
+            sched.edit(item_id, due=when)
+            if when <= datetime.now() and r.repeat is None:
+                store.mark_overdue(item_id)   # a una hora ya pasada: queda vencido a la vista, no suena de golpe
+            if w.dur is not None:
+                store.set_reminder_details(item_id, w.dur)
+            return {"ok": True}
+
+        @api.post("/reminders/{item_id}/reopen")
+        def reminder_reopen(item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"reopened": store.reopen_reminder(item_id, datetime.now()) is not None}
+
+        @api.delete("/reminders/{item_id}")
+        def reminder_delete(item_id: int = Path(ge=0, le=MAX_ID)):
+            found = sched.get(item_id) is not None
+            sched.delete([item_id])
+            return {"deleted": int(found)}
+
+        @api.post("/tasks")
+        def task_add(t: TaskIn):
+            day = _day(t.day)
+            if day and t.time:
+                _early(datetime.fromisoformat(f"{day}T{t.time}"), None, t.confirm_early)
+            if t.top and store.top_count(datetime.now()) >= 3:
+                raise HTTPException(status_code=409, detail={"why": "limite", "message": "Ya tienes 3 prioridades. Quita una para elegir otra."})
+            tid = store.add_task(t.text.strip(), day, t.time, t.dur, t.note)
+            if t.top:
+                _limit(lambda: store.set_task_top(tid, True, datetime.now()))
+            return {"id": tid}
+
+        @api.post("/tasks/{item_id}/schedule")
+        def task_schedule(w: WhenIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            old = store.task_item(item_id)
+            if old is None:
+                raise HTTPException(status_code=404, detail="no existe")
+            day = _day(w.day)
+            if day and w.time:
+                before = datetime.fromisoformat(f"{old['day']}T{old['time']}") if old["day"] and old["time"] else None
+                _early(datetime.fromisoformat(f"{day}T{w.time}"), before, w.confirm_early)
+            return {"ok": store.schedule_task(item_id, day, w.time, w.dur)}
+
+        @api.post("/tasks/{item_id}/top")
+        def task_top(f: FlagIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"ok": _limit(lambda: store.set_task_top(item_id, f.on, datetime.now())) is not None}
+
+        @api.delete("/tasks/{item_id}")
+        def task_delete(item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"deleted": store.delete_tasks([item_id])}
+
+        @api.post("/notes")
+        def note_add(n: NoteIn):
+            return {"id": store.add_note(n.text)}
+
+        @api.post("/notes/{item_id}/pin")
+        def note_pin(f: FlagIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"ok": store.pin_note(item_id, f.on)}
+
+        @api.delete("/notes/{item_id}")
+        def note_delete(item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"deleted": store.delete_notes([item_id])}
+
+        @api.post("/notes/{item_id}/to-task")
+        def note_to_task(item_id: int = Path(ge=0, le=MAX_ID)):
+            tid = store.note_to_task(item_id)
+            if tid is None:
+                raise HTTPException(status_code=404, detail="no existe")
+            return {"task": tid}
 
     def run_brief(prompt: str) -> str:
         with lock:

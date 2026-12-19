@@ -181,7 +181,7 @@ def test_today_and_phone_alarm_routes(tmp_path):
     today = c.get("/today").json()
     assert today["reminders"] == [{"due": soon.isoformat(), "text": "agua"}] and today["tasks"] == ["chillers"] and today["task_count"] == 1
     item = c.get("/reminders/upcoming").json()["items"][0]
-    assert item == {"id": 1, "due": soon.isoformat(), "text": "agua"}
+    assert {k: item[k] for k in ("id", "due", "text")} == {"id": 1, "due": soon.isoformat(), "text": "agua"}   # 0.24 trae más campos
     assert c.post("/reminders/scheduled", json={"items": [{"id": 1, "due": soon.isoformat()}]}).json() == {"ok": True}
 
 
