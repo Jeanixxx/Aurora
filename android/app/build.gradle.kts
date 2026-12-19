@@ -42,11 +42,31 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // capturas de pantalla (docs/capturas.md): Robolectric necesita los recursos de la app en las pruebas
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+}
+
+// Las capturas (paquete «capturas» de las pruebas) dibujan cada ventana con Android real en la JVM. Son lentas, así que
+// solo corren con -Pcapturas; las pruebas de siempre no cambian.
+tasks.withType<Test>().configureEach {
+    if (project.hasProperty("capturas")) {
+        filter { includeTestsMatching("capturas.*") }
+        systemProperty("capturas.dir", project.findProperty("capturasDir")?.toString() ?: layout.buildDirectory.dir("capturas").get().asFile.path)
+        systemProperty("user.timezone", "America/Mexico_City")
+        systemProperty("user.language", "es")
+        systemProperty("user.country", "MX")
+        maxHeapSize = "3g"
+        outputs.upToDateWhen { false }
+        testLogging { events("passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    } else {
+        exclude("capturas/**")
+    }
 }
 
 dependencies {
     implementation("ai.picovoice:porcupine-android:4.0.2")
     implementation("com.alphacephei:vosk-android:0.3.75")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.14.1")   // solo para las capturas (-Pcapturas)   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real
 }
