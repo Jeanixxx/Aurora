@@ -236,14 +236,22 @@ class Capturas : Camara() {
         println("Raíz al abrir: " + kids.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, v=${it.visibility}, «${it.contentDescription ?: ""}»)" })
         println("splash_day = " + act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).getString("splash_day", "(nada)"))
         if (kids.none { it.contentDescription?.startsWith("Jean Environment") == true }) {
+            // En Robolectric la entrada ya se retiró al terminar de abrir. Se vuelve a poner con el mismo código de la app
+            // (Splash.play), en una capa propia encima de todo, y se avisa (con la pila) si algo la quita antes de tiempo.
             System.err.println("La entrada no está en pantalla al abrir; la pongo con el mismo código de la app (Splash.play)")
             act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).edit().remove("splash_day").commit()
-            com.aurora.Splash(act, com.aurora.Ui(act)).play(root)
-            fun dump(when_: String) = println("Raíz $when_: " + (0 until root.childCount).map { root.getChildAt(it) }
-                .joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, «${it.contentDescription ?: ""}»)" })
-            dump("tras Splash.play")
-            advance(100)
-            dump("100 ms después")
+            val host = android.widget.FrameLayout(act)
+            act.findViewById<android.view.ViewGroup>(android.R.id.content).addView(host,
+                android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            host.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: android.view.View?, child: android.view.View?) {}
+                override fun onChildViewRemoved(parent: android.view.View?, child: android.view.View?) {
+                    System.err.println("La entrada se retiró (reloj ${android.os.SystemClock.uptimeMillis()} ms):")
+                    Throwable().printStackTrace()
+                }
+            })
+            println("Reloj al poner la entrada: ${android.os.SystemClock.uptimeMillis()} ms; animaciones: ${android.animation.ValueAnimator.areAnimatorsEnabled()}")
+            com.aurora.Splash(act, com.aurora.Ui(act)).play(host)
         }
         record("entrada", "Entrada de la app (primera vez del día)", 4600)
         waitNet(); advance(1500)
