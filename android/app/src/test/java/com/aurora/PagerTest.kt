@@ -45,8 +45,8 @@ class PagerTest {
         holder.addView(pager, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600))
         act.setContentView(holder)
         idle(200)
-        // el deslizador da a cada ventana el ancho de la pantalla al conocerlo; una pasada más de medida lo aplica
-        holder.requestLayout()
+        // una pasada más de medida, forzada hasta las ventanas (con el Pager de 0.24.1 hacía falta para que tuvieran ancho)
+        pager.forceLayout(); pager.getChildAt(0).forceLayout(); holder.requestLayout()
         idle(200)
         assertEquals(400, w)
         assertEquals("las 5 ventanas a lo ancho (ventana 0: ${pager.getChildAt(0).let { r -> (r as ViewGroup).getChildAt(0).width }})",

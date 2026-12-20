@@ -40,6 +40,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private var settling = false   // soltó el dedo y settle() todavía no decide
     private var slide: ValueAnimator? = null   // la animación hacia una ventana (mientras corre no se cuenta como cambio)
     private val ease = DecelerateInterpolator(1.6f)
     private var velocity: VelocityTracker? = null
@@ -66,14 +67,24 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     // sin la inercia del HorizontalScrollView: al soltar, settle() elige la ventana
     override fun fling(velocityX: Int) {}
 
+    // cada ventana mide lo que la pantalla; se fija al medir (antes se pedía otra medida desde onSizeChanged y Android la
+    // descartaba por llegar a media pasada: las ventanas podían quedar sin ancho hasta que otra cosa redibujara)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        if (w > 0) for (i in 0 until row.childCount) row.getChildAt(i).layoutParams.let { if (it.width != w) it.width = w }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         log("tamaño ${oldw}x$oldh -> ${w}x$h scrollX=$scrollX")
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w == oldw) return   // solo cambió la altura (teclado, subtítulo): no interrumpir un deslizamiento
-        stopSlide()
-        for (i in 0 until row.childCount) row.getChildAt(i).layoutParams.width = w
-        row.requestLayout()
-        post { scrollTo(index * width, 0) }
+        if (w != oldw) stopSlide()   // otro ancho (girar la pantalla): la animación iba a una posición que ya no existe
+    }
+
+    // después de cada acomodo (teclado, subtítulo, otro ancho), si nada la está moviendo, la ventana queda entera
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (!dragging && !settling && slide == null && width > 0 && scrollX != index * width) scrollTo(index * width, 0)
     }
 
     private var traceMoves = 0
@@ -119,7 +130,8 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
             velocity = null
             dragging = false
             val moved = if (ev.actionMasked == MotionEvent.ACTION_UP) downX - ev.x else 0f   // > 0: el dedo fue a la izquierda
-            post { settle(vx, moved) }
+            settling = true
+            post { settling = false; settle(vx, moved) }
         }
         return handled
     }
@@ -140,7 +152,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     /** Si quedó entre dos ventanas sin que nada la esté moviendo, termina de llegar a la suya. */
     private fun straighten() {
         val w = width.takeIf { it > 0 } ?: return
-        if (dragging || slide != null || scrollX == index * w) return
+        if (dragging || settling || slide != null || scrollX == index * w) return
         log("a medias scrollX=$scrollX: vuelve a $index")
         goTo(index)
     }
