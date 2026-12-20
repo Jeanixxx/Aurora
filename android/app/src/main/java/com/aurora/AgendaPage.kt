@@ -730,15 +730,27 @@ abstract class AgendaTab(protected val page: AgendaPage) {
 
     protected fun empty(t: String) = kit.text(t, 15f, Palette.mist).apply { setPadding(kit.dp(4), kit.dp(20), kit.dp(4), kit.dp(8)); setLineSpacing(0f, 1.25f) }
 
-    /** Contenedor horizontal que se queda con los gestos de lado (columnas del tablero) sin quitarle el vertical a la lista. */
+    /**
+     * Contenedor horizontal que se queda con los gestos de lado (columnas del tablero, filtros) sin quitarle el vertical a la
+     * lista. 0.24.2: si ya no puede ir más hacia ese lado (o todo cabe), suelta el gesto y se cambia de ventana como en el
+     * resto de la app; antes se quedaba con todo y sobre el tablero no había forma de salir deslizando.
+     */
     protected fun sideScroller() = object : HorizontalScrollView(act) {
-        private var x0 = 0f; private var y0 = 0f
-        override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        private var x0 = 0f; private var y0 = 0f; private var mine = false
+        private val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
+        private fun hold(on: Boolean) { mine = on; parent?.requestDisallowInterceptTouchEvent(on) }
+        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+            // decidir aquí, antes que nada: onInterceptTouchEvent deja de llamarse cuando este ya arrastra
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; parent?.requestDisallowInterceptTouchEvent(true) }
-                android.view.MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(e.y - y0) > kotlin.math.abs(e.x - x0) + 4) parent?.requestDisallowInterceptTouchEvent(false)
+                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; hold(true) }
+                android.view.MotionEvent.ACTION_MOVE -> if (mine) {
+                    val dx = e.x - x0; val dy = e.y - y0
+                    if (kotlin.math.abs(dy) > kotlin.math.abs(dx) + 4) hold(false)
+                    else if (kotlin.math.abs(dx) > slop && !canScrollHorizontally(if (dx < 0) 1 else -1)) hold(false)
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> mine = false
             }
-            return super.onInterceptTouchEvent(e)
+            return super.dispatchTouchEvent(e)
         }
     }.apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
 }
