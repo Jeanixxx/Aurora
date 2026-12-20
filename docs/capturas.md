@@ -6,7 +6,8 @@ Aurora y las deja en la rama **`capturas`**, en una carpeta con el nombre de la 
 - Ver en el navegador: https://github.com/jeanixxx/aurora/tree/capturas/main (el README muestra todas las fotos).
 - Una imagen suelta: `https://raw.githubusercontent.com/jeanixxx/aurora/capturas/main/noche/hoy.png`
 - La lista completa (archivo, sección y título, una por línea): `capturas/main/lista.txt`.
-- También quedan como artefacto «capturas» de la corrida «Android APK» en Actions.
+- También quedan como artefactos «capturas» y «emulador» de la corrida «Android APK» en Actions (para bajarlos a mano;
+  una sesión de Claude usa la rama, porque la descarga de artefactos puede estar bloqueada en su red).
 
 ## Para una sesión de Claude
 
@@ -31,6 +32,11 @@ pantalla tienen además una versión `-completa` con la lista entera.
 `animaciones/` tiene GIF (y una tira de 8 cuadros) de: la entrada, enviar un mensaje y la respuesta línea por línea, los
 estados de la esfera, deslizar entre ventanas, cambiar de pestaña en la Agenda, abrir y cerrar una hoja, y el aviso.
 
+`emulador/` tiene lo mismo pero de la app de verdad: el APK de prueba (debug) instalado en un emulador Android 14 de
+GitHub a 1220 × 2712 y 440 dpi, contra el mismo hub de mentira. Trae capturas (entrada, chat, escribir, pensando,
+respuesta, Hoy, Agenda, Lo que sé de ti, Modo coche) y `aurora.mp4` / `aurora.gif` con el recorrido completo. Ahí se ven
+las fuentes, las sombras y los tiempos reales; es más lento que un teléfono (dibuja por software).
+
 ## Cómo se hacen
 
 `android/app/src/test/java/capturas/`: pruebas de Robolectric con el dibujo real de Android (`GraphicsMode.NATIVE`).
@@ -38,6 +44,10 @@ Abren `MainActivity` de verdad contra un hub de mentira en `127.0.0.1` (`HubFals
 inventados (`Muestra.kt`, con fechas alrededor de hoy), la recorren como una persona y guardan cada pantalla en PNG.
 El reloj de la pantalla es de la prueba, así las animaciones se fotografían cuadro por cuadro; `android/capturas/gifs.sh`
 las junta en GIF con ffmpeg y `android/capturas/indice.py` arma el README.
+
+El emulador: `android/capturas/emulador.sh` (lo corre el trabajo «emulador» del flujo) instala el APK de prueba, deja en la
+app la dirección del hub de mentira (`hub_falso.py`, con los datos que escribe `-Pcapturas=datos`) y la recorre con
+`adb` (deslizar, escribir y enviar), grabando con `screenrecord`.
 
 En tu PC (con el SDK de Android): `cd android && gradle testDebugUnitTest -Pcapturas` deja todo en
 `android/app/build/capturas/`. Sin `-Pcapturas` estas pruebas no corren, y las de siempre no cambian.
