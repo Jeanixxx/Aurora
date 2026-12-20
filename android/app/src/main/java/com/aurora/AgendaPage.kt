@@ -737,18 +737,33 @@ abstract class AgendaTab(protected val page: AgendaPage) {
      */
     protected fun sideScroller() = object : HorizontalScrollView(act) {
         private var x0 = 0f; private var y0 = 0f; private var mine = false
+        private var gone = false   // soltó el gesto de lado: el resto es del deslizador de ventanas
         private val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
         private fun hold(on: Boolean) { mine = on; parent?.requestDisallowInterceptTouchEvent(on) }
+        private fun cancelInside(e: android.view.MotionEvent) {
+            val c = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(c)
+            c.recycle()
+        }
         override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
             // decidir aquí, antes que nada: onInterceptTouchEvent deja de llamarse cuando este ya arrastra
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; hold(true) }
-                android.view.MotionEvent.ACTION_MOVE -> if (mine) {
-                    val dx = e.x - x0; val dy = e.y - y0
-                    if (kotlin.math.abs(dy) > kotlin.math.abs(dx) + 4) hold(false)
-                    else if (kotlin.math.abs(dx) > slop && !canScrollHorizontally(if (dx < 0) 1 else -1)) hold(false)
+                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; gone = false; hold(true) }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (gone) return true
+                    if (mine) {
+                        val dx = e.x - x0; val dy = e.y - y0
+                        if (kotlin.math.abs(dy) > kotlin.math.abs(dx) + 4) hold(false)
+                        else if (kotlin.math.abs(dx) > slop && !canScrollHorizontally(if (dx < 0) 1 else -1)) {
+                            // sin esto, el propio HorizontalScrollView vuelve a pedir el gesto al empezar a arrastrar
+                            hold(false); gone = true; cancelInside(e); return true
+                        }
+                    }
                 }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> mine = false
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    mine = false
+                    if (gone) { gone = false; return true }
+                }
             }
             return super.dispatchTouchEvent(e)
         }
