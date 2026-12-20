@@ -48,9 +48,9 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     private val trace = ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val idle = Runnable {
         val w = width.takeIf { it > 0 } ?: return@Runnable
-        Log.i("AuroraPager", "reposo index=$index scrollX=$scrollX w=$w pagina=${(scrollX + w / 2) / w} mitad=${scrollX % w != 0}")
+        Log.i("AuroraPager", "${System.identityHashCode(this) % 1000} reposo index=$index scrollX=$scrollX w=$w pagina=${(scrollX + w / 2) / w} mitad=${scrollX % w != 0}")
     }
-    private fun log(msg: String) { if (trace) Log.i("AuroraPager", msg) }
+    private fun log(msg: String) { if (trace) Log.i("AuroraPager", "${System.identityHashCode(this) % 1000} $msg") }
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -161,15 +161,13 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
         s.cancel()
     }
 
-    // TalkBack (y otros servicios) desplazan sin tocar la pantalla: la ventana actual se toma de donde quedó
+    // 0.24.2: la ventana actual solo cambia con goTo() (gesto, puntos, TalkBack o Aurora). Antes también la cambiaba
+    // cualquier desplazamiento que cayera justo en una ventana, como el ajuste del HorizontalScrollView al acomodarse, y
+    // la app creía estar en otra ventana que la que se veía.
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         onScroll?.invoke()
         if (trace) { removeCallbacks(idle); postDelayed(idle, 600) }
-        val w = width.takeIf { it > 0 } ?: return
-        if (slide != null || dragging || l % w != 0) return
-        val page = (l / w).coerceIn(0, pages.size - 1)
-        if (page != index) { index = page; onPage(page) }
     }
 
     // TalkBack: «desplazar» va de una ventana entera a la siguiente

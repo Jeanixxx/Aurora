@@ -208,7 +208,7 @@ jobs:
         run: |
           [ -d navegacion-in ] || exit 0
           mkdir -p capturas-out/navegacion
-          cp navegacion-in/resultados.tsv navegacion-in/*.log navegacion-in/*.gif capturas-out/navegacion/ 2>/dev/null || true
+          cp navegacion-in/resultados.tsv navegacion-in/*.log navegacion-in/*.gif navegacion-in/*.xml capturas-out/navegacion/ 2>/dev/null || true
           cp navegacion-in/ligeras/*.jpg capturas-out/navegacion/ 2>/dev/null || true
           {
             echo
