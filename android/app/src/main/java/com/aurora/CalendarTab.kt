@@ -146,7 +146,7 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
             setPadding(kit.dp(6), kit.dp(4), kit.dp(6), kit.dp(2))
             addView(kit.stripe(kit.color(tone)).apply { layoutParams = LinearLayout.LayoutParams(kit.dp(4), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = kit.dp(6) } })
             addView(kit.column().apply {
-                if (!narrow) addView(kit.text(i.time.orEmpty(), 12f, Palette.mist))
+                if (!narrow) addView(kit.text(i.time.orEmpty(), 12f, Palette.mist).apply { tag = "time" })
                 addView(kit.text(i.title, 13f, Palette.ink, bold = true, lines = 2).apply { tag = "title"; if (i.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG })
             }, kit.lp(0, weight = 1f))
             if (i.isDone) alpha = .6f
@@ -427,10 +427,27 @@ class Timeline(ctx: Context, private val kit: Kit, private val start: Int, priva
             val h = (maxOf(i.minutes, 30) / (end - start).toFloat() * height).toInt() - kit.dp(2)
             val left = gutter + w * p.lane / p.lanes
             val width = w / p.lanes - kit.dp(4)
+            fit(v, i, h)
             v.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxOf(h, kit.dp(22)), MeasureSpec.EXACTLY))
             v.layout(left, top, left + width, top + maxOf(h, kit.dp(22)))
-            // menos de 46 dp: una sola línea
-            (v.findViewWithTag<View>("title") as? TextView)?.maxLines = if (h < kit.dp(46)) 1 else 2
+        }
+    }
+
+    /**
+     * 0.24.2: en un bloque bajo (citas de 30 a 60 min) la hora ocupaba la única línea y el título quedaba fuera; ahora, si no
+     * caben dos líneas, va una sola con «hora · título». Se decide antes de medir y solo se toca lo que cambia (cambiar el
+     * texto pide otra medida).
+     */
+    private fun fit(v: View, i: Item, h: Int) {
+        val title = v.findViewWithTag<View>("title") as? TextView ?: return
+        val time = v.findViewWithTag<View>("time") as? TextView
+        val short = h < kit.dp(40)
+        val text = if (short && time != null) "${i.time.orEmpty()} · ${i.title}" else i.title
+        if (title.text.toString() != text) title.text = text
+        val lines = if (h < kit.dp(46)) 1 else 2   // menos de 46 dp: una sola línea
+        if (title.maxLines != lines) title.maxLines = lines
+        val shown = if (short) View.GONE else View.VISIBLE
+        if (time != null && time.visibility != shown) time.visibility = shown
         }
     }
 
