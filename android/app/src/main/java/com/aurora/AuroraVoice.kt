@@ -11,7 +11,7 @@ import java.util.Locale
 /**
  * La única voz de Aurora. La pantalla, el modo coche y los recordatorios hablan por aquí, así que
  * comparten la misma voz, la misma limpieza del texto y una sola cola (un recordatorio espera a que
- * termine la respuesta en curso). Usa el motor de voz de Google del teléfono, gratis.
+ * termine la respuesta en curso). Usa el motor de voz del teléfono, o el que elijas en «Voz de Aurora» (0.25).
  */
 object AuroraVoice {
     private class Item(val parts: List<String>, val done: () -> Unit)
@@ -54,7 +54,7 @@ object AuroraVoice {
 
     private fun create() {
         val ctx = appCtx ?: return
-        val t = TextToSpeech(ctx) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             onMain {
                 if (status == TextToSpeech.SUCCESS) {
                     ready = true; failed = false; attempts = 0
@@ -67,6 +67,9 @@ object AuroraVoice {
                 }
             }
         }
+        // 0.25: el motor elegido en «Voz de Aurora» (p. ej. el neuronal sin conexión); sin elección, el del teléfono
+        val engine = EnginePick.chosen(prefs()?.getString(ENGINE, null), engines().map { it.first })
+        val t = if (engine != null) TextToSpeech(ctx, listener, engine) else TextToSpeech(ctx, listener)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { onMain { setSpeaking(true) } }
             // solo cuenta el fin de lo que se está diciendo AHORA: un aviso tardío de algo ya callado no adelanta la cola
@@ -137,6 +140,34 @@ object AuroraVoice {
         choose(n)
         return n
     }
+
+    /** Motores de voz instalados (paquete, nombre visible), en el orden que da Android. */
+    fun engines(): List<Pair<String, String>> {
+        val ctx = appCtx ?: return emptyList()
+        val pm = ctx.packageManager
+        return pm.queryIntentServices(android.content.Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
+            .map { it.serviceInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }
+    }
+
+    /** Nombre visible del motor en uso; null = el predeterminado del teléfono. */
+    fun engineLabel(): String? {
+        val list = engines()
+        val pkg = EnginePick.chosen(prefs()?.getString(ENGINE, null), list.map { it.first }) ?: return null
+        return list.firstOrNull { it.first == pkg }?.second
+    }
+
+    /** Pasa al siguiente motor instalado (después del último, el del teléfono) y lo arranca de cero. */
+    fun nextEngine() = onMain {
+        val list = engines().map { it.first }
+        val pkg = EnginePick.next(EnginePick.chosen(prefs()?.getString(ENGINE, null), list), list)
+        // las voces son de cada motor: la elegida en el anterior ya no aplica
+        prefs()?.edit()?.putString(ENGINE, pkg)?.remove("voice")?.apply()
+        tts?.shutdown(); tts = null; ready = false; failed = false; attempts = 0
+        create()
+    }
+
+    private const val ENGINE = "voice_engine"
 
     fun sample() = say("Hola, soy Aurora. Así sueno.")
 

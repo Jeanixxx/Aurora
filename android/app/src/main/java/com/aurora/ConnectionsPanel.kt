@@ -85,6 +85,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         false,
         ui.button("Probar voz", Palette.mint) { AuroraVoice.sample() },
         ui.button("Siguiente voz", Palette.lilac) { AuroraVoice.next(); refreshVoice(); AuroraVoice.sample() },
+        // 0.25: otro motor instalado, p. ej. el neuronal sin conexión de sherpa-onnx (después del último, el del teléfono)
+        ui.button("Cambiar motor de voz", Palette.lilac) { AuroraVoice.nextEngine(); refreshVoice(); AuroraVoice.sample() },
         ui.button("Descargar más voces", Palette.rose) {
             runCatching { act.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                 .onFailure { act.startActivity(Intent(Settings.ACTION_SETTINGS)) }
@@ -433,12 +435,13 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     fun refreshVoice(attempt: Int = 0) {
         val list = AuroraVoice.voices()
         if (AuroraVoice.failed) { setRow(voiceRow, DotState.WARN, "El motor de voz del teléfono no arrancó. Toca para reintentar"); return }
+        val engine = AuroraVoice.engineLabel()?.let { "$it · " }.orEmpty()
         when (VoiceStatus.kind(AuroraVoice.isReady, list.size, AuroraVoice.spanishWorks())) {
             VoiceStatus.Kind.LISTED -> {
                 val i = list.indexOfFirst { it.name == AuroraVoice.chosenName() }.coerceAtLeast(0)
-                setRow(voiceRow, DotState.ON, "Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
+                setRow(voiceRow, DotState.ON, "${engine}Voz ${i + 1} de ${list.size} (${list[i].lang}). Gratis")
             }
-            VoiceStatus.Kind.SYSTEM_SPANISH -> setRow(voiceRow, DotState.ON, "Voz del sistema en español. Gratis")
+            VoiceStatus.Kind.SYSTEM_SPANISH -> setRow(voiceRow, DotState.ON, "${engine}Voz del sistema en español. Gratis")
             VoiceStatus.Kind.PREPARING -> {
                 setRow(voiceRow, DotState.CHECKING, "Preparando la voz…")
                 if (attempt < 10) panel.postDelayed({ refreshVoice(attempt + 1) }, 1000)
