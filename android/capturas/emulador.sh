@@ -32,12 +32,13 @@ shot() { adb exec-out screencap -p > "$out/$1.png"; echo "captura $1"; }
 # centro del botón de enviar (el círculo lila-rosa abajo a la derecha), buscado en la captura
 send_button() {
   adb exec-out screencap -p > /tmp/now.png
-  python3 - <<'PY'
+  python3 - "${1:-0.86}" <<'PY'
+import sys
 from PIL import Image
 im = Image.open("/tmp/now.png").convert("RGB")
 w, h = im.size
 xs, ys = [], []
-for y in range(int(h * 0.86), h, 2):
+for y in range(int(h * float(sys.argv[1])), h, 2):
     for x in range(int(w * 0.78), w, 2):
         r, g, b = im.getpixel((x, y))
         if r > 170 and b > 190 and g < 170 and r - g > 60:
@@ -69,11 +70,10 @@ done
 if [ -n "$send" ]; then
   set -- $send
   adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 2   # el campo de texto, a la izquierda del botón
-  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1   # otra vez, por si la primera cerró un aviso del sistema
   adb shell input text "Hola%sAurora"; sleep 1
   shot chat-escribiendo
-  adb shell input keyevent 111; sleep 1   # baja el teclado: el botón vuelve a su lugar
-  adb shell input tap "$1" "$2"
+  up=$(send_button 0.35)   # con el teclado abierto el botón sube; se busca otra vez
+  [ -n "$up" ] && adb shell input tap $up
   sleep 1; shot chat-pensando
   sleep 8; shot chat-respuesta
 else

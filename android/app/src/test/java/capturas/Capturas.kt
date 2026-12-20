@@ -243,44 +243,9 @@ class Capturas : Camara() {
 
     @Test fun animaciones() {
         theme = "noche"
-        open(dia = false, firstOfDay = true)
-        // la entrada completa empieza en onCreate: se graba desde ya, sin esperar a la red
-        val root = field<android.widget.FrameLayout>("root")
-        var fit: () -> Unit = {}
-        var layer: android.view.View = this.root
-        val kids = (0 until root.childCount).map { root.getChildAt(it) }
-        println("Raíz al abrir: " + kids.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, v=${it.visibility}, «${it.contentDescription ?: ""}»)" })
-        println("splash_day = " + act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).getString("splash_day", "(nada)"))
-        if (kids.none { it.contentDescription?.startsWith("Jean Environment") == true }) {
-            // En Robolectric la entrada ya se retiró al terminar de abrir. Se vuelve a poner con el mismo código de la app
-            // (Splash.play), en una capa propia encima de todo, y se avisa (con la pila) si algo la quita antes de tiempo.
-            System.err.println("La entrada no está en pantalla al abrir; la pongo con el mismo código de la app (Splash.play)")
-            act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).edit().remove("splash_day").commit()
-            val host = android.widget.FrameLayout(act)
-            act.findViewById<android.view.ViewGroup>(android.R.id.content).addView(host,
-                android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
-            host.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
-                override fun onChildViewAdded(parent: android.view.View?, child: android.view.View?) {}
-                override fun onChildViewRemoved(parent: android.view.View?, child: android.view.View?) {
-                    System.err.println("La entrada se retiró (reloj ${android.os.SystemClock.uptimeMillis()} ms):")
-                    Throwable().printStackTrace()
-                }
-            })
-            println("Reloj al poner la entrada: ${android.os.SystemClock.uptimeMillis()} ms; animaciones: ${android.animation.ValueAnimator.areAnimatorsEnabled()}")
-            com.aurora.Splash(act, com.aurora.Ui(act)).play(host)
-            layer = host   // se dibuja la capa de la entrada directamente
-            fit = {
-                val w = root.rootView.width; val h = root.rootView.height
-                host.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
-                    android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
-                host.layout(0, 0, w, h)
-            }
-        }
-        record("entrada", "Entrada de la app (primera vez del día)", 4600, during = { t ->
-            fit()
-            if (t == 200L) println("Capa de la entrada a los 200 ms: " + (act.findViewById<android.view.ViewGroup>(android.R.id.content)
-                .let { c -> (0 until c.childCount).map { c.getChildAt(it) }.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height})" } }))
-        }, target = { layer })
+        open(dia = false)
+        // La entrada (Splash) no se deja fotografiar aquí: al abrir la prueba ya se retiró, y puesta a mano no se dibuja en
+        // el modo de dibujo de Robolectric. Se ve real en el emulador (emulador/entrada-*.png y aurora.mp4).
         checkPager("Animaciones")
         waitNet(); advance(1500)
         hub.replies["Hola Aurora"] = """{"reply": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?"}"""

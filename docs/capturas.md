@@ -29,8 +29,9 @@ recordatorio, pendiente y nota, nota abierta, «Mover a…», tarjeta de detalle
 aviso corto, pregunta de borrar), Lo que sé de ti, el panel de conexiones y la app sin conexión. Las que no caben en la
 pantalla tienen además una versión `-completa` con la lista entera.
 
-`animaciones/` tiene GIF (y una tira de 8 cuadros) de: la entrada, enviar un mensaje y la respuesta línea por línea, los
+`animaciones/` tiene GIF (y una tira de 8 cuadros) de: enviar un mensaje y la respuesta línea por línea, los
 estados de la esfera, deslizar entre ventanas, cambiar de pestaña en la Agenda, abrir y cerrar una hoja, y el aviso.
+La entrada («Jean Environment» → «Aurora Assistant») sale en el emulador, no aquí: Robolectric no la dibuja.
 
 `emulador/` tiene lo mismo pero de la app de verdad: el APK de prueba (debug) instalado en un emulador Android 14 de
 GitHub a 1220 × 2712 y 440 dpi, contra el mismo hub de mentira. Trae capturas (entrada, chat, escribir, pensando,
