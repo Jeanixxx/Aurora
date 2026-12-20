@@ -65,6 +65,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
       - name: Dibujar las pantallas (Robolectric)
         working-directory: android
         run: bash capturas/reintentar.sh testDebugUnitTest -Pcapturas -PcapturasDir="$GITHUB_WORKSPACE/capturas-out" --no-daemon
@@ -93,6 +94,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
       - run: pip install -q pillow   # para ubicar el botón de enviar en la captura del emulador
       - name: APK de prueba y datos de muestra
         working-directory: android
@@ -166,11 +168,11 @@ jobs:
           command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
           cd navegacion-out
           for f in *.mp4; do
-            [ -s "$f" ] && ffmpeg -loglevel error -y -i "$f" -vf "fps=12,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "${f%.mp4}.gif"
+            [ -s "$f" ] && { ffmpeg -loglevel error -y -i "$f" -vf "fps=12,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "${f%.mp4}.gif" || echo "::warning::No pude pasar $f a GIF"; }
           done
           # capturas más ligeras para la rama «capturas» (el video completo queda en el artefacto)
           mkdir -p ligeras
-          for f in *.png; do ffmpeg -loglevel error -y -i "$f" -vf "scale=480:-1" -q:v 4 "ligeras/${f%.png}.jpg"; done
+          for f in *.png; do ffmpeg -loglevel error -y -i "$f" -vf "scale=480:-1" -q:v 4 "ligeras/${f%.png}.jpg" || true; done
           rm -f hub.log
           cat resultados.tsv || true
       - uses: actions/upload-artifact@v4
