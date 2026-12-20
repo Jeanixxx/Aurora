@@ -32,7 +32,7 @@ object SoonNotice {
             .setWhen(at)
             .setShowWhen(true)
             .setUsesChronometer(true)
-            .setChronometerCountdown(true)
+            .setChronometerCountDown(true)
             .setTimeoutAfter(at - System.currentTimeMillis() + 60_000)   // por si el recordatorio no llega a sonar
             .addAction(SoonReceiver.dismiss(ctx, key))
         nm.notify(id(key), LiveUpdate.request(builder).build())
