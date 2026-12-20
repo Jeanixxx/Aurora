@@ -54,13 +54,18 @@ $despues = git rev-parse HEAD
 if ($antes -eq $despues) { Bien "Ya tenías la última versión." } else { Bien "Actualizado: $(git log -1 --format=%s)" }
 
 # dependencias: solo si cambiaron
-if ($antes -ne $despues -and (git diff --name-only $antes $despues -- hub/pyproject.toml)) {
+# desde 0.26 las versiones exactas viven en hub/requirements.lock
+if ($antes -ne $despues -and (git diff --name-only $antes $despues -- hub/pyproject.toml hub/requirements.lock)) {
     Paso "Instalando dependencias nuevas del hub"
-    & "$hub\.venv\Scripts\python.exe" -m pip install -q -e $hub
+    & "$hub\.venv\Scripts\python.exe" -m pip install -q -r "$hub\requirements.lock"
+    & "$hub\.venv\Scripts\python.exe" -m pip install -q --no-deps -e $hub
 }
 
 # ---------------------------------------------------------------- 2. reiniciar el hub
 Paso "Reiniciando el hub"
+# desde 0.26 start-hub.ps1 vuelve a arrancar el hub si se cierra: primero se cierra ese vigilante, luego el hub
+$vigilantes = Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object { $_.CommandLine -like "*start-hub.ps1*" }
+foreach ($p in $vigilantes) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 $viejos = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like "*aurora.main*" }
 foreach ($p in $viejos) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 if ($viejos) { Bien "Hub anterior cerrado."; Start-Sleep -Seconds 2 }

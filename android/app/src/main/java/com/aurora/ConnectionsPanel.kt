@@ -157,6 +157,26 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         tries.firstOrNull { runCatching { act.startActivity(it) }.isSuccess }
     }
 
+    // ---- 0.25: el botón «Aurora» de los ajustes rápidos (no es una conexión: sin punto de estado ni cuenta)
+    private val tileRow: Row = row(Glyph.MIC, "Botón en ajustes rápidos") { askTile() }
+        .also { it.dot.visibility = View.GONE; it.status.text = "Abre Aurora escuchando desde el panel de arriba" }
+
+    private fun askTile() {
+        if (android.os.Build.VERSION.SDK_INT < 33) { tileRow.status.text = "Edita los ajustes rápidos y arrastra Aurora"; return }
+        val bar = act.getSystemService(android.app.StatusBarManager::class.java) ?: return
+        bar.requestAddTileService(
+            android.content.ComponentName(act, AuroraTile::class.java), "Aurora",
+            android.graphics.drawable.Icon.createWithResource(act, R.drawable.ic_tile), act.mainExecutor,
+        ) { result ->
+            tileRow.status.text = when (result) {
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Listo: baja el panel de arriba y toca Aurora"
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "No se agregó. Toca para intentarlo otra vez"
+                else -> "Agrégalo a mano: edita los ajustes rápidos y arrastra Aurora"
+            }
+        }
+    }
+
     // ---- apariencia y vibración: acciones, no conexiones (sin punto de estado ni cuenta)
     private val lookRow: Row = row(Glyph.VOICE, "Apariencia") {
         Look.set(act, !Look.aurora(act))
@@ -313,6 +333,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(clearChatRow.root)
         addView(connectorRows)
         addView(assistRow.root)
+        addView(tileRow.root)
         addView(priorityRow.root); addView(priorityBox)
         addView(lookRow.root)
         addView(hapticsRow.root)

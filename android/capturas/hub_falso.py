@@ -52,6 +52,24 @@ class Hub(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
+        if self.path.split("?")[0] == "/utterance/stream":
+            # 0.25: frase por frase y al final el cierre, como el hub real (sin Content-Length: termina al cerrar)
+            text = json.loads(raw or b"{}").get("text", "")
+            show = shows().get(text)
+            time.sleep(2.5 if show else 1.2)
+            reply = REPLIES.get(text, "Listo, señor.")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.end_headers()
+            for line in [l for l in reply.split("\n") if l.strip()]:
+                self.wfile.write((json.dumps({"s": line}, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.wfile.flush()
+                time.sleep(0.25)
+            done = {"done": True, "reply": reply, "awaiting": False}
+            if show:
+                done["show"] = show
+            self.wfile.write((json.dumps(done, ensure_ascii=False) + "\n").encode("utf-8"))
+            return
         if self.path.split("?")[0] == "/utterance":
             text = json.loads(raw or b"{}").get("text", "")
             show = shows().get(text)

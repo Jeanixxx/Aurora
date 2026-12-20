@@ -19,7 +19,7 @@ jobs:
           python-version: '3.11'
       - name: Install
         working-directory: hub
-        run: pip install fastapi anthropic httpx uvicorn pytest pyflakes
+        run: pip install -r requirements.lock pytest pyflakes
       - name: Static analysis
         working-directory: hub
         run: python -m pyflakes aurora tests

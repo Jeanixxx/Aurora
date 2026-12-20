@@ -58,6 +58,7 @@ class HubFalso {
                 val body = ByteArray(length)
                 var read = 0
                 while (read < length) { val n = input.read(body, read, length - read); if (n < 0) break; read += n }
+                if (first[0] == "POST" && first[1].substringBefore("?") == "/utterance/stream") { stream(sock, String(body, Charsets.UTF_8)); return }
                 val (code, out) = answer(first[0], first[1].substringBefore("?"), String(body, Charsets.UTF_8))
                 val bytes = out.toByteArray(Charsets.UTF_8)
                 val head = "HTTP/1.1 $code OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
@@ -66,6 +67,26 @@ class HubFalso {
                 System.err.println("Hub falso: ${e.message}")
             }
         }
+    }
+
+    /**
+     * 0.25: como el hub real, la respuesta en líneas JSON: una frase por línea mientras «se escribe» y al final el cierre
+     * con todo lo de /utterance (show, ui, confirm…). Sin Content-Length: el cuerpo termina al cerrar la conexión.
+     */
+    private fun stream(sock: Socket, body: String) {
+        val (_, whole) = answer("POST", "/utterance", body)
+        val o = org.json.JSONObject(whole)
+        val out = sock.getOutputStream()
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+        out.flush()
+        // las confirmaciones (sí/no) solo llegan en el cierre, igual que en el hub
+        if (!o.optBoolean("confirm", false)) {
+            com.aurora.LyricsText.lines(o.optString("reply")).forEach { s ->
+                out.write((org.json.JSONObject().put("s", s).toString() + "\n").toByteArray(Charsets.UTF_8)); out.flush()
+                Thread.sleep(250)
+            }
+        }
+        out.write((o.put("done", true).toString() + "\n").toByteArray(Charsets.UTF_8)); out.flush()
     }
 
     val idle get() = busy.get() == 0

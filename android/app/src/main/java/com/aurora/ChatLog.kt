@@ -169,11 +169,63 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     fun addAurora(text: String, ok: Boolean, animate: Boolean = true, announce: Boolean = false, reading: Boolean = announce) {
         singing?.finish()
         lastAurora?.animate()?.alpha(0.72f)?.setDuration(280)?.setInterpolator(Motion.ease)?.start()   // 0.24.1: .72 se sigue leyendo (con .55 no llegaba a 4.5:1 de día)   // lo anterior se aparta para que lo nuevo sea lo importante
+        val tv = auroraText(if (ok) Palette.ink else Palette.warnText, announce)
+        column.addView(tv)
+        lastAurora = tv
+        tv.animate().translationY(0f).setDuration(280).setInterpolator(Motion.ease).start()
+        sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate, reading)
+    }
+
+    /**
+     * 0.25: la respuesta en vivo. El hub manda frase por frase (/utterance/stream) y cada una aparece en cuanto Claude la
+     * escribe: lo ya dicho en tinta y la frase nueva en el lila de texto. Al cerrar, [endLive] deja el texto final completo.
+     */
+    inner class Live internal constructor(val tv: TextView) {
+        internal val sentences = mutableListOf<String>()
+    }
+
+    /** Primera frase de una respuesta en vivo: crea su renglón igual que [addAurora], pero sin canción. */
+    fun beginLive(announce: Boolean): Live {
+        singing?.finish()
+        lastAurora?.animate()?.alpha(0.72f)?.setDuration(280)?.setInterpolator(Motion.ease)?.start()
+        val tv = auroraText(Palette.ink, announce)
+        column.addView(tv)
+        lastAurora = tv
+        tv.animate().translationY(0f).setDuration(280).setInterpolator(Motion.ease).start()
+        return Live(tv)
+    }
+
+    fun appendLive(live: Live, sentence: String) {
+        val s = sentence.trim()
+        if (s.isEmpty()) return
+        live.sentences.add(s)
+        val shown = LiveText.render(live.sentences)
+        live.tv.setText(shown.text, TextView.BufferType.SPANNABLE)
+        (live.tv.text as? Spannable)?.let { sp ->
+            if (shown.newestStart > 0) sp.setSpan(ForegroundColorSpan(Palette.ink), 0, shown.newestStart, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(Palette.lilacInk), shown.newestStart, sp.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        onLine?.invoke(s)
+        followIfNear()
+    }
+
+    /** El cierre: el texto completo que mandó el hub, todo en tinta firme (o en el tono de aviso si falló). */
+    fun endLive(live: Live, text: String, ok: Boolean) {
+        live.tv.setTextColor(if (ok) Palette.ink else Palette.warnText)
+        sing(live.tv, text, if (ok) Palette.ink else Palette.warnText, animate = false, reading = true)
+        onLine?.invoke(null)
+    }
+
+    /** Al cerrar la pantalla: nada queda corriendo atado a vistas que ya no existen. */
+    fun stop() { singing?.finish(); glide?.cancel() }
+
+    /** El renglón de una respuesta de Aurora: letra grande con serifa, centrada y sin burbuja. */
+    private fun auroraText(color: Int, announce: Boolean): TextView {
         val tv = TextView(ctx).apply {
             if (announce) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             textSize = 22f
             gravity = Gravity.CENTER
-            setTextColor(if (ok) Palette.ink else Palette.warnText)
+            setTextColor(color)
             setLineSpacing(0f, 1.35f)
             typeface = ui.serif
             setTextIsSelectable(true)
@@ -182,14 +234,8 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
             translationY = ui.dp(8).toFloat()
         }
         tv.setOnClickListener { singing?.takeIf { it.tv === tv }?.finish() }   // tocarla la muestra completa
-        column.addView(tv)
-        lastAurora = tv
-        tv.animate().translationY(0f).setDuration(280).setInterpolator(Motion.ease).start()
-        sing(tv, text, if (ok) Palette.ink else Palette.warnText, animate, reading)
+        return tv
     }
-
-    /** Al cerrar la pantalla: nada queda corriendo atado a vistas que ya no existen. */
-    fun stop() { singing?.finish(); glide?.cancel() }
 
     /** Pone una línea por renglón. Con animación, cada una se enciende a su tiempo; sin ella, todas quedan firmes. */
     private fun sing(tv: TextView, full: String, color: Int, animate: Boolean, reading: Boolean) {

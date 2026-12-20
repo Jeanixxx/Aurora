@@ -132,37 +132,49 @@ class MainActivity : Activity() {
         val body = JSONObject().put("text", said).put("voice", speak)
         screenText?.let { body.put("screen", it.take(3900)) }
         screenText = null
-        HubClient.post("/utterance", body.toString()) { r ->
-            val json = if (r.ok) runCatching { JSONObject(r.body) }.getOrNull() else null
-            val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
-            val awaiting = json?.optBoolean("awaiting", false) == true
-            val asksYesNo = json?.optBoolean("confirm", false) == true
+        // 0.25: la respuesta llega en vivo, frase por frase; la voz sigue leyendo la respuesta completa al cerrar
+        var live: ChatLog.Live? = null
+        ChatTurn.ask(body.toString(), onSentence = { sentence ->
             runOnUiThread {
-                if (isDestroyed) {   // la pantalla se rehízo (modo oscuro): la nueva la pinta desde la conversación
-                    chat.removeThinking(thinking)   // su animación infinita retendría la pantalla vieja
-                    Conversation.add(Conversation.Msg(false, reply, r.ok))
-                    if (speak) AuroraVoice.say(reply)   // se dice, pero nunca se abre el micrófono de una pantalla muerta
-                    return@runOnUiThread
-                }
-                pending--
+                if (isDestroyed) return@runOnUiThread
                 chat.removeThinking(thinking)
-                msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
-                msg.label.text = if (r.ok) "Entregado" else "No llegó"
-                chat.addAurora(reply, r.ok, announce = !speak)
-                Haptics.play(this, if (!r.ok) Haptics.Kind.ALERT else if (asksYesNo) Haptics.Kind.ASK else Haptics.Kind.REPLY)
-                val ui = UiCommand.parse(json)
-                val show = json?.optString("show")?.takeIf { it.isNotEmpty() }
-                // 0.24.1: si Aurora pregunta sí o no (p. ej. «¿lo borro?»), no se cambia de ventana: los botones están aquí
-                if (show != null && !asksYesNo) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
-                else if (show != null || (ui != null && ui.ops.isNotEmpty())) { AgendaStore.refresh(); todayPage.refresh() }
-                Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
-                if (speak) {
-                    // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
-                    AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
-                }
-                if (asksYesNo) confirm.show()
-                refreshOrb()
+                val l = live ?: chat.beginLive(announce = !speak).also { live = it }
+                chat.appendLive(l, sentence)
             }
+        }) { r, json -> finishReply(r, json, msg, thinking, speak) { live } }
+    }
+
+    /** El cierre de un turno: el mismo de siempre (marca, vibración, ventana, voz, botones Sí/No), con o sin respuesta en vivo. */
+    private fun finishReply(r: Resp, json: JSONObject?, msg: ChatLog.UserMsg, thinking: ChatLog.Thinking, speak: Boolean, live: () -> ChatLog.Live?) {
+        val reply = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
+        val awaiting = json?.optBoolean("awaiting", false) == true
+        val asksYesNo = json?.optBoolean("confirm", false) == true
+        runOnUiThread {
+            if (isDestroyed) {   // la pantalla se rehízo (modo oscuro): la nueva la pinta desde la conversación
+                chat.removeThinking(thinking)   // su animación infinita retendría la pantalla vieja
+                Conversation.add(Conversation.Msg(false, reply, r.ok))
+                if (speak) AuroraVoice.say(reply)   // se dice, pero nunca se abre el micrófono de una pantalla muerta
+                return@runOnUiThread
+            }
+            pending--
+            chat.removeThinking(thinking)
+            msg.mark.state = if (r.ok) MarkState.DONE else MarkState.FAILED
+            msg.label.text = if (r.ok) "Entregado" else "No llegó"
+            val l = live()
+            if (l != null) chat.endLive(l, reply, r.ok) else chat.addAurora(reply, r.ok, announce = !speak)
+            Haptics.play(this, if (!r.ok) Haptics.Kind.ALERT else if (asksYesNo) Haptics.Kind.ASK else Haptics.Kind.REPLY)
+            val ui = UiCommand.parse(json)
+            val show = json?.optString("show")?.takeIf { it.isNotEmpty() }
+            // 0.24.1: si Aurora pregunta sí o no (p. ej. «¿lo borro?»), no se cambia de ventana: los botones están aquí
+            if (show != null && !asksYesNo) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
+            else if (show != null || (ui != null && ui.ops.isNotEmpty())) { AgendaStore.refresh(); todayPage.refresh() }
+            Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
+            if (speak) {
+                // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
+                AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
+            }
+            if (asksYesNo) confirm.show()
+            refreshOrb()
         }
     }
 
