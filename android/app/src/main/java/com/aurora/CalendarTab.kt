@@ -448,7 +448,6 @@ class Timeline(ctx: Context, private val kit: Kit, private val start: Int, priva
         if (title.maxLines != lines) title.maxLines = lines
         val shown = if (short) View.GONE else View.VISIBLE
         if (time != null && time.visibility != shown) time.visibility = shown
-        }
     }
 
     override fun onDraw(c: Canvas) {
