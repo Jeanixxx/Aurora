@@ -7,6 +7,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440   # la pantalla de 1220 × 2712 la da el emulador (-skin)
 adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)
+# el lanzador del emulador se traba y su aviso «isn't responding» tapa a Aurora: se apaga (solo en este emulador)
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
 sleep 20   # que el teléfono termine de arrancar antes de abrir Aurora
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 for p in RECORD_AUDIO READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS; do adb shell pm grant com.aurora android.permission.$p || true; done
@@ -65,8 +67,8 @@ send=$(send_button)
 # punto del Chat lo acomoda. Es el segundo punto de arriba: a 1220 × 2712 y 440 dpi queda cerca de (520, 335).
 for i in 1 2; do
   [ -n "$send" ] && break
-  echo "::warning::Al abrir se ve otra ventana aunque los puntos dicen Chat; toco el punto del Chat"
-  shot al-abrir-ventana-cruzada
+  echo "::warning::El chat no está a la vista (¿Modo coche con los puntos en Chat, o un aviso del sistema?); toco el punto del Chat"
+  shot al-abrir-sin-chat
   adb shell input tap 520 335; sleep 2; send=$(send_button)
 done
 if [ -n "$send" ]; then
