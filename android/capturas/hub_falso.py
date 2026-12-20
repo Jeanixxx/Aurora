@@ -64,7 +64,7 @@ class Hub(BaseHTTPRequestHandler):
             for line in [l for l in reply.split("\n") if l.strip()]:
                 self.wfile.write((json.dumps({"s": line}, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.wfile.flush()
-                time.sleep(0.25)
+                time.sleep(0.05)   # corto: navegacion.sh desliza a los 3.2 s y espera que la ventana ya se haya abierto
             done = {"done": True, "reply": reply, "awaiting": False}
             if show:
                 done["show"] = show
