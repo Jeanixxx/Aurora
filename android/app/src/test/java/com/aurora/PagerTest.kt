@@ -44,9 +44,13 @@ class PagerTest {
         val holder = FrameLayout(act)
         holder.addView(pager, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600))
         act.setContentView(holder)
-        idle(200)   // dos pasadas de medida: la segunda da a cada ventana el ancho de la pantalla
+        idle(200)
+        // el deslizador da a cada ventana el ancho de la pantalla al conocerlo; una pasada más de medida lo aplica
+        holder.requestLayout()
+        idle(200)
         assertEquals(400, w)
-        assertEquals("las 5 ventanas a lo ancho", 5 * w, pager.getChildAt(0).width)
+        assertEquals("las 5 ventanas a lo ancho (ventana 0: ${pager.getChildAt(0).let { r -> (r as ViewGroup).getChildAt(0).width }})",
+            5 * w, pager.getChildAt(0).width)
         pager.goTo(1, smooth = false)
         idle(100)
         assertEquals(w, pager.scrollX)
