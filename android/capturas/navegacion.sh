@@ -124,7 +124,10 @@ start_scene() {
   adb logcat -c
   adb shell am start -n com.aurora/.MainActivity >/dev/null
   for i in $(seq 1 40); do [ -n "$(send_button)" ] && break; sleep 2; done
-  sleep 2
+  # el botón también puede «verse» en los destellos de la entrada: se espera además a que el deslizador quede en el Chat
+  # y a que la entrada se retire (si no, los primeros toques se los queda la entrada)
+  for i in $(seq 1 30); do adb logcat -d -s AuroraPager:I | grep -q 'reposo index=1 ' && break; sleep 1; done
+  sleep 4
   adb exec-out screencap -p > "$out/$scene-0.png"
   adb shell screenrecord --size 608x1352 --bit-rate 4000000 --time-limit 170 "/sdcard/$scene.mp4" &
   rec=$!
@@ -211,7 +214,7 @@ ask; sleep 2.4; go 2 "deslizar mientras Aurora escribe su respuesta" left 300
 end_scene
 echo "¿Qué me escribieron?=today" > "$HUB_SHOW_FILE"
 fresh_app; start_scene aurora
-ask; check 2 "Aurora abre Hoy" 3.5
+ask; check 2 "Aurora abre Hoy" 5
 check 1 "vuelve sola al chat" 6
 end_scene
 fresh_app; start_scene aurora-desliza
