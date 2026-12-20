@@ -28,6 +28,9 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     }
     val scroll = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
+        // 0.24.2: lo que sube se desvanece bajo el nombre de la ventana en lugar de cortarse en seco contra él
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(ui.dp(28))
         addView(column)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
     }
