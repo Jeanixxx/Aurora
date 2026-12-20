@@ -47,13 +47,15 @@ PY
 swipe_left() { adb shell input swipe 1000 1500 150 1500 220; sleep 2; }
 swipe_right() { adb shell input swipe 150 1500 1000 1500 220; sleep 2; }
 
-adb shell screenrecord --size 608x1352 --bit-rate 6000000 --time-limit 60 /sdcard/aurora.mp4 &
+adb shell screenrecord --size 608x1352 --bit-rate 6000000 --time-limit 120 /sdcard/aurora.mp4 &
 rec=$!
 sleep 1
 adb shell am start -n com.aurora/.MainActivity
-sleep 4
-shot entrada
-sleep 6
+sleep 3; shot entrada-1
+sleep 3; shot entrada-2
+# el emulador es lento: se espera a que la app muestre el chat (el botón de enviar) antes de seguir
+for i in $(seq 1 30); do [ -n "$(send_button)" ] && break; sleep 2; done
+sleep 2
 shot chat-inicio
 swipe_left; shot hoy
 swipe_left; shot agenda
