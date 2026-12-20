@@ -239,6 +239,11 @@ class Capturas : Camara() {
             System.err.println("La entrada no está en pantalla al abrir; la pongo con el mismo código de la app (Splash.play)")
             act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).edit().remove("splash_day").commit()
             com.aurora.Splash(act, com.aurora.Ui(act)).play(root)
+            fun dump(when_: String) = println("Raíz $when_: " + (0 until root.childCount).map { root.getChildAt(it) }
+                .joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, «${it.contentDescription ?: ""}»)" })
+            dump("tras Splash.play")
+            advance(100)
+            dump("100 ms después")
         }
         record("entrada", "Entrada de la app (primera vez del día)", 4600)
         waitNet(); advance(1500)

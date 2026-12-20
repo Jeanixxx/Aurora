@@ -27,7 +27,7 @@ adb shell "cat /data/local/tmp/aurora.xml | run-as com.aurora sh -c 'cat > share
 adb shell "run-as com.aurora cat shared_prefs/aurora.xml" | grep -q 10.0.2.2 && echo "ajustes listos" || echo "::warning::No pude dejar la dirección del hub en la app"
 
 shot() { adb exec-out screencap -p > "$out/$1.png"; echo "captura $1"; }
-# centro del botón de enviar (el círculo lila-rosa de abajo a la derecha), buscado en la captura
+# centro del botón de enviar (el círculo lila-rosa abajo a la derecha), buscado en la captura
 send_button() {
   adb exec-out screencap -p > /tmp/now.png
   python3 - <<'PY'
@@ -35,12 +35,12 @@ from PIL import Image
 im = Image.open("/tmp/now.png").convert("RGB")
 w, h = im.size
 xs, ys = [], []
-for y in range(int(h * 0.75), h, 3):
-    for x in range(int(w * 0.6), w, 3):
+for y in range(int(h * 0.86), h, 2):
+    for x in range(int(w * 0.78), w, 2):
         r, g, b = im.getpixel((x, y))
-        if r > 200 and g < 175 and b > 170:
+        if r > 170 and b > 190 and g < 170 and r - g > 60:
             xs.append(x); ys.append(y)
-if xs:
+if len(xs) > 40:
     print(sum(xs) // len(xs), sum(ys) // len(ys))
 PY
 }
@@ -55,25 +55,27 @@ sleep 4
 shot entrada
 sleep 6
 shot chat-inicio
+swipe_left; shot hoy
+swipe_left; shot agenda
+swipe_left; shot lo-que-se-de-ti
+swipe_right; swipe_right; swipe_right
 send=$(send_button)
 if [ -n "$send" ]; then
   set -- $send
-  adb shell input tap 400 "$2"; sleep 1   # el campo de texto está a la izquierda del botón, a la misma altura
+  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1   # el campo de texto, a la izquierda del botón
   adb shell input text "Hola%sAurora"; sleep 1
   shot chat-escribiendo
-  send=$(send_button); [ -n "$send" ] && adb shell input tap $send
+  adb shell input keyevent 111; sleep 1   # baja el teclado: el botón vuelve a su lugar
+  adb shell input tap "$1" "$2"
   sleep 1; shot chat-pensando
   sleep 8; shot chat-respuesta
 else
   echo "::warning::No encontré el botón de enviar en la pantalla del emulador"
 fi
-swipe_left; shot hoy
-swipe_left; shot agenda
-swipe_left; shot lo-que-se-de-ti
-swipe_right; swipe_right; swipe_right; swipe_right; shot coche
-swipe_left
+swipe_right; shot coche
 wait $rec
 adb pull /sdcard/aurora.mp4 "$out/aurora.mp4"
 kill $hub 2>/dev/null
+echo "--- hub falso ---"; tail -n 30 "$out/hub.log"
 ls -la "$out"
 exit 0
