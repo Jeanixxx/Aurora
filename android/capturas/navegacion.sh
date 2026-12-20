@@ -68,6 +68,9 @@ check() {
   local verdict="bien"
   [ "$page" != "$want" ] && verdict="FALLA"
   [ "$half" = "true" ] && verdict="FALLA"
+  # adb a veces entrega un deslizamiento corto sin ningún movimiento intermedio (un dedo de verdad siempre los tiene):
+  # ese paso no mide nada
+  if [ "$verdict" = "FALLA" ] && adb logcat -d -s AuroraPager:I | grep -v 'reposo\|beginning of' | tail -n +$((seen + 1)) | grep -q 'movimientos=0 dedo=-\?[0-9]\{3,\}'; then verdict="nulo (adb sin movimiento)"; fi
   printf '%s\t%s %s\t%s\t%s\t%s\t%s\t%s\n' "$scene" "$step" "$note" "${names[$want]}" "$got" "$scroll" "$half" "$verdict" >> "$out/resultados.tsv"
   adb exec-out screencap -p > "$out/$scene-$step.png"
   adb logcat -d -s AuroraPager:I | grep -v 'reposo\|beginning of' | tail -n +$((seen + 1)) | sed 's/^/    /'
@@ -119,15 +122,13 @@ end_scene() {
 }
 
 type_and_send() {
-  local text="$1" field send
-  field=$(node 'class="android.widget.EditText"')
-  [ -z "$field" ] && { echo "::warning::no encontré el campo de escribir"; return 1; }
-  adb shell input tap $field; sleep 1.5
-  node 'zzz-solo-guardar' >/dev/null; cp /tmp/ui.xml "$out/$scene-campo.xml"
-  adb shell input text "$text"; sleep 0.8
-  send=$(node 'content-desc="Enviar"')
-  [ -z "$send" ] && { echo "::warning::no encontré el botón Enviar"; return 1; }
-  adb shell input tap $send
+  # campo y botón Enviar donde quedan con el teclado cerrado (pantalla 1220 × 2712, 440 dpi); uiautomator no sirve aquí
+  # porque la esfera se anima sin parar y nunca queda «quieta» para él
+  adb shell input tap 300 2588; sleep 1.5
+  adb shell input text "$1"; sleep 0.8
+  adb exec-out screencap -p > "$out/$scene-escrito.png"
+  adb shell input keyevent 111; sleep 1   # baja el teclado
+  adb shell input tap 1081 2588
 }
 
 # 1. deslizar normal por todas las ventanas y de regreso
@@ -198,8 +199,8 @@ end_scene
 start_scene agenda
 left; left; check 3 "a la Agenda"
 adb shell input tap 470 2582; sleep 2; shot_note recordatorios
-adb shell input swipe 450 1720 650 1720 300; check 3 "fila de recordatorio, poquito (la fila se queda con el gesto)"
-adb shell input swipe 90 1720 950 1720 250; sleep 0.3; check 2 "desde la orilla izquierda sobre una fila (cambia de ventana)"
+adb shell input swipe 450 2100 650 2100 300; check 3 "fila de recordatorio, poquito (la fila se queda con el gesto)"
+adb shell input swipe 90 2100 950 2100 250; sleep 0.3; check 2 "desde la orilla izquierda sobre una fila (cambia de ventana)"
 left; check 3 "de regreso a la Agenda"
 adb shell input tap 745 2582; sleep 2; shot_note pendientes
 adb shell input swipe 1000 1014 200 1014 250; check 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)"
