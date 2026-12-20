@@ -26,7 +26,18 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
         orientation = LinearLayout.VERTICAL
         setPadding(0, ui.dp(8), 0, ui.dp(8))
     }
-    val scroll = ScrollView(ctx).apply {
+    /**
+     * 0.24.2: el chat baja con una animación propia, no con smoothScrollTo. Mientras ScrollView anima su propio desplazamiento,
+     * un dedo que toca la pantalla se vuelve suyo entero (también si va de lado) y no deja cambiar de ventana: mientras Aurora
+     * iba escribiendo su respuesta línea por línea, deslizar a otra ventana no hacía nada. Al tocar, la animación se detiene.
+     */
+    private var glide: ValueAnimator? = null
+    val scroll = object : ScrollView(ctx) {
+        override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) glide?.cancel()
+            return super.dispatchTouchEvent(ev)
+        }
+    }.apply {
         isVerticalScrollBarEnabled = false
         // 0.24.2: lo que sube se desvanece bajo el nombre de la ventana en lugar de cortarse en seco contra él
         isVerticalFadingEdgeEnabled = true
@@ -36,7 +47,22 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     }
 
     fun scrollToEnd() { scroll.post { scroll.scrollTo(0, column.bottom) } }   // después de medir lo recién agregado
-    private fun follow() { scroll.post { scroll.smoothScrollTo(0, column.bottom) } }
+    private fun follow() { scroll.post { glideToEnd() } }
+
+    /** Baja hasta el final en 250 ms (sin animaciones del sistema, de golpe). */
+    private fun glideToEnd() {
+        glide?.cancel()
+        val end = (column.height - (scroll.height - scroll.paddingTop - scroll.paddingBottom)).coerceAtLeast(0)
+        val from = scroll.scrollY
+        if (end == from) return
+        if (!ValueAnimator.areAnimatorsEnabled()) { scroll.scrollTo(0, end); return }
+        glide = ValueAnimator.ofInt(from, end).apply {
+            duration = 250
+            interpolator = android.view.animation.DecelerateInterpolator(1.5f)
+            addUpdateListener { scroll.scrollTo(0, it.animatedValue as Int) }
+            start()
+        }
+    }
 
     /** Tu mensaje sube desde la barra de entrada; debajo, una marca indica si llegó. */
     fun addUser(text: String): UserMsg {
@@ -163,7 +189,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     }
 
     /** Al cerrar la pantalla: nada queda corriendo atado a vistas que ya no existen. */
-    fun stop() { singing?.finish() }
+    fun stop() { singing?.finish(); glide?.cancel() }
 
     /** Pone una línea por renglón. Con animación, cada una se enciende a su tiempo; sin ella, todas quedan firmes. */
     private fun sing(tv: TextView, full: String, color: Int, animate: Boolean, reading: Boolean) {
@@ -196,6 +222,6 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
 
     /** Baja al final solo si ya estabas cerca: si subiste a leer algo, no te lo quita de enfrente. */
     private fun followIfNear() = scroll.post {
-        if (scroll.scrollY + scroll.height >= column.height - ui.dp(320)) scroll.smoothScrollTo(0, column.bottom)
+        if (scroll.scrollY + scroll.height >= column.height - ui.dp(320)) glideToEnd()
     }
 }

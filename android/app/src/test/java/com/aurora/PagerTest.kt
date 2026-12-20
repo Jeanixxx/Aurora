@@ -31,11 +31,12 @@ class PagerTest {
     private var downTime = 0L
     private val w get() = pager.width
 
-    private fun build(clickablePages: Boolean = false) {
+    private fun build(clickablePages: Boolean = false, chatPage: ((Activity) -> android.view.View)? = null) {
         val act = Robolectric.buildActivity(Activity::class.java).setup().get()
         field = EditText(act)
         val pages = (0 until 5).map { i ->
-            FrameLayout(act).apply {
+            if (i == 1 && chatPage != null) chatPage(act)
+            else FrameLayout(act).apply {
                 isClickable = clickablePages
                 if (i == 1) addView(field, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             }
@@ -179,5 +180,17 @@ class PagerTest {
         pager.goTo(0)   // cambia de idea a media animación (Aurora vuelve al chat, o tocas un punto)
         assertAt(0, "cambio de destino a media animación")
         assertEquals(listOf(4, 0), seen)
+    }
+
+    // «se atonta»: mientras el chat bajaba solo (Aurora escribiendo su respuesta), el ScrollView se quedaba con el dedo
+    @Test fun deslizarMientrasElChatVaBajandoCambiaDeVentana() {
+        lateinit var chat: ChatLog
+        build(chatPage = { act -> ChatLog(act, Ui(act)).also { chat = it }.scroll })
+        repeat(30) { chat.addUser("Mensaje número $it, para que el chat sea más alto que la pantalla") }
+        idle(1500)
+        chat.addUser("Uno más")   // el chat baja hasta el final
+        idle(20)                  // la bajada apenas empieza
+        drag(300f, 100f, 150)
+        assertAt(2, "deslizar mientras el chat baja")
     }
 }

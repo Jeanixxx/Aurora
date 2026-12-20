@@ -9,10 +9,16 @@ out="$1"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440
+adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)
+# el lanzador del emulador se traba y su aviso tapa a Aurora (y se come los toques): se apaga, como en emulador.sh
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
+sleep 20   # que el teléfono termine de arrancar
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell settings put secure show_ime_with_hard_keyboard 1   # que el teclado de verdad aparezca (cambia la altura)
 
-HUB_SHOW="¿Qué me escribieron?=today" python3 "$here/hub_falso.py" "$datos" 8765 2>"$out/hub.log" &
+export HUB_SHOW_FILE=/tmp/hub_show
+: > "$HUB_SHOW_FILE"
+python3 "$here/hub_falso.py" "$datos" 8765 2>"$out/hub.log" &
 hub=$!
 cat > /tmp/aurora.xml <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -199,6 +205,11 @@ end_scene
 # 6. Aurora abre una ventana sola (el hub de prueba contesta «¿Qué me escribieron?» abriendo Hoy) y a los 5.5 s vuelve al
 # chat, salvo que la toques. El atajo de la bienvenida lo envía (escribir con adb no siempre llega al campo).
 ask() { adb shell input tap 610 1491; }
+# 6a. deslizar mientras Aurora va escribiendo su respuesta línea por línea (el chat va bajando solo)
+fresh_app; start_scene escribe
+ask; sleep 2.4; go 2 "deslizar mientras Aurora escribe su respuesta" left 300
+end_scene
+echo "¿Qué me escribieron?=today" > "$HUB_SHOW_FILE"
 fresh_app; start_scene aurora
 ask; check 2 "Aurora abre Hoy" 3.5
 check 1 "vuelve sola al chat" 6

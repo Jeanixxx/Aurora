@@ -16,8 +16,16 @@ REPLIES = {
     "Hola Aurora": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?",
 }
 # para la prueba de navegación (navegacion.sh): Aurora abre una ventana sola, como cuando cambia algo
-# HUB_SHOW="texto=ventana" (solo navegacion.sh lo pone; las capturas de siempre no cambian)
-SHOWS = dict(p.split("=", 1) for p in os.environ.get("HUB_SHOW", "").split("|") if "=" in p)
+# Solo para navegacion.sh: en el archivo HUB_SHOW_FILE, líneas «texto=ventana» hacen que esa respuesta abra la ventana
+# (como cuando Aurora cambia algo). Sin la variable, las capturas de siempre no cambian.
+
+
+def shows():
+    path = os.environ.get("HUB_SHOW_FILE")
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
 
 
 class Hub(BaseHTTPRequestHandler):
@@ -46,10 +54,12 @@ class Hub(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b"{}"
         if self.path.split("?")[0] == "/utterance":
             text = json.loads(raw or b"{}").get("text", "")
-            time.sleep(1.2)
+            show = shows().get(text)
+            # con «show», después de 1.5 s: si llega antes, la app no se mueve porque acabas de tocar la pantalla
+            time.sleep(2.5 if show else 1.2)
             answer = {"reply": REPLIES.get(text, "Listo, señor.")}
-            if text in SHOWS:
-                answer["show"] = SHOWS[text]
+            if show:
+                answer["show"] = show
             return self.send(json.dumps(answer, ensure_ascii=False))
         self.send('{"ok": true}')
 
