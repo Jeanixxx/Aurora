@@ -33,7 +33,7 @@ jobs:
           if [ -z "${{ vars.EUREKA_SHA256 }}" ]; then
             echo "::warning::Sin la variable EUREKA_SHA256: Aurora no confiará en Eureka (ni captura ni conversación)."
           fi
-          gradle testDebugUnitTest assembleRelease --no-daemon -PeurekaSha256="${{ vars.EUREKA_SHA256 }}"
+          bash capturas/reintentar.sh testDebugUnitTest assembleRelease --no-daemon -PeurekaSha256="${{ vars.EUREKA_SHA256 }}"
       - uses: actions/upload-artifact@v4
         with:
           name: aurora-apk
