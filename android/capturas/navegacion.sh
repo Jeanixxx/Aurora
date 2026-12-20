@@ -75,6 +75,25 @@ check() {
   echo "$scene $step ($note): esperaba ${names[$want]}, quedó $got scrollX=$scroll mitad=$half -> $verdict"
 }
 
+# centro de un elemento por su descripción o su clase (uiautomator), p. ej. node 'content-desc="Enviar"'
+node() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > /tmp/ui.xml
+  python3 - "$1" <<'PY2'
+import re, sys
+want = sys.argv[1]
+xml = open("/tmp/ui.xml", encoding="utf-8", errors="replace").read()
+for m in re.finditer(r"<node [^>]*>", xml):
+    n = m.group(0)
+    if want in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if b:
+            x1, y1, x2, y2 = map(int, b.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            break
+PY2
+}
+
 shot_note() { adb exec-out screencap -p > "$out/$scene-$1.png"; }
 
 start_scene() {
@@ -100,14 +119,15 @@ end_scene() {
 }
 
 type_and_send() {
-  # como emulador.sh: ubicar el botón con el teclado cerrado, escribir, cerrar el teclado y tocar el botón
-  local text="$1" send; send=$(send_button)
-  [ -z "$send" ] && { echo "::warning::no encontré el botón de enviar"; return 1; }
-  set -- $send
-  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1.5
-  adb shell input text "$text"; sleep 0.5
-  adb shell input keyevent 111; sleep 1
-  adb shell input tap "$1" "$2"
+  local text="$1" field send
+  field=$(node 'class="android.widget.EditText"')
+  [ -z "$field" ] && { echo "::warning::no encontré el campo de escribir"; return 1; }
+  adb shell input tap $field; sleep 1.5
+  node 'zzz-solo-guardar' >/dev/null; cp /tmp/ui.xml "$out/$scene-campo.xml"
+  adb shell input text "$text"; sleep 0.8
+  send=$(node 'content-desc="Enviar"')
+  [ -z "$send" ] && { echo "::warning::no encontré el botón Enviar"; return 1; }
+  adb shell input tap $send
 }
 
 # 1. deslizar normal por todas las ventanas y de regreso
@@ -133,15 +153,16 @@ end_scene
 
 # 3. golpes rápidos seguidos (sin esperar a que termine la animación)
 start_scene rapidos
-left 120; left 120; check 3 "dos rápidos a la izquierda"
-right 120; right 120; right 120; check 0 "tres rápidos a la derecha"
-left 100; left 100; left 100; left 100; check 4 "cuatro rápidos a la izquierda"
+# (160 ms: con menos, el emulador cargado a veces entrega el toque sin ningún movimiento intermedio)
+left 160; left 160; check 3 "dos rápidos a la izquierda"
+right 160; right 160; right 160; check 0 "tres rápidos a la derecha"
+left 160; left 160; left 160; left 160; check 4 "cuatro rápidos a la izquierda"
 end_scene
 
 # 4. un segundo deslizamiento lento empezado durante la animación del primero
 start_scene encima
-left 120; swipe 800 450 500; check 3 "lento encima de la animación"
-right 120; adb shell input swipe 600 1450 601 1450 60; check 2 "toque encima de la animación"
+left 160; swipe 800 450 500; check 3 "lento encima de la animación"
+right 160; adb shell input swipe 600 1450 601 1450 60; check 2 "toque encima de la animación"
 end_scene
 
 # 5. con el teclado abierto (al cambiar de ventana se esconde y la pantalla cambia de alto)
@@ -149,6 +170,8 @@ start_scene teclado
 send=$(send_button); set -- $send
 adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 2
 adb exec-out screencap -p > "$out/teclado-abierto.png"
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$out/teclado-abierto.xml"
+adb shell dumpsys input_method | grep -E "mServedView|mCurrentFocus|mInputShown" | head -5
 left;  check 2 "izquierda con teclado"
 left;  check 3 "a la Agenda"
 left;  check 4 "izquierda"
@@ -170,15 +193,15 @@ sleep 3.2; left; check 3 "deslizar a la Agenda mientras está abierta"
 check 3 "no la regresa al chat" 6
 end_scene
 
-# 7. dentro de la Agenda. El deslizador va de x=55 a x=1165 (márgenes de 20 dp); barra inferior a y≈2472 (emulador con
-# barra de estado y de navegación de 3 botones). Recordatorios: filas que se deslizan (Hecho / Borrar).
+# 7. dentro de la Agenda. El deslizador va de x=55 a x=1165 (márgenes de 20 dp); barra inferior a y≈2582 (emulador con
+# navegación por gestos). Recordatorios: filas que se deslizan (Hecho / Borrar).
 start_scene agenda
 left; left; check 3 "a la Agenda"
-adb shell input tap 468 2472; sleep 2; shot_note recordatorios
+adb shell input tap 470 2582; sleep 2; shot_note recordatorios
 adb shell input swipe 450 1720 650 1720 300; check 3 "fila de recordatorio, poquito (la fila se queda con el gesto)"
 adb shell input swipe 90 1720 950 1720 250; sleep 0.3; check 2 "desde la orilla izquierda sobre una fila (cambia de ventana)"
 left; check 3 "de regreso a la Agenda"
-adb shell input tap 744 2472; sleep 2; shot_note pendientes
+adb shell input tap 745 2582; sleep 2; shot_note pendientes
 adb shell input swipe 1000 1014 200 1014 250; check 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)"
 right; check 3 "de regreso"
 adb shell input tap 880 654; sleep 2; shot_note tablero
