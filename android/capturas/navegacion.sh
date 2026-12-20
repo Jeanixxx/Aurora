@@ -75,6 +75,8 @@ check() {
   echo "$scene $step ($note): esperaba ${names[$want]}, quedó $got scrollX=$scroll mitad=$half -> $verdict"
 }
 
+shot_note() { adb exec-out screencap -p > "$out/$scene-$1.png"; }
+
 start_scene() {
   scene="$1"; step=0; seen=0
   adb shell am force-stop com.aurora
@@ -98,14 +100,13 @@ end_scene() {
 }
 
 type_and_send() {
+  # como emulador.sh: ubicar el botón con el teclado cerrado, escribir, cerrar el teclado y tocar el botón
   local text="$1" send; send=$(send_button)
   [ -z "$send" ] && { echo "::warning::no encontré el botón de enviar"; return 1; }
   set -- $send
   adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1.5
   adb shell input text "$text"; sleep 0.5
-  send=$(send_button)
-  [ -z "$send" ] && { echo "::warning::no encontré el botón de enviar con el teclado abierto"; return 1; }
-  set -- $send
+  adb shell input keyevent 111; sleep 1
   adb shell input tap "$1" "$2"
 }
 
@@ -169,14 +170,21 @@ sleep 3.2; left; check 3 "deslizar a la Agenda mientras está abierta"
 check 3 "no la regresa al chat" 6
 end_scene
 
-# 7. dentro de la Agenda: en medio y desde el borde
+# 7. dentro de la Agenda. El deslizador va de x=55 a x=1165 (márgenes de 20 dp); barra inferior a y≈2472 (emulador con
+# barra de estado y de navegación de 3 botones). Recordatorios: filas que se deslizan (Hecho / Borrar).
 start_scene agenda
 left; left; check 3 "a la Agenda"
-swipe 610 1000 300; check 3 "en medio a la izquierda (no cambia de ventana)"
-right; check 2 "derecha"
-left; check 3 "izquierda"
-swipe 1180 300 250; check 4 "desde el borde derecho"
-swipe 40 900 250; check 3 "desde el borde izquierdo"
+adb shell input tap 468 2472; sleep 2; shot_note recordatorios
+adb shell input swipe 450 1720 650 1720 300; check 3 "fila de recordatorio, poquito (la fila se queda con el gesto)"
+adb shell input swipe 90 1720 950 1720 250; sleep 0.3; check 2 "desde la orilla izquierda sobre una fila (cambia de ventana)"
+left; check 3 "de regreso a la Agenda"
+adb shell input tap 744 2472; sleep 2; shot_note pendientes
+adb shell input swipe 1000 1014 200 1014 250; check 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)"
+right; check 3 "de regreso"
+adb shell input tap 880 654; sleep 2; shot_note tablero
+adb shell input swipe 1000 1500 200 1500 300; check 3 "tablero: mueve las columnas"
+adb shell input swipe 1000 1500 200 1500 300; check 3 "tablero: más columnas"
+adb shell input swipe 1000 1500 200 1500 300; adb shell input swipe 1000 1500 200 1500 300; check 4 "tablero al final: cambia de ventana"
 end_scene
 
 kill $hub 2>/dev/null

@@ -340,8 +340,8 @@ class TabIcon(ctx: Context, private val kit: Kit, private val kind: Int) : View(
 /**
  * Fila que se desliza: a la derecha marca hecho, a la izquierda borra (umbral 90 dp, con el fondo menta o rosa detrás).
  * Para no pelear con el deslizador de ventanas: al tocarla se queda con el gesto y lo suelta si el dedo va más vertical
- * que horizontal (así la lista sigue desplazándose). Un toque que empieza en el borde de la pantalla no se toma: ese es
- * para cambiar de ventana. Siempre hay alternativa por toque (abrir la fila y elegir).
+ * que horizontal (así la lista sigue desplazándose). Un toque que empieza cerca del borde de la pantalla (56 dp) no se toma:
+ * ese es para cambiar de ventana. Siempre hay alternativa por toque (abrir la fila y elegir).
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class SwipeRow(ctx: Context, private val kit: Kit, val front: View, private val onRight: (() -> Unit)?, private val onLeft: (() -> Unit)?,
@@ -354,7 +354,9 @@ class SwipeRow(ctx: Context, private val kit: Kit, val front: View, private val 
     private val rightText = kit.text(leftLabel, 14f, Palette.onAccent, bold = true).apply { gravity = Gravity.END }
     private var downX = 0f; private var downY = 0f; private var swiping = false; private var tracking = false
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private val edge = kit.dp(24)
+    // 0.24.2: 56 dp desde la orilla de la pantalla (antes 24, que quedaba casi todo en el margen de la app o en el gesto
+    // «Atrás» del sistema): un deslizamiento que empieza ahí cambia de ventana en lugar de mover la fila
+    private val edge = kit.dp(56)
     private val doneBack = kit.surface(12, Palette.mint)
     private val deleteBack = kit.surface(12, Palette.rose)
 
