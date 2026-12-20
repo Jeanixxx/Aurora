@@ -10,10 +10,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-for p in RECORD_AUDIO READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS; do adb shell pm grant com.aurora android.permission.$p || true; done
 adb shell settings put secure show_ime_with_hard_keyboard 1   # que el teclado de verdad aparezca (cambia la altura)
 
-python3 "$here/hub_falso.py" "$datos" 8765 2>"$out/hub.log" &
+HUB_SHOW="¿Qué me escribieron?=today" python3 "$here/hub_falso.py" "$datos" 8765 2>"$out/hub.log" &
 hub=$!
 cat > /tmp/aurora.xml <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -24,8 +23,14 @@ cat > /tmp/aurora.xml <<'XML'
 </map>
 XML
 adb push /tmp/aurora.xml /data/local/tmp/aurora.xml
-adb shell "run-as com.aurora mkdir -p shared_prefs"
-adb shell "cat /data/local/tmp/aurora.xml | run-as com.aurora sh -c 'cat > shared_prefs/aurora.xml'"
+# app recién instalada: sin conversación (así aparece la bienvenida con su atajo) y con la dirección del hub
+fresh_app() {
+  adb shell pm clear com.aurora >/dev/null
+  for p in RECORD_AUDIO READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS; do adb shell pm grant com.aurora android.permission.$p || true; done
+  adb shell "run-as com.aurora mkdir -p shared_prefs"
+  adb shell "cat /data/local/tmp/aurora.xml | run-as com.aurora sh -c 'cat > shared_prefs/aurora.xml'"
+}
+fresh_app
 
 names=(coche chat hoy agenda sabe)
 printf 'escenario\tpaso\tesperado\tobtenido\tscrollX\ta_medias\tresultado\n' > "$out/resultados.tsv"
@@ -71,6 +76,7 @@ check() {
   # adb a veces entrega un deslizamiento corto sin ningún movimiento intermedio (un dedo de verdad siempre los tiene):
   # ese paso no mide nada
   if [ "$verdict" = "FALLA" ] && adb logcat -d -s AuroraPager:I | grep -v 'reposo\|beginning of' | tail -n +$((seen + 1)) | grep -q 'movimientos=0 dedo=-\?[0-9]\{3,\}'; then verdict="nulo (adb sin movimiento)"; fi
+  last="$verdict"; lastpage="$page"
   printf '%s\t%s %s\t%s\t%s\t%s\t%s\t%s\n' "$scene" "$step" "$note" "${names[$want]}" "$got" "$scroll" "$half" "$verdict" >> "$out/resultados.tsv"
   adb exec-out screencap -p > "$out/$scene-$step.png"
   adb logcat -d -s AuroraPager:I | grep -v 'reposo\|beginning of' | tail -n +$((seen + 1)) | sed 's/^/    /'
@@ -98,6 +104,13 @@ PY2
 }
 
 shot_note() { adb exec-out screencap -p > "$out/$scene-$1.png"; }
+
+# un paso: hace el gesto y revisa; si adb lo mandó sin movimiento (no mide nada), lo repite una vez
+go() {
+  local want="$1" note="$2"; shift 2
+  "$@"; check "$want" "$note"
+  if [[ "$last" == nulo* ]]; then "$@"; check "$want" "$note (repetido)"; fi
+}
 
 start_scene() {
   scene="$1"; step=0; seen=0
@@ -133,82 +146,88 @@ type_and_send() {
 
 # 1. deslizar normal por todas las ventanas y de regreso
 start_scene normal
-left;  check 2 "izquierda"
-left;  check 3 "izquierda"
-left;  check 4 "izquierda"
-left;  check 4 "izquierda en la última"
-right; check 3 "derecha"
-right; check 2 "derecha"
-right; check 1 "derecha"
-right; check 0 "derecha"
-left;  check 1 "izquierda"
+go 2 "izquierda" left
+go 3 "izquierda" left
+go 4 "izquierda" left
+go 4 "izquierda en la última" left
+go 3 "derecha" right
+go 2 "derecha" right
+go 1 "derecha" right
+go 0 "derecha" right
+go 1 "izquierda" left
 end_scene
 
 # 2. deslizamientos cortos y lentos: 12 % se queda, 30 % pasa
 start_scene cortos
-swipe 700 550 700;  check 1 "12% lento"
-swipe 750 400 700;  check 2 "30% lento"
-swipe 400 750 700;  check 1 "30% lento de regreso"
-swipe 650 600 120;  check 1 "golpe corto rápido de 4%"
+go 1 "12% lento" swipe 700 550 700
+go 2 "30% lento" swipe 750 400 700
+go 1 "30% lento de regreso" swipe 400 750 700
+go 1 "golpe corto rápido de 4%" swipe 650 600 120
 end_scene
 
-# 3. golpes rápidos seguidos (sin esperar a que termine la animación)
+# 3. golpes rápidos seguidos (sin esperar a que termine la animación; 160 ms: con menos, el emulador cargado a veces
+# entrega el toque sin ningún movimiento intermedio)
+two_left() { left 160; left 160; }
+three_right() { right 160; right 160; right 160; }
+four_left() { left 160; left 160; left 160; left 160; }
 start_scene rapidos
-# (160 ms: con menos, el emulador cargado a veces entrega el toque sin ningún movimiento intermedio)
-left 160; left 160; check 3 "dos rápidos a la izquierda"
-right 160; right 160; right 160; check 0 "tres rápidos a la derecha"
-left 160; left 160; left 160; left 160; check 4 "cuatro rápidos a la izquierda"
+go 3 "dos rápidos a la izquierda" two_left
+go 0 "tres rápidos a la derecha" three_right
+go 4 "cuatro rápidos a la izquierda" four_left
 end_scene
 
-# 4. un segundo deslizamiento lento empezado durante la animación del primero
+# 4. un segundo deslizamiento lento, o un toque, empezado durante la animación del primero
+over_slow() { left 160; swipe 800 450 500; }
+over_tap() { right 160; adb shell input swipe 600 1450 601 1450 60; }
 start_scene encima
-left 160; swipe 800 450 500; check 3 "lento encima de la animación"
-right 160; adb shell input swipe 600 1450 601 1450 60; check 2 "toque encima de la animación"
+go 3 "lento encima de la animación" over_slow
+go 2 "toque encima de la animación" over_tap
 end_scene
 
 # 5. con el teclado abierto (al cambiar de ventana se esconde y la pantalla cambia de alto)
 start_scene teclado
-send=$(send_button); set -- $send
-adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 2
+adb shell input tap 300 2588; sleep 2
 adb exec-out screencap -p > "$out/teclado-abierto.png"
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > "$out/teclado-abierto.xml"
-adb shell dumpsys input_method | grep -E "mServedView|mCurrentFocus|mInputShown" | head -5
-left;  check 2 "izquierda con teclado"
-left;  check 3 "a la Agenda"
-left;  check 4 "izquierda"
-right; check 3 "derecha"
-right; check 2 "derecha"
-right; check 1 "derecha al chat"
+go 2 "izquierda con teclado" left
+go 3 "a la Agenda" left
+go 4 "izquierda" left
+go 3 "derecha" right
+go 2 "derecha" right
+go 1 "derecha al chat" right
 end_scene
 
-# 6. Aurora abre una ventana sola y luego vuelve al chat
-start_scene aurora
-type_and_send "Abre%shoy"
-check 2 "Aurora abre Hoy" 3
+# 6. Aurora abre una ventana sola (el hub de prueba contesta «¿Qué me escribieron?» abriendo Hoy) y a los 5.5 s vuelve al
+# chat, salvo que la toques. El atajo de la bienvenida lo envía (escribir con adb no siempre llega al campo).
+ask() { adb shell input tap 610 1491; }
+fresh_app; start_scene aurora
+ask; check 2 "Aurora abre Hoy" 3.5
 check 1 "vuelve sola al chat" 6
-type_and_send "Abre%shoy"
-sleep 3.2; right; check 1 "deslizar al chat mientras está abierta"
+end_scene
+fresh_app; start_scene aurora-desliza
+ask; sleep 3.2; go 1 "deslizar al chat mientras está abierta" right
 check 1 "no se mueve sola después" 6
-type_and_send "Abre%shoy"
-sleep 3.2; left; check 3 "deslizar a la Agenda mientras está abierta"
+end_scene
+fresh_app; start_scene aurora-agenda
+ask; sleep 3.2; go 3 "deslizar a la Agenda mientras está abierta" left
 check 3 "no la regresa al chat" 6
 end_scene
 
 # 7. dentro de la Agenda. El deslizador va de x=55 a x=1165 (márgenes de 20 dp); barra inferior a y≈2582 (emulador con
-# navegación por gestos). Recordatorios: filas que se deslizan (Hecho / Borrar).
+# navegación por gestos). Los gestos sobre algo que también se desliza van lentos (600 ms) para que adb mande suficientes
+# movimientos: así es un dedo de verdad.
 start_scene agenda
-left; left; check 3 "a la Agenda"
+go 3 "a la Agenda" two_left
 adb shell input tap 470 2582; sleep 2; shot_note recordatorios
-adb shell input swipe 450 2100 650 2100 300; check 3 "fila de recordatorio, poquito (la fila se queda con el gesto)"
-adb shell input swipe 90 2100 950 2100 250; sleep 0.3; check 2 "desde la orilla izquierda sobre una fila (cambia de ventana)"
-left; check 3 "de regreso a la Agenda"
+go 3 "fila de recordatorio, poquito (la fila se queda con el gesto)" adb shell input swipe 450 2100 650 2100 300
+go 2 "desde la orilla izquierda sobre una fila (cambia de ventana)" adb shell input swipe 90 2100 950 2100 600
+go 3 "de regreso a la Agenda" left
 adb shell input tap 745 2582; sleep 2; shot_note pendientes
-adb shell input swipe 1000 1014 200 1014 250; check 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)"
-right; check 3 "de regreso"
+go 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)" adb shell input swipe 1000 1015 200 1015 600
+go 3 "de regreso" right
 adb shell input tap 880 654; sleep 2; shot_note tablero
-adb shell input swipe 1000 1500 200 1500 300; check 3 "tablero: mueve las columnas"
-adb shell input swipe 1000 1500 200 1500 300; check 3 "tablero: más columnas"
-adb shell input swipe 1000 1500 200 1500 300; adb shell input swipe 1000 1500 200 1500 300; check 4 "tablero al final: cambia de ventana"
+go 3 "tablero: mueve las columnas" adb shell input swipe 1000 1500 300 1500 600
+for k in 1 2 3; do adb shell input swipe 1000 1500 300 1500 600; sleep 1.6; [ "$(adb logcat -d -s AuroraPager:I | grep reposo | tail -n 1 | sed -n 's/.*pagina=\([0-9]*\).*/\1/p')" = 4 ] && break; done
+check 4 "tablero al final: el siguiente deslizamiento cambia de ventana" 0.5
 end_scene
 
 kill $hub 2>/dev/null

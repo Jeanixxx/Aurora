@@ -12,10 +12,12 @@ folder, port = sys.argv[1], int(sys.argv[2])
 FILES = {"/board": "board", "/notes": "notes", "/today": "today", "/learned": "learned", "/connectors": "connectors",
          "/contacts/priority": "priority"}
 REPLIES = {
+    "¿Qué me escribieron?": "Mamá pregunta si viene a comer el domingo.\nAna le mandó las fotos.\nY del trabajo: mañana llega el técnico a las 9.",
     "Hola Aurora": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?",
 }
 # para la prueba de navegación (navegacion.sh): Aurora abre una ventana sola, como cuando cambia algo
-SHOWS = {"Abre hoy": "today"}
+# HUB_SHOW="texto=ventana" (solo navegacion.sh lo pone; las capturas de siempre no cambian)
+SHOWS = dict(p.split("=", 1) for p in os.environ.get("HUB_SHOW", "").split("|") if "=" in p)
 
 
 class Hub(BaseHTTPRequestHandler):
