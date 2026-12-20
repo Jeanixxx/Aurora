@@ -61,11 +61,13 @@ for i in $(seq 1 30); do [ -n "$(send_button)" ] && break; sleep 2; done
 sleep 2
 shot chat-inicio
 send=$(send_button)
-# si al abrir quedó «Modo coche» a la vista con los puntos en «Chat», dos deslizamientos lo acomodan
-for i in 1 2 3; do
+# Si al abrir quedó «Modo coche» a la vista con los puntos en «Chat» (pasa a veces; ver docs/capturas.md), tocar el
+# punto del Chat lo acomoda. Es el segundo punto de arriba: a 1220 × 2712 y 440 dpi queda cerca de (520, 335).
+for i in 1 2; do
   [ -n "$send" ] && break
-  echo "::warning::El chat no está a la vista; deslizo para acomodarlo"
-  swipe_left; send=$(send_button)
+  echo "::warning::Al abrir se ve otra ventana aunque los puntos dicen Chat; toco el punto del Chat"
+  shot al-abrir-ventana-cruzada
+  adb shell input tap 520 335; sleep 2; send=$(send_button)
 done
 if [ -n "$send" ]; then
   set -- $send
