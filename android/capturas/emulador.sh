@@ -58,6 +58,12 @@ for i in $(seq 1 30); do [ -n "$(send_button)" ] && break; sleep 2; done
 sleep 2
 shot chat-inicio
 send=$(send_button)
+# si al abrir quedó «Modo coche» a la vista con los puntos en «Chat», dos deslizamientos lo acomodan
+for i in 1 2 3; do
+  [ -n "$send" ] && break
+  echo "::warning::El chat no está a la vista; deslizo para acomodarlo"
+  swipe_left; send=$(send_button)
+done
 if [ -n "$send" ]; then
   set -- $send
   adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1   # el campo de texto, a la izquierda del botón

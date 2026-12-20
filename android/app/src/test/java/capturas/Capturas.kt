@@ -45,6 +45,19 @@ class Capturas : Camara() {
 
     private fun page(i: Int) { pager.goTo(i, smooth = false); advance(700) }
 
+    /**
+     * Al abrir, la app a veces queda mostrando «Modo coche» aunque los puntos digan «Chat» (el deslizador se acomoda antes
+     * de medir sus ventanas). Si pasa, se guarda como prueba y se acomoda, para que las demás capturas salgan bien.
+     */
+    private fun checkPager(group: String) {
+        if (pager.width > 0 && pager.scrollX != pager.index * pager.width) {
+            System.err.println("Al abrir, el deslizador muestra otra ventana: scrollX=${pager.scrollX}, ventana ${pager.index}, ancho ${pager.width}")
+            shot("al-abrir-ventana-cruzada", "Al abrir: se ve Modo coche aunque los puntos dicen Chat (pasa a veces)", group)
+            pager.goTo(pager.index, smooth = false)
+            advance(500)
+        }
+    }
+
     /** Como en el teléfono, la respuesta tarda un poco (si llegara en el mismo instante, el subtítulo se quedaría en «Pensando»). */
     private fun say(text: String) { call("send", text, false); advance(400); waitNet(); advance(7000) }
 
@@ -59,6 +72,7 @@ class Capturas : Camara() {
         hub.replies["Borra la nota del garrafón"] = """{"reply": "¿Borro la nota «Garrafón: pedir 2 el jueves»?", "confirm": true, "awaiting": true}"""
 
         val chat = "Chat"
+        checkPager(chat)
         step("chat al abrir") { shot("chat-inicio", "Chat al abrir, sin mensajes (la esfera grande y los atajos)", chat) }
         step("conversación") {
             say("¿Qué tengo hoy?")
@@ -232,6 +246,7 @@ class Capturas : Camara() {
         open(dia = false, firstOfDay = true)
         // la entrada completa empieza en onCreate: se graba desde ya, sin esperar a la red
         val root = field<android.widget.FrameLayout>("root")
+        var fit: () -> Unit = {}
         val kids = (0 until root.childCount).map { root.getChildAt(it) }
         println("Raíz al abrir: " + kids.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height}, a=${it.alpha}, v=${it.visibility}, «${it.contentDescription ?: ""}»)" })
         println("splash_day = " + act.getSharedPreferences("aurora", android.content.Context.MODE_PRIVATE).getString("splash_day", "(nada)"))
@@ -252,8 +267,19 @@ class Capturas : Camara() {
             })
             println("Reloj al poner la entrada: ${android.os.SystemClock.uptimeMillis()} ms; animaciones: ${android.animation.ValueAnimator.areAnimatorsEnabled()}")
             com.aurora.Splash(act, com.aurora.Ui(act)).play(host)
+            fit = {
+                val w = root.rootView.width; val h = root.rootView.height
+                host.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+                host.layout(0, 0, w, h)
+            }
         }
-        record("entrada", "Entrada de la app (primera vez del día)", 4600)
+        record("entrada", "Entrada de la app (primera vez del día)", 4600, during = { t ->
+            fit()
+            if (t == 200L) println("Capa de la entrada a los 200 ms: " + (act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                .let { c -> (0 until c.childCount).map { c.getChildAt(it) }.joinToString { "${it.javaClass.simpleName}(${it.width}x${it.height})" } }))
+        })
+        checkPager("Animaciones")
         waitNet(); advance(1500)
         hub.replies["Hola Aurora"] = """{"reply": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?"}"""
         step("respuesta") {
