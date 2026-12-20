@@ -30,7 +30,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     private val trace = ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val idle = Runnable {
         val w = width.takeIf { it > 0 } ?: return@Runnable
-        android.util.Log.i("AuroraPager", "reposo index=$index scrollX=$scrollX w=$w pagina=${scrollX / w} mitad=${scrollX % w != 0}")
+        android.util.Log.i("AuroraPager", "reposo index=$index scrollX=$scrollX w=$w pagina=${(scrollX + w / 2) / w} mitad=${scrollX % w != 0}")
     }
     private fun log(msg: String) { if (trace) android.util.Log.i("AuroraPager", msg) }
 
@@ -57,8 +57,17 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
         post { scrollTo(index * width, 0) }
     }
 
+    private var traceMoves = 0
+    private var traceX = 0f
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         lastTouch = System.currentTimeMillis()
+        if (trace) when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { traceMoves = 0; traceX = ev.x }
+            MotionEvent.ACTION_MOVE -> traceMoves++
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                log("gesto ${if (ev.actionMasked == MotionEvent.ACTION_UP) "soltó" else "cancelado"} movimientos=$traceMoves dedo=${(traceX - ev.x).toInt()} scrollX=$scrollX")
+        }
         return super.dispatchTouchEvent(ev)
     }
 

@@ -4,7 +4,7 @@
 # Después de cada paso lee dónde quedó el deslizador (logcat «AuroraPager», solo en el APK de prueba) y guarda la pantalla.
 # Deja resultados.tsv (paso, esperado, obtenido, a medias), un video por escenario y los registros.
 # Uso: navegacion.sh <salida> <datos de muestra>
-set -uo pipefail
+set -o pipefail
 out="$1"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
@@ -29,7 +29,7 @@ adb shell "cat /data/local/tmp/aurora.xml | run-as com.aurora sh -c 'cat > share
 
 names=(coche chat hoy agenda sabe)
 printf 'escenario\tpaso\tesperado\tobtenido\tscrollX\ta_medias\tresultado\n' > "$out/resultados.tsv"
-scene=""; step=0
+scene=""; step=0; seen=0
 
 send_button() {
   adb exec-out screencap -p > /tmp/now.png
@@ -70,19 +70,22 @@ check() {
   [ "$half" = "true" ] && verdict="FALLA"
   printf '%s\t%s %s\t%s\t%s\t%s\t%s\t%s\n' "$scene" "$step" "$note" "${names[$want]}" "$got" "$scroll" "$half" "$verdict" >> "$out/resultados.tsv"
   adb exec-out screencap -p > "$out/$scene-$step.png"
+  adb logcat -d -s AuroraPager:I | grep -v 'reposo\|beginning of' | tail -n +$((seen + 1)) | sed 's/^/    /'
+  seen=$(adb logcat -d -s AuroraPager:I | grep -vc 'reposo\|beginning of')
   echo "$scene $step ($note): esperaba ${names[$want]}, quedó $got scrollX=$scroll mitad=$half -> $verdict"
 }
 
 start_scene() {
-  scene="$1"; step=0
+  scene="$1"; step=0; seen=0
   adb shell am force-stop com.aurora
   adb logcat -c
   adb shell am start -n com.aurora/.MainActivity >/dev/null
   for i in $(seq 1 40); do [ -n "$(send_button)" ] && break; sleep 2; done
   sleep 2
+  adb exec-out screencap -p > "$out/$scene-0.png"
   adb shell screenrecord --size 608x1352 --bit-rate 4000000 --time-limit 170 "/sdcard/$scene.mp4" &
   rec=$!
-  sleep 1
+  sleep 3   # el grabador arranca pesado en el emulador; sin esto los primeros toques llegan sin movimiento
 }
 
 end_scene() {
@@ -95,12 +98,14 @@ end_scene() {
 }
 
 type_and_send() {
-  local send; send=$(send_button)
+  local text="$1" send; send=$(send_button)
   [ -z "$send" ] && { echo "::warning::no encontré el botón de enviar"; return 1; }
   set -- $send
   adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1.5
-  adb shell input text "$3"; sleep 0.5
-  send=$(send_button); set -- $send
+  adb shell input text "$text"; sleep 0.5
+  send=$(send_button)
+  [ -z "$send" ] && { echo "::warning::no encontré el botón de enviar con el teclado abierto"; return 1; }
+  set -- $send
   adb shell input tap "$1" "$2"
 }
 
