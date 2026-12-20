@@ -187,9 +187,8 @@ open class Camara {
         FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun grab(): Bitmap {
+    private fun grab(v: View = root): Bitmap {
         looper.idle()
-        val v = root
         val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(bmp))
         return bmp
@@ -236,7 +235,8 @@ open class Camara {
      * Graba [ms] milisegundos, un cuadro cada [step] ms, a la mitad del tamaño (para que el GIF no pese tanto).
      * [during] corre antes de cada cuadro con el tiempo transcurrido (para mover algo a mano, p. ej. el nivel de la voz).
      */
-    fun record(name: String, title: String, ms: Long, step: Long = 50, start: () -> Unit = {}, during: (Long) -> Unit = {}) {
+    fun record(name: String, title: String, ms: Long, step: Long = 50, start: () -> Unit = {}, during: (Long) -> Unit = {},
+               target: () -> View = { root }) {
         val dir = "animaciones/$name"
         File(out, dir).deleteRecursively()
         start()
@@ -244,7 +244,7 @@ open class Camara {
         var n = 0
         while (t <= ms) {
             during(t)
-            val full = grab()
+            val full = grab(target())
             val small = Bitmap.createScaledBitmap(full, full.width / 2, full.height / 2, true)
             write(small, "$dir/f%04d.png".format(n++))
             full.recycle(); small.recycle()

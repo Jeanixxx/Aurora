@@ -6,6 +6,8 @@ out="$1"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440   # la pantalla de 1220 × 2712 la da el emulador (-skin)
+adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)
+sleep 20   # que el teléfono termine de arrancar antes de abrir Aurora
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 for p in RECORD_AUDIO READ_CALENDAR WRITE_CALENDAR POST_NOTIFICATIONS; do adb shell pm grant com.aurora android.permission.$p || true; done
 
@@ -66,7 +68,8 @@ for i in 1 2 3; do
 done
 if [ -n "$send" ]; then
   set -- $send
-  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1   # el campo de texto, a la izquierda del botón
+  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 2   # el campo de texto, a la izquierda del botón
+  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 1   # otra vez, por si la primera cerró un aviso del sistema
   adb shell input text "Hola%sAurora"; sleep 1
   shot chat-escribiendo
   adb shell input keyevent 111; sleep 1   # baja el teclado: el botón vuelve a su lugar
