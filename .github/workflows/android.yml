@@ -65,6 +65,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
       - name: Dibujar las pantallas (Robolectric)
         working-directory: android
         run: bash capturas/reintentar.sh testDebugUnitTest -Pcapturas -PcapturasDir="$GITHUB_WORKSPACE/capturas-out" --no-daemon
@@ -93,6 +94,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
       - run: pip install -q pillow   # para ubicar el botón de enviar en la captura del emulador
       - name: APK de prueba y datos de muestra
         working-directory: android

@@ -57,10 +57,6 @@ sleep 3; shot entrada-2
 for i in $(seq 1 30); do [ -n "$(send_button)" ] && break; sleep 2; done
 sleep 2
 shot chat-inicio
-swipe_left; shot hoy
-swipe_left; shot agenda
-swipe_left; shot lo-que-se-de-ti
-swipe_right; swipe_right; swipe_right
 send=$(send_button)
 if [ -n "$send" ]; then
   set -- $send
@@ -74,7 +70,10 @@ if [ -n "$send" ]; then
 else
   echo "::warning::No encontré el botón de enviar en la pantalla del emulador"
 fi
-swipe_right; shot coche
+swipe_left; shot hoy
+swipe_left; shot agenda
+swipe_left; shot lo-que-se-de-ti
+swipe_right; swipe_right; swipe_right; swipe_right; shot coche
 wait $rec
 adb pull /sdcard/aurora.mp4 "$out/aurora.mp4"
 kill $hub 2>/dev/null
