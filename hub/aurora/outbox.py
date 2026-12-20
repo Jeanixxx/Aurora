@@ -31,6 +31,8 @@ class Outbox:
         self._born: dict[str, float] = {}
         self._delivery: dict[str, object] = {}   # qué hacer cuando el teléfono recoja la orden
         self._lock = threading.Condition()   # candado y, a la vez, aviso de «hay una orden»
+        # 0.25: órdenes ya mandadas que el teléfono aún no confirma haber recibido (solo con la app que manda «ack»)
+        self._inflight: dict[str, tuple[dict, float]] = {}
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
 
@@ -39,7 +41,7 @@ class Outbox:
         with self._lock:
             now = self._clock()
             for old in [c for c, t in self._born.items() if now - t > self.KEEP]:
-                self._born.pop(old); self._events.pop(old, None); self._results.pop(old, None)
+                self._born.pop(old); self._events.pop(old, None); self._results.pop(old, None); self._inflight.pop(old, None)
             self._born[cid] = now
             self._events[cid] = threading.Event()
             self._q.append(({**cmd, "id": cid}, self._clock()))
@@ -51,8 +53,25 @@ class Outbox:
             self._lock.notify_all()
         return cid
 
-    def pop_all(self, wait: float = 0) -> list[dict]:
-        """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato."""
+    def pop_all(self, wait: float = 0, ack: list[str] | None = None) -> list[dict]:
+        """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato.
+
+        [ack] (app 0.24.3+): los ids que el teléfono SÍ recibió en la vuelta anterior. Lo que salió y no aparece ahí se
+        perdió en el camino (la red se cayó con la espera abierta) y se vuelve a mandar; el teléfono ignora los repetidos.
+        Sin [ack] (app anterior) todo funciona como antes: lo que sale se da por entregado."""
+        confirmed: list = []
+        with self._lock:
+            if ack is not None:
+                for cid in ack:
+                    if cid in self._inflight:
+                        self._inflight.pop(cid)
+                        if cid in self._delivery:
+                            confirmed.append(self._delivery.pop(cid))
+                if self._inflight:   # salieron y nadie dijo haberlas recibido: vuelven al frente de la fila
+                    lost = sorted(self._inflight.values(), key=lambda ct: ct[1])
+                    self._inflight.clear()
+                    self._q.extendleft(reversed(lost))
+        self._run(confirmed)
         with self._lock:
             if wait > 0:
                 # solo espera el más nuevo: uno anterior suele ser una conexión que el teléfono ya abandonó y se llevaría la orden
@@ -64,15 +83,24 @@ class Outbox:
             now = self._clock()
             # una orden que el usuario ya dio por no confirmada (llamar, enviar, poner música…) nunca debe salir tarde
             # los recordatorios («speak») sí esperan a que el teléfono vuelva
-            out = [c for c, t in self._q if c["type"] in self.DURABLE or now - t <= self._reply_ttl]
+            kept = [(c, t) for c, t in self._q if c["type"] in self.DURABLE or now - t <= self._reply_ttl]
+            out = [c for c, _ in kept]
             self._q.clear()
-            delivered = [self._delivery.pop(c["id"]) for c in out if c["id"] in self._delivery]
-        for done in delivered:
+            if ack is not None:   # se confirman en la siguiente vuelta, cuando el teléfono diga que las recibió
+                self._inflight.update({c["id"]: (c, t) for c, t in kept})
+                delivered = []
+            else:
+                delivered = [self._delivery.pop(c["id"]) for c in out if c["id"] in self._delivery]
+        self._run(delivered)
+        return out
+
+    @staticmethod
+    def _run(callbacks: list) -> None:
+        for done in callbacks:
             try:
                 done()
             except Exception:   # la cola ya se vació: si esto escapa, se pierden todas las órdenes
                 logging.exception("no pude marcar una orden como entregada")
-        return out
 
     def report(self, cid: str, ok: bool, detail: str) -> bool:
         with self._lock:
@@ -90,5 +118,6 @@ class Outbox:
         if not ev.wait(timeout):
             with self._lock:  # nadie espera ya el acuse: si el teléfono aún no la recogió, se retira
                 self._q = deque((c, t) for c, t in self._q if c["id"] != cid)
+                self._inflight.pop(cid, None)   # tampoco se reenvía: al usuario ya se le dijo que no se confirmó
             return None
         return self._results.get(cid)

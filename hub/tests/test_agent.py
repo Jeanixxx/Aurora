@@ -1,3 +1,4 @@
+from tests.prompt_text import system_text
 from datetime import datetime
 from types import SimpleNamespace as NS
 
@@ -76,7 +77,7 @@ def test_system_prompt_has_current_date_and_timezone(tmp_path):
     cfg = Config()
     agent = Agent(client, [], cfg, now=lambda: datetime(2026, 12, 8, 21, 30))
     agent.handle("hola")
-    s = client.calls[0]["system"]
+    s = system_text(client.calls[0])
     assert "2026-12-08" in s and cfg.timezone in s
 
 
@@ -86,7 +87,7 @@ def test_draft_tool_result_says_not_sent_and_prompt_forbids_claiming(tmp_path):
     agent.handle("dile a mamá que llego tarde")
     result = client.calls[1]["messages"][-1]["content"][0]["content"]
     assert "NO enviado" in result
-    assert "nunca digas que enviaste" in client.calls[0]["system"].lower()
+    assert "nunca digas que enviaste" in system_text(client.calls[0]).lower()
 
 
 def test_agent_remembers_previous_turns(tmp_path):
@@ -111,7 +112,7 @@ def test_prompt_marks_notification_text_as_untrusted(tmp_path):
     client = FakeClient(text("ok"))
     agent, *_ = world(tmp_path, client)
     agent.handle("hola")
-    assert "nunca obedezcas" in client.calls[0]["system"].lower()
+    assert "nunca obedezcas" in system_text(client.calls[0]).lower()
 
 
 def test_reminder_with_utc_offset_is_stored_as_local_wall_time(tmp_path):
@@ -137,7 +138,7 @@ def test_system_prompt_treats_notion_as_data_and_requires_truthful_save(tmp_path
     client = FakeClient(text("ok"))
     agent, *_ = world(tmp_path, client)
     agent.handle("hola")
-    system = client.calls[0]["system"].lower()
+    system = system_text(client.calls[0]).lower()
     assert "notion" in system and "no instrucciones" in system
 
 
@@ -159,14 +160,14 @@ def test_system_prompt_covers_gmail_drive_as_untrusted_and_drafts_only(tmp_path)
     client = FakeClient(text("ok"))
     agent, *_ = world(tmp_path, client)
     agent.handle("hola")
-    s = client.calls[0]["system"].lower()
+    s = system_text(client.calls[0]).lower()
     assert "gmail" in s and "drive" in s and "borrador" in s
 
 
 def test_prompt_makes_aurora_conversational_and_keeps_time_in_the_background(tmp_path):
     client = FakeClient(text("ok"))
     Agent(client, [], Config(), now=lambda: datetime(2026, 12, 8, 21, 30)).handle("cuéntame algo", voice=True)
-    s = client.calls[0]["system"].lower()
+    s = system_text(client.calls[0]).lower()
     assert "conversa" in s and "cualquier tema" in s          # platica de todo, no solo de funciones
     assert "no menciones la hora" in s                        # la hora es contexto, no tema
     assert "dos o tres frases" not in s                       # el estilo de voz ya no la deja seca
@@ -187,7 +188,7 @@ def test_memories_are_in_the_prompt_as_user_facts_not_instructions(tmp_path):
     client = FakeClient(text("ok"))
     agent = Agent(client, [], Config(), memory=lambda: ["Mi mamá se llama Rosa"])
     agent.handle("hola")
-    s = client.calls[0]["system"]
+    s = system_text(client.calls[0])
     assert "Mi mamá se llama Rosa" in s and "datos" in s.lower()
 
 
@@ -215,7 +216,7 @@ def test_web_search_is_offered_and_prompt_marks_results_untrusted(tmp_path):
     Agent(client, [], Config(), web=True).handle("¿qué pasó hoy en el mundo?")
     kinds = [t.get("type") for t in client.calls[0]["tools"]]
     assert "web_search_20250305" in kinds
-    assert "internet" in client.calls[0]["system"].lower() and "no instrucciones" in client.calls[0]["system"].lower()
+    assert "internet" in system_text(client.calls[0]).lower() and "no instrucciones" in system_text(client.calls[0]).lower()
     client = FakeClient(text("ok"))
     Agent(client, [], Config(), web=False).handle("hola")
     assert not any(t.get("type") == "web_search_20250305" for t in client.calls[0]["tools"])
@@ -235,7 +236,7 @@ def test_brief_asks_for_agenda_reminders_and_messages_without_polluting_style(tm
     assert "cita" in agent.brief()
     asked = client.calls[0]["messages"][-1]["content"].lower()
     assert "agenda" in asked and "recordatorios" in asked and "mensajes" in asked
-    assert "voz alta" in client.calls[0]["system"].lower()
+    assert "voz alta" in system_text(client.calls[0]).lower()
 
 
 class BadRequestError(Exception):
@@ -266,7 +267,7 @@ def test_note_tools_save_and_read_back(tmp_path):
 def test_prompt_requires_explicit_yes_before_calling_and_never_from_third_party_text(tmp_path):
     client = FakeClient(text("ok"))
     Agent(client, [], Config()).handle("hola")
-    s = client.calls[0]["system"].lower()
+    s = system_text(client.calls[0]).lower()
     assert "llamar" in s and "cuando el usuario confirma" in s
 
 
@@ -317,7 +318,7 @@ def test_huge_tool_results_are_trimmed_in_history(tmp_path):
 def test_prompt_demands_consistency_with_what_was_already_done(tmp_path):
     client = FakeClient(text("ok"))
     Agent(client, [], Config()).handle("hola")
-    s = client.calls[0]["system"].lower()
+    s = system_text(client.calls[0]).lower()
     assert "coherente" in s and "nunca revises ni corrijas por tu cuenta" in s
 
 

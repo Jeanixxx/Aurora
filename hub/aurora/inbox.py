@@ -1,4 +1,5 @@
 import threading
+from contextlib import nullcontext as _nothing
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable
@@ -7,7 +8,8 @@ from .clean import local_time
 from .codes import HIDDEN, has_code
 from .config import Config
 
-KEEP = 200   # tope de notificaciones guardadas (pendientes + vistas de hoy)
+KEEP = 400   # tope de notificaciones guardadas (pendientes + vistas de hoy). Más que las 300 que la app manda en cada
+             # sincronización: con 200, lo que pasaba del tope se borraba y se volvía a escribir cada minuto
 
 
 @dataclass
@@ -75,7 +77,7 @@ class Inbox:
     def sync(self, active: list[Notification]) -> int:
         """[active] es todo lo que sigue en la barra ahora. Lo que el hub creía pendiente y ya no está, se vio."""
         keys = set()
-        with self._lock:
+        with self._lock, (self._store.batch() if hasattr(self._store, "batch") else _nothing()):   # un solo guardado por vuelta
             for n in map(_scrub, active):
                 if self._allowed(n):
                     keys.add(n.key)

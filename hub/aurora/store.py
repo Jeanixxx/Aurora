@@ -1,6 +1,8 @@
+import logging
 import sqlite3
 import threading
 import unicodedata
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -38,7 +40,15 @@ class Store:
         self._lock = threading.RLock()  # el hilo de recordatorios y las peticiones comparten la conexión
         self._now = now
         self.ops = Ops()   # lo que cambió en el turno: la API lo limpia antes y lo lee después (ver ops.py)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
+        self._depth = 0   # >0: dentro de un lote (batch): los cambios se guardan juntos al final, todo o nada
+        try:
+            # WAL: escribir ya no bloquea a quien lee y cada cambio cuesta mucho menos disco; NORMAL es seguro con WAL
+            # (un apagón puede perder el último instante, nunca corromper la base). Se queda grabado en el archivo.
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.Error:
+            logging.warning("La base no aceptó el modo WAL; sigue en el modo anterior", exc_info=True)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS reminders ("
             "id INTEGER PRIMARY KEY, text TEXT NOT NULL, due TEXT NOT NULL, done INTEGER DEFAULT 0)"
@@ -83,7 +93,66 @@ class Store:
                                     ("notes", "pin", "INTEGER NOT NULL DEFAULT 0"), ("notes", "updated_at", "TEXT")):
             if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-        self._db.commit()
+        # 0.25: índices para lo que se consulta seguido (recordatorios cada 15 s, el archivo de avisos en cada aviso).
+        # Solo aceleran: una versión anterior del hub abre la base igual.
+        for name, sql in (("idx_reminders_done_due", "reminders (done, due)"), ("idx_tasks_done", "tasks (done_at)"),
+                          ("idx_archive_ts", "notif_archive (ts)"), ("idx_activity_at", "activity (at)")):
+            self._db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {sql}")
+        self._commit()
+        self._archived = 0   # altas al archivo desde el último recorte
+
+    # ---- lotes: varios cambios que se guardan juntos (o ninguno)
+
+    def _commit(self) -> None:
+        if self._depth == 0:
+            self._db.commit()
+
+    def _rollback(self) -> None:
+        if self._depth == 0:
+            self._db.rollback()
+
+    @contextmanager
+    def batch(self):
+        """Todo lo de adentro se guarda junto al final; si algo falla o el hub se apaga a la mitad, no queda nada a medias."""
+        with self._lock:
+            outer = self._depth == 0
+            if outer:
+                if self._db.in_transaction:
+                    self._db.commit()
+                self._db.execute("BEGIN")
+            self._depth += 1
+            try:
+                yield self
+            except BaseException:
+                self._depth -= 1
+                if outer:
+                    self._db.rollback()
+                raise
+            self._depth -= 1
+            if outer:
+                self._db.commit()
+
+    @contextmanager
+    def step(self):
+        """Dentro de un lote: un paso que, si falla, se deshace solo él (los anteriores se quedan)."""
+        with self._lock:
+            self._db.execute("SAVEPOINT paso")
+            try:
+                yield self
+            except BaseException:
+                self._db.execute("ROLLBACK TO paso")
+                self._db.execute("RELEASE paso")
+                raise
+            self._db.execute("RELEASE paso")
+
+    def quick_check(self) -> str:
+        """«ok» si la base está sana; si no, lo que SQLite encontró (para el registro)."""
+        with self._lock:
+            try:
+                rows = self._db.execute("PRAGMA quick_check").fetchall()
+            except sqlite3.Error as e:
+                return str(e)
+        return "; ".join(r[0] for r in rows[:5])
 
     def _stamp(self) -> str:
         return self._now().isoformat(timespec="seconds")
@@ -96,7 +165,7 @@ class Store:
                 "INSERT OR REPLACE INTO notifications (key, app, chat, text, ts, seen) VALUES (?, ?, ?, ?, ?, ?)",
                 (n.key, n.app, n.chat, n.text, n.ts.isoformat(), int(n.seen)),
             )
-            self._db.commit()
+            self._commit()
 
     def load_notifications(self) -> list:
         with self._lock:
@@ -112,7 +181,7 @@ class Store:
     def delete_notifications(self, keys: list[str]) -> None:
         with self._lock:
             self._db.executemany("DELETE FROM notifications WHERE key = ?", [(k,) for k in keys])
-            self._db.commit()
+            self._commit()
 
     # ---- bitácora (30 días)
 
@@ -120,7 +189,7 @@ class Store:
         with self._lock:
             self._db.execute("DELETE FROM activity WHERE at < ?", ((now - timedelta(days=30)).isoformat(),))
             self._db.execute("INSERT INTO activity (at, text) VALUES (?, ?)", (now.isoformat(), text[:300]))
-            self._db.commit()
+            self._commit()
 
     def activity(self, since: datetime | None = None) -> list[tuple[str, datetime]]:
         with self._lock:
@@ -144,7 +213,7 @@ class Store:
                 return None
             cur = self._db.execute("INSERT INTO notes (text, created_at, updated_at) VALUES (?, ?, ?)",
                                    (text.strip(), (now or datetime.now()).isoformat(), self._stamp()))
-            self._db.commit()
+            self._commit()
             self.ops.add("added", "note", cur.lastrowid)
             return cur.lastrowid
 
@@ -162,7 +231,7 @@ class Store:
     def pin_note(self, id: int, on: bool) -> bool:
         with self._lock:
             n = self._db.execute("UPDATE notes SET pin = ?, updated_at = ? WHERE id = ?", (int(bool(on)), self._stamp(), id)).rowcount
-            self._db.commit()
+            self._commit()
         if n:
             self.ops.add("changed", "note", id)
         return n > 0
@@ -176,9 +245,9 @@ class Store:
             try:
                 cur = self._db.execute("INSERT INTO tasks (text, updated_at) VALUES (?, ?)", (row[0][:300], self._stamp()))
                 self._db.execute("DELETE FROM notes WHERE id = ?", (id,))
-                self._db.commit()
+                self._commit()
             except sqlite3.Error:
-                self._db.rollback()
+                self._rollback()
                 raise
         self.ops.add("deleted", "note", id)
         self.ops.add("added", "task", cur.lastrowid)
@@ -187,7 +256,10 @@ class Store:
     def notes(self, limit: int = 30, find: str = "") -> list[str]:
         """Las últimas notas con su día, o las que contengan [find]."""
         with self._lock:
-            rows = self._db.execute("SELECT text, created_at FROM notes ORDER BY id DESC").fetchall()
+            if find.strip():
+                rows = self._db.execute("SELECT text, created_at FROM notes ORDER BY id DESC").fetchall()
+            else:
+                rows = self._db.execute("SELECT text, created_at FROM notes ORDER BY id DESC LIMIT ?", (max(0, limit),)).fetchall()
         wanted = find.strip().casefold()
         picked = [(t, at) for t, at in rows if wanted in t.casefold()][:limit]
         return [f"{datetime.fromisoformat(at):%d/%m/%Y}: {t}" if at else t for t, at in reversed(picked)]
@@ -197,7 +269,7 @@ class Store:
             text = text.strip()
             if text and text.lower() not in [m.lower() for m in self.memories()]:
                 self._db.execute("INSERT INTO memories (text, created_at) VALUES (?, ?)", (text, (now or datetime.now()).isoformat()))
-                self._db.commit()
+                self._commit()
 
     def memory_items(self) -> list[dict]:
         with self._lock:
@@ -206,7 +278,7 @@ class Store:
     def forget_memory_id(self, id: int) -> int:
         with self._lock:
             n = self._db.execute("DELETE FROM memories WHERE id = ?", (id,)).rowcount
-            self._db.commit()
+            self._commit()
             return n
 
     # ---- hábitos (cosas que Aurora observó, siempre visibles y borrables)
@@ -218,7 +290,7 @@ class Store:
                 "ON CONFLICT(kind, key, value) DO UPDATE SET count = count + 1, last_at = excluded.last_at",
                 (kind, key, value, now.isoformat()),
             )
-            self._db.commit()
+            self._commit()
 
     def best_habit(self, kind: str, key: str, min_count: int) -> str | None:
         """El valor más confirmado para esa clave, solo si llega al mínimo y no hay empate (si dudamos, no se adivina)."""
@@ -238,7 +310,7 @@ class Store:
     def forget_habit_id(self, id: int) -> int:
         with self._lock:
             n = self._db.execute("DELETE FROM habits WHERE id = ?", (id,)).rowcount
-            self._db.commit()
+            self._commit()
             return n
 
     def forget_habit_fragment(self, fragment: str) -> int:
@@ -247,14 +319,14 @@ class Store:
             ids = [i for i, k, v in self._db.execute("SELECT id, key, value FROM habits") if frag and (frag in _fold(k) or frag in _fold(v))]
             for i in ids:
                 self._db.execute("DELETE FROM habits WHERE id = ?", (i,))
-            self._db.commit()
+            self._commit()
             return len(ids)
 
     def prune_habits(self, before: datetime, cap: int) -> None:
         with self._lock:
             self._db.execute("DELETE FROM habits WHERE last_at < ?", (before.isoformat(),))
             self._db.execute("DELETE FROM habits WHERE id NOT IN (SELECT id FROM habits ORDER BY last_at DESC LIMIT ?)", (cap,))
-            self._db.commit()
+            self._commit()
 
     def forget_everything(self) -> int:
         """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran."""
@@ -263,7 +335,7 @@ class Store:
             self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
             self._db.execute("DELETE FROM notif_archive")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
-            self._db.commit()
+            self._commit()
             return n
 
     def memories(self) -> list[str]:
@@ -276,7 +348,7 @@ class Store:
             ids = [i for i, t in self._db.execute("SELECT id, text FROM memories") if frag and frag in _fold(t)]
             for i in ids:
                 self._db.execute("DELETE FROM memories WHERE id = ?", (i,))
-            self._db.commit()
+            self._commit()
             return len(ids)
 
     def pending_reminders(self) -> list[Reminder]:
@@ -307,7 +379,7 @@ class Store:
                 return None
             state = 0 if row[1] > now.isoformat() else 2
             self._db.execute("UPDATE reminders SET done = ?, done_at = NULL, updated_at = ? WHERE id = ?", (state, self._stamp(), id))
-            self._db.commit()
+            self._commit()
         self.ops.add("reopened", "reminder", id)
         return row[0]
 
@@ -315,7 +387,7 @@ class Store:
         with self._lock:
             n = self._db.execute("UPDATE reminders SET dur = COALESCE(?, dur), note = COALESCE(?, note), updated_at = ? WHERE id = ?",
                                  (dur, note, self._stamp(), id)).rowcount
-            self._db.commit()
+            self._commit()
         return n > 0
 
     def reminder(self, id: int) -> Reminder | None:
@@ -330,7 +402,7 @@ class Store:
     def mark_overdue(self, id: int) -> None:
         with self._lock:
             self._db.execute("UPDATE reminders SET done = 2 WHERE id = ? AND done = 0", (id,))
-            self._db.commit()
+            self._commit()
 
     def complete_reminder(self, id: int) -> str | None:
         """Lo marca hecho (pendiente o vencido) y devuelve su texto; None si no existe o ya estaba hecho."""
@@ -339,7 +411,7 @@ class Store:
             if row is None:
                 return None
             self._db.execute("UPDATE reminders SET done = 1, done_at = ?, updated_at = ? WHERE id = ?", (self._stamp(), self._stamp(), id))
-            self._db.commit()
+            self._commit()
         self.ops.add("done", "reminder", id)
         return row[0]
 
@@ -350,7 +422,7 @@ class Store:
             for i, t in self._db.execute("SELECT id, text FROM reminders WHERE done = 2 ORDER BY due DESC").fetchall():
                 if t.strip().casefold() == wanted:
                     self._db.execute("UPDATE reminders SET done = 1, done_at = ?, updated_at = ? WHERE id = ?", (self._stamp(), self._stamp(), i))
-                    self._db.commit()
+                    self._commit()
                     return True
         return False
 
@@ -358,7 +430,7 @@ class Store:
         with self._lock:
             cur = self._db.execute("INSERT INTO reminders (text, due, repeat, dur, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                                    (text, due.isoformat(), repeat, dur, note, self._stamp()))
-            self._db.commit()
+            self._commit()
         self.ops.add("added", "reminder", cur.lastrowid)
         return cur.lastrowid
 
@@ -371,21 +443,21 @@ class Store:
                                  (text, due.isoformat(), repeat, self._stamp(), id))
             else:
                 self._db.execute("UPDATE reminders SET text = ?, due = ?, repeat = ?, done = 0 WHERE id = ?", (text, due.isoformat(), repeat, id))
-            self._db.commit()
+            self._commit()
         if record:
             self.ops.add("changed", "reminder", id, day=due.date().isoformat(), time=f"{due:%H:%M}")
 
     def delete_reminders(self, ids: list[int]) -> None:
         with self._lock:
             gone = [i for i in ids if self._db.execute("DELETE FROM reminders WHERE id = ?", (i,)).rowcount]
-            self._db.commit()
+            self._commit()
         for i in gone:
             self.ops.add("deleted", "reminder", i)
 
     def mark_done(self, id: int) -> None:
         with self._lock:
             self._db.execute("UPDATE reminders SET done = 1, done_at = ? WHERE id = ?", (self._stamp(), id))
-            self._db.commit()
+            self._commit()
 
     # ---- ajustes sueltos (hora del resumen, alarmas que ya tiene el teléfono…)
 
@@ -397,7 +469,7 @@ class Store:
     def set_setting(self, key: str, value: str) -> None:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
-            self._db.commit()
+            self._commit()
 
     # ---- pendientes (cosas por hacer, sin hora)
 
@@ -405,7 +477,7 @@ class Store:
         with self._lock:
             cur = self._db.execute("INSERT INTO tasks (text, day, time, dur, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                                    (text, day or None, (time or None) if day else None, dur, note, self._stamp()))
-            self._db.commit()
+            self._commit()
         self.ops.add("added", "task", cur.lastrowid)
         return cur.lastrowid
 
@@ -427,7 +499,7 @@ class Store:
         with self._lock:
             n = self._db.execute("UPDATE tasks SET day = ?, time = ?, dur = COALESCE(?, dur), rang = NULL, updated_at = ? WHERE id = ?",
                                  (day or None, (time or None) if day else None, dur, self._stamp(), id)).rowcount
-            self._db.commit()
+            self._commit()
         if n:
             self.ops.add("changed", "task", id, day=day or "", time=(time or "") if day else "")
         return n > 0
@@ -446,7 +518,7 @@ class Store:
             if on and not row[1] and self.top_count(now) >= TOP:
                 raise Limit(f"Ya tienes {TOP} prioridades. Quita una para elegir otra.")
             self._db.execute("UPDATE tasks SET top = ?, updated_at = ? WHERE id = ?", (int(bool(on)), self._stamp(), id))
-            self._db.commit()
+            self._commit()
         if on and not row[1]:
             self.ops.add("topped", "task", id)
         elif row[1] != int(bool(on)):
@@ -491,7 +563,7 @@ class Store:
             # regresarlo desde «hecho» lo vuelve a abrir
             self._db.execute("UPDATE tasks SET status = ?, done_at = NULL, updated_at = ? WHERE id = ?",
                              ("doing" if status == "doing" else None, self._stamp(), id))
-            self._db.commit()
+            self._commit()
         self.ops.add("reopened" if row[2] else "moved", "task", id, to="doing" if status == "doing" else "todo")
         return row[0]
 
@@ -499,7 +571,7 @@ class Store:
         with self._lock:
             n = self._db.execute("UPDATE tasks SET day = ?, time = CASE WHEN ? IS NULL THEN NULL ELSE time END, updated_at = ? "
                                  "WHERE id = ? AND done_at IS NULL", (day, day, self._stamp(), id)).rowcount
-            self._db.commit()
+            self._commit()
         if n:
             self.ops.add("changed", "task", id, day=day or "")
         return n > 0
@@ -523,7 +595,7 @@ class Store:
     def mark_task_rang(self, id: int, due: datetime) -> None:
         with self._lock:
             self._db.execute("UPDATE tasks SET rang = ? WHERE id = ?", (due.isoformat(), id))
-            self._db.commit()
+            self._commit()
 
     def complete_task_text(self, text: str, now: datetime) -> bool:
         """El botón «Hecho» de la alarma de un pendiente solo manda el texto: se palomea el de hoy con ese texto."""
@@ -541,9 +613,14 @@ class Store:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO notif_archive (key, app, chat, text, ts) VALUES (?, ?, ?, ?, ?)",
                              (n.key, n.app, n.chat, n.text, n.ts.isoformat()))
-            self._db.execute("DELETE FROM notif_archive WHERE ts < ?", ((now - timedelta(days=days)).isoformat(),))
-            self._db.execute("DELETE FROM notif_archive WHERE key NOT IN (SELECT key FROM notif_archive ORDER BY ts DESC LIMIT ?)", (cap,))
-            self._db.commit()
+            self._archived += 1
+            if self._archived >= 50:   # recortar en cada aviso recorría y ordenaba todo el archivo: ahora cada 50, con índice
+                self._archived = 0
+                self._db.execute("DELETE FROM notif_archive WHERE ts < ?", ((now - timedelta(days=days)).isoformat(),))
+                row = self._db.execute("SELECT ts FROM notif_archive ORDER BY ts DESC LIMIT 1 OFFSET ?", (cap - 1,)).fetchone()
+                if row is not None:
+                    self._db.execute("DELETE FROM notif_archive WHERE ts < ?", (row[0],))
+            self._commit()
 
     def search_archive(self, find: str, since: datetime | None = None, limit: int = 40) -> list[tuple[str, str | None, str | None, datetime]]:
         """(app, chat, texto, fecha) de lo archivado que contenga [find] (en el chat o el texto), lo más nuevo primero."""
@@ -562,7 +639,7 @@ class Store:
     def forget_archive_app(self, app: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM notif_archive WHERE app = ?", (app,))
-            self._db.commit()
+            self._commit()
 
     # ---- contactos prioritarios
 
@@ -576,7 +653,7 @@ class Store:
             return False
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO priority_contacts (name, added_at) VALUES (?, ?)", (name, now.isoformat()))
-            self._db.commit()
+            self._commit()
         return True
 
     def remove_priority_contact(self, name: str) -> int:
@@ -585,7 +662,7 @@ class Store:
             gone = [n for n in self.priority_contacts() if wanted and _fold(n) == wanted]
             for n in gone:
                 self._db.execute("DELETE FROM priority_contacts WHERE name = ?", (n,))
-            self._db.commit()
+            self._commit()
         return len(gone)
 
     def task_days(self) -> dict[int, str]:
@@ -601,7 +678,7 @@ class Store:
     def delete_tasks(self, ids: list[int]) -> int:
         with self._lock:
             gone = [i for i in ids if self._db.execute("DELETE FROM tasks WHERE id = ?", (i,)).rowcount]
-            self._db.commit()
+            self._commit()
         for i in gone:
             self.ops.add("deleted", "task", i)
         return len(gone)
@@ -616,7 +693,7 @@ class Store:
     def delete_notes(self, ids: list[int]) -> int:
         with self._lock:
             gone = [i for i in ids if self._db.execute("DELETE FROM notes WHERE id = ?", (i,)).rowcount]
-            self._db.commit()
+            self._commit()
         for i in gone:
             self.ops.add("deleted", "note", i)
         return len(gone)
@@ -633,7 +710,7 @@ class Store:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO tunnel (block, digest, at, kind, outcome) VALUES (?, ?, ?, ?, ?)",
                              (block, digest, now.isoformat(), kind, outcome[:300]))
-            self._db.commit()
+            self._commit()
 
     def complete_task(self, id: int, now: datetime) -> str | None:
         """Palomea un pendiente y devuelve su texto, o None si no existe o ya estaba hecho."""
@@ -642,6 +719,6 @@ class Store:
             if row is None:
                 return None
             self._db.execute("UPDATE tasks SET done_at = ?, updated_at = ? WHERE id = ?", (now.isoformat(), self._stamp(), id))
-            self._db.commit()
+            self._commit()
         self.ops.add("done", "task", id)
         return row[0]

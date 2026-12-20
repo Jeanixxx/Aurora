@@ -162,9 +162,12 @@ class SyncQueue(entries: List<Entry> = emptyList()) {
     /** Quita los que el hub ya aplicó. */
     fun drop(seqs: Set<Long>) { list.removeAll { it.seq in seqs } }
 
-    fun batch(device: String): String {
+    /** Los cambios que van en el próximo envío: a lo mucho [PER_BATCH] (una fila muy larga se manda en partes). */
+    fun next(): List<Entry> = list.take(PER_BATCH)
+
+    fun batch(device: String, entries: List<Entry> = list): String {
         val ops = JSONArray()
-        list.forEach { e ->
+        entries.forEach { e ->
             val data = JSONObject()
             e.change.data.forEach { (k, v) -> data.put(k, v ?: JSONObject.NULL) }
             ops.put(JSONObject().put("seq", e.seq).put("at", e.at).put("op", e.change.op).put("kind", e.change.kind)
@@ -176,6 +179,9 @@ class SyncQueue(entries: List<Entry> = emptyList()) {
     fun write(): String = JSONObject().put("v", 1).put("ops", JSONObject(batch("x")).getJSONArray("ops")).toString()
 
     companion object {
+        /** 200 cambios por envío: cabe de sobra en el límite del hub aunque sean notas largas (antes, con más de 500 se atoraba). */
+        const val PER_BATCH = 200
+
         fun read(body: String?): SyncQueue {
             val o = body?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return SyncQueue()
             val a = o.optJSONArray("ops") ?: return SyncQueue()

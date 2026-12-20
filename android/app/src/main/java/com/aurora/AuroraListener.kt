@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class AuroraListener : NotificationListenerService() {
     private val generation = AtomicInteger(0)
     @Volatile private var needSync = true
+    private val ledger = CommandLedger()   // acuse de órdenes: lo perdido se reenvía y lo repetido no se hace dos veces
 
     companion object {
         const val SYNC_MILLIS = 60_000L
@@ -46,7 +47,8 @@ class AuroraListener : NotificationListenerService() {
                     // sin contraseña guardada no hay nada que consultar (evita llenar el hub de 401)
                     if (HubClient.token.isNotEmpty()) {
                         val asked = System.currentTimeMillis()
-                        val r = HubClient.call("GET", "/commands?wait=$WAIT_SECONDS", readTimeout = (WAIT_SECONDS + 10) * 1000)
+                        // ack: lo que sí llegó en la vuelta anterior (un hub anterior a 0.25 ignora el parámetro)
+                        val r = HubClient.call("GET", "/commands?wait=$WAIT_SECONDS&ack=${ledger.ack}", readTimeout = (WAIT_SECONDS + 10) * 1000)
                         if (r.ok) {
                             handle(r.body)
                             // el hub esperó (o trajo algo): se vuelve a preguntar enseguida. Un hub anterior contesta
@@ -74,8 +76,11 @@ class AuroraListener : NotificationListenerService() {
 
     private fun handle(body: String) {
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: return
-        for (i in 0 until arr.length()) {
-            val c = arr.optJSONObject(i) ?: continue
+        val orders = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        val fresh = ledger.receive(orders.map { it.optString("id") })
+        for (c in orders) {
+            val id = c.optString("id")
+            if (id.isNotEmpty() && id !in fresh) continue   // reenviada por el hub: ya se hizo
             try { execute(c) } catch (e: Exception) {
                 val id = c.optString("id")
                 if (id.isNotEmpty()) report(id, false, "la orden llegó incompleta: ${e.message}")

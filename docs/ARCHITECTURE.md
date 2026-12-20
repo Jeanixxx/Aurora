@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (versión 0.24.1)
+# Aurora: mapa del proyecto (hub 0.25.0, app 0.24.3)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -36,7 +36,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas (con `ts`: el resumen solo cuenta lo de hoy) |
 | `POST /notifications/sync` | `AuroraListener` (al conectar y cada minuto) | lo que hay en la barra ahora; lo que ya no está pasa a «ya vista» |
 | `POST /notifications/seen` | `AuroraListener` | la persona quitó o abrió una notificación |
-| `GET /commands?wait=20` | `AuroraListener` (espera abierta: la orden llega al instante) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
+| `GET /commands?wait=20&ack=<ids>` | `AuroraListener` (espera abierta: la orden llega al instante; `ack` desde 0.25: lo que sí llegó, lo demás se reenvía) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
 | `POST /results` | `AuroraListener` | acuse real de cada orden (`ok`, `ok, <nota>` si se hizo a medias, o error) |
 | `POST /utterance` | pantalla (texto) | `{text, voice}` → `{reply, awaiting}` |
 | `POST /utterance/stream` | modo coche | igual, en líneas JSON: frases `{"s"}` y al final `{"done","reply","awaiting"}` (404 en un hub viejo → cae a `/utterance`) |
@@ -50,7 +50,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /sync` | Agenda al reconectar | aplica lo hecho sin conexión; si algo chocó, devuelve la pregunta de Aurora |
 
 ## Variables del hub
-`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
+`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
 
 ## Datos en el teléfono
 Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
@@ -276,3 +276,26 @@ Informe: «Auditoría de interfaz de Aurora 0.24» (19 dic 2026). El hub no camb
 - Estilo y acceso: una sola tarjeta (radios 16/12, anillo de tinta al 7 %), títulos de 26 sp, letra mínima 12 sp, zonas
   táctiles de 48 dp, contraste revisado fuera de la Agenda (`AppContrastTest`).
 - Nada de esto se ha probado en un teléfono real.
+
+
+## 0.25.0 (hub) y 0.24.3 (app): auditoría del back end, corriéndolo
+Se levantó el hub real con un Claude falso y se le hicieron las peticiones de la app (incluido /sync con choques, una fila
+larga y el hub apagado a media sincronización). Informe completo: Claude Doc «Auditoría del back end de Aurora 0.25».
+- **Sincronización todo o nada:** `Sync.apply` corre dentro de `Store.batch()` (una transacción) y cada cambio en su propio
+  `Store.step()` (punto de guardado). Apagar el hub a la mitad ya no deja cambios a medias ni duplica al reenviar; un cambio
+  que truena por algo inesperado se contesta `why: "error"` y la fila sigue.
+- **Fila larga:** el hub acepta hasta 5000 cambios y aplica 500 por envío (`sync.PER_CALL`); `/sync` admite 16 MB. La app manda
+  200 por envío (`SyncQueue.PER_BATCH`) y sigue con la siguiente parte enseguida.
+- **Órdenes con acuse:** `GET /commands?ack=` (app 0.24.3). Lo que salió y el teléfono no confirmó se reenvía; `CommandLedger`
+  en la app ignora repetidos. Sin `ack` (app vieja) todo funciona como antes. Lo que ya se le dijo al usuario que «no confirmó»
+  no se reenvía.
+- **Puerta (`api.Gate`, ASGI):** la contraseña se revisa antes de leer el cuerpo y el tamaño se cuenta aunque no venga
+  Content-Length.
+- **Base de datos:** WAL + `synchronous=NORMAL`, índices (`reminders(done, due)`, `tasks(done_at)`, `notif_archive(ts)`,
+  `activity(at)`), recorte del archivo de avisos cada 50 altas, revisión `PRAGMA quick_check` al arrancar y antes de respaldar.
+  Respaldo diario (se guardan 14). Todo aditivo: el hub 0.24 abre la base igual.
+- **Avisos:** tope `inbox.KEEP` 400 (la app manda hasta 300; con 200 se reescribían 100 cada minuto); una transacción por vuelta.
+- **Claude:** el system va en dos bloques; el fijo (instrucciones) lleva `cache_control` y las herramientas quedan antes que él,
+  así que ambos se reutilizan de la caché de prompt. Lo que cambia (voz, datos, hora) va después. Texto idéntico al de antes.
+- **Registro:** `hub.log` lleva una línea por llamada a Claude (tiempo, tokens, caché) y las peticiones de más de 3 s.
+- **Turnos:** lo que se toca en la pantalla mientras Aurora contesta ya no llega en `ui.ops` de esa respuesta (`Ops.capture`).

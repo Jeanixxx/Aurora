@@ -1,4 +1,5 @@
 """Ventanas de la app (qué enseñar y sus listas), ofertas de otras apps e ideas para Eureka."""
+from tests.prompt_text import system_text
 import json
 import threading
 from datetime import datetime
@@ -188,7 +189,7 @@ def test_a_hostile_node_changes_nothing_and_the_model_has_no_action_tools():
     call = claude.calls[0]
     prompt = call["messages"][0]["content"]
     assert out["proposal"] is None and [t["name"] for t in call["tools"]] == ["responder"] and call["tool_choice"]["name"] == "responder"
-    assert prompt.count("</mapa>") == 1 and "DATOS" in call["system"]   # el nodo no puede cerrar el delimitador
+    assert prompt.count("</mapa>") == 1 and "DATOS" in system_text(call)   # el nodo no puede cerrar el delimitador
 
 
 @pytest.mark.parametrize("raw", [
@@ -297,6 +298,9 @@ def test_a_blank_message_does_not_reopen_the_last_window(tmp_path):
 def test_a_huge_body_is_refused_before_reading_it(tmp_path):
     c, *_ = gated_client(tmp_path, token="t")
     r = c.post("/notifications/sync", content=b"x" * (3 * 1024 * 1024), headers={"content-type": "application/json"})
+    assert r.status_code == 401   # 0.25: sin contraseña ni se lee el cuerpo
+    r = c.post("/notifications/sync", content=b"x" * (3 * 1024 * 1024),
+               headers={"content-type": "application/json", "authorization": "Bearer t"})
     assert r.status_code == 413   # no 422: ni se leyó
 
 

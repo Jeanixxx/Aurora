@@ -52,7 +52,7 @@ def test_silencing_an_app_forgets_what_it_had(tmp_path):
     assert [x.text for x in box.unread()] == ["b"]
 
 
-def test_weekly_backup_keeps_only_the_latest(tmp_path):
+def test_daily_backup_keeps_only_the_latest(tmp_path):
     store, folder = Store(str(tmp_path / "a.db")), tmp_path / "respaldos"
     store.add_task("chillers")
     first = backup_if_due(store, folder, NOW, keep=2)
@@ -60,7 +60,7 @@ def test_weekly_backup_keeps_only_the_latest(tmp_path):
     copy = sqlite3.connect(first)
     assert copy.execute("SELECT text FROM tasks").fetchall() == [("chillers",)]
     copy.close()
-    assert backup_if_due(store, folder, NOW + timedelta(days=6), keep=2) is None
+    assert backup_if_due(store, folder, NOW + timedelta(hours=10), keep=2) is None   # 0.25: una al día (mismo día, no)
     for week in (1, 2, 3):
         backup_if_due(store, folder, NOW + timedelta(weeks=week), keep=2)
     assert sorted(p.name for p in folder.iterdir()) == ["aurora-2026-12-25.db", "aurora-2027-01-01.db"]
@@ -80,3 +80,11 @@ def test_sync_forgets_the_apps_the_phone_silenced(tmp_path):
     assert [x.app for x in box.seen_today()] == ["com.instagram.android"]
     assert c.post("/notifications/sync", json={"items": [], "muted": ["com.instagram.android"]}).status_code == 200
     assert box.seen_today() == [] and box.unread() == []
+
+
+def test_a_damaged_base_is_not_backed_up_over_the_good_copies(tmp_path):
+    store, folder = Store(str(tmp_path / "a.db")), tmp_path / "respaldos"
+    backup_if_due(store, folder, NOW, keep=2)
+    store.quick_check = lambda: "*** in database main *** Page 7: btreeInitPage() returns error code 11"
+    assert backup_if_due(store, folder, NOW + timedelta(days=1), keep=2) is None
+    assert [p.name for p in folder.iterdir()] == ["aurora-2026-12-11.db"]

@@ -49,6 +49,7 @@ READ_ONLY = frozenset({"gmail_search", "gmail_read", "drive_search", "drive_read
                        "notion_read", "consultar_agenda", "consultar_abaco", "list_reminders", "read_notifications", "list_tasks",
                        "read_notes", "what_i_know", "archivo_notificaciones", "duet_buzon", "duet_esperan_si", "duet_resultados", "duet_nuevos"})
 MAX_REQUEST = 2 * 1024 * 1024   # 2 MB: la sincronización de avisos más grande cabe de sobra
+MAX_SYNC = 16 * 1024 * 1024    # /sync: una fila larga de notas hechas sin conexión
 OFFER_COOLDOWN = 1800.0   # media hora entre ofertas del mismo tipo
 PRIORITY_COOLDOWN = 300.0   # un contacto prioritario: un aviso cada 5 minutos aunque mande diez mensajes
 CHAT_APPS = ("whatsapp", "telegram", "android.apps.messaging", "samsung.android.messaging", "facebook.orca", "instagram")
@@ -159,7 +160,7 @@ class SyncOp(Incoming):
 
 class SyncBatchIn(Incoming):
     device: str = Field(min_length=1, max_length=64)
-    ops: list[SyncOp] = Field(max_length=500)
+    ops: list[SyncOp] = Field(max_length=5000)   # se aplican 500 por envío (sync.PER_CALL); el resto en el siguiente
 
 
 class FlagIn(Incoming):
@@ -184,6 +185,69 @@ class ResultIn(Incoming):
     id: str
     ok: bool
     detail: str = Field(default="", max_length=600_000)  # la copia de Ábaco viaja aquí
+
+
+class Gate:
+    """Puerta del hub (ASGI), antes de FastAPI: sin la contraseña correcta no se lee ni un byte del cuerpo, y un cuerpo más
+    grande que el límite se corta al pasarlo, venga o no con Content-Length (antes, uno «troceado» sin tamaño se leía
+    entero: 200 MB sin contraseña subían la memoria del hub de 114 a 525 MB)."""
+
+    def __init__(self, app, token: str | None, throttle: AuthThrottle):
+        self.app, self._token, self._throttle = app, token, throttle
+
+    @staticmethod
+    async def _reply(send, status: int, detail: str) -> None:
+        body = json.dumps({"detail": detail}, ensure_ascii=False).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers") or [])
+        if self._token is not None:
+            who = scope["client"][0] if scope.get("client") else "?"
+            if self._throttle.blocked(who):
+                return await self._reply(send, 429, "demasiados intentos; espera un minuto")
+            given = headers.get(b"authorization", b"")
+            if not hmac.compare_digest(given, f"Bearer {self._token}".encode()):
+                self._throttle.failed(who)
+                return await self._reply(send, 401, "token inválido")
+        limit = MAX_SYNC if scope.get("path") == "/sync" else MAX_REQUEST
+        size = headers.get(b"content-length", b"")
+        if size.isdigit() and int(size) > limit:
+            return await self._reply(send, 413, "pedido demasiado grande")
+        body, more = bytearray(), True
+        while more:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+            if len(body) > limit:
+                return await self._reply(send, 413, "pedido demasiado grande")
+        handed = False
+
+        async def replay():
+            nonlocal handed
+            if not handed:
+                handed = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return await receive()   # después solo queda esperar a que el cliente se vaya (respuestas en vivo)
+
+        started = time.monotonic()
+        try:
+            await self.app(scope, replay, send)
+        finally:
+            took = time.monotonic() - started
+            # las que esperan a propósito (órdenes) o a Claude (que ya deja su propia línea) no cuentan como lentas
+            if took > SLOW and scope.get("path") not in PATIENT:
+                logging.warning("Petición lenta: %s %s tardó %.1f s", scope.get("method"), scope.get("path"), took)
+
+
+SLOW = 3.0
+PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/connectors"}
 
 
 @contextmanager
@@ -213,13 +277,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     # sin /docs ni /openapi.json: FastAPI los sirve SIN pasar por la contraseña
     api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
 
-    @api.middleware("http")
-    async def size_limit(request: Request, call_next):
-        # FastAPI lee el cuerpo ANTES de revisar la contraseña: sin esto, cualquiera en la red llenaba la memoria
-        size = request.headers.get("content-length", "")
-        if size.isdigit() and int(size) > MAX_REQUEST:
-            return JSONResponse({"detail": "pedido demasiado grande"}, status_code=413)
-        return await call_next(request)
+    # FastAPI lee el cuerpo ANTES de revisar la contraseña: la puerta revisa la contraseña y el tamaño primero (ver Gate)
+    api.add_middleware(Gate, token=token, throttle=throttle)
 
     @api.exception_handler(RequestValidationError)
     def bad_request(request: Request, exc: RequestValidationError):
@@ -329,8 +388,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"seen": inbox.mark_seen(s.key)}
 
     @api.get("/commands")
-    def get_commands(wait: float = 0):
-        return outbox.pop_all(wait=max(0.0, min(wait, 25.0)))
+    def get_commands(wait: float = 0, ack: str | None = None):
+        # ack (app 0.24.3+): ids de la vuelta anterior que sí llegaron; lo demás se reenvía. Sin ack: como antes.
+        acked = None if ack is None else [a for a in ack.split(",") if a][:200]
+        return outbox.pop_all(wait=max(0.0, min(wait, 25.0)), ack=acked)
 
     @api.post("/results")
     def results(r: ResultIn):
@@ -697,7 +758,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         stay.clear()
         views.clear()
         if store is not None:
-            store.ops.clear()   # solo lo que cambie este turno (también lo que haga un «sí» a un borrado)
+            store.ops.capture()   # solo lo que cambie este turno, en este hilo (también lo que haga un «sí» a un borrado)
         u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
         pending = gate.pending()

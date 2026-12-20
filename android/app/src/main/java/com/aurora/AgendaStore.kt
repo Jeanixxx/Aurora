@@ -241,8 +241,9 @@ object AgendaStore {
     fun flush() {
         if (app == null || queue.isEmpty() || flushing || HubClient.token.isEmpty()) return
         flushing = true
-        val sent = queue.entries.map { it.seq }.toSet()
-        val body = queue.batch(device)
+        val part = queue.next()
+        val sent = part.map { it.seq }.toSet()
+        val body = queue.batch(device, part)
         Thread {
             val r = HubClient.call("POST", "/sync", body, readTimeout = 30000)
             main.post {
@@ -257,6 +258,7 @@ object AgendaStore {
                         runCatching { JSONObject(r.body).optString("question") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { q -> onQuestion?.invoke(q) }
                         syncAlarms()
                         refresh()
+                        if (!queue.isEmpty()) { scheduleFlush(soon = true); return@post }   // quedaba más fila: la siguiente parte ya
                     }
                     r.code == 0 -> { online = false; render() }
                     r.code == 404 && !oldHubWarned -> { oldHubWarned = true; onError?.invoke("Tu hub aún no recibe lo hecho sin conexión: actualízalo y lo mando.") }

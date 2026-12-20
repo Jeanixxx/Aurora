@@ -7,13 +7,15 @@
 - Mismas reglas que la pantalla (3 en curso, 3 prioridades, sin hora no hay recordatorio). La madrugada ya la confirmó el teléfono.
 """
 import json
+import logging
 import re
 from datetime import date, datetime
 
 from .store import Limit
 from .tools import REPEATS
 
-MAX_KEPT = 600   # números de cambio ya aplicados que se recuerdan (para no repetirlos)
+MAX_KEPT = 2000   # números de cambio ya aplicados que se recuerdan (para no repetirlos)
+PER_CALL = 500   # cambios que se aplican por envío; el resto se contesta en el siguiente (la app reenvía lo no contestado)
 KINDS = {"reminder": "recordatorio", "task": "pendiente", "note": "nota"}
 STATUS = {"todo": "por hacer", "doing": "en curso", "done": "hecho"}
 
@@ -99,25 +101,35 @@ class Sync:
             return {}
 
     def apply(self, ops: list[dict], device: str, now: datetime) -> dict:
-        """Aplica la fila en orden. Devuelve {"results": [...], "conflicts": [...], "ids": {temporal: real}}."""
-        done, ids, results, conflicts, touched = self._seen(), {}, [], [], set()
-        for raw in ops:
-            key = f"{device}:{raw.get('seq')}"
-            if key in done:   # ya aplicado en un envío anterior cuya respuesta se perdió
-                results.append(done[key])
-                for tmp, real in done[key].get("ids", {}).items():
-                    ids[int(tmp)] = real
-                continue
-            try:
-                res = self._one(raw, ids, now, conflicts, touched)
-            except (ValueError, TypeError):   # una fecha u hora mal formada: ese cambio no se aplica, los demás sí
-                res = {"ok": False, "why": "dato"}
-            res["seq"] = raw.get("seq")
-            results.append(res)
-            done[key] = res
-        if len(done) > MAX_KEPT:
-            done = dict(list(done.items())[-MAX_KEPT:])
-        self._store.set_setting("sync_done", json.dumps(done, ensure_ascii=False))
+        """Aplica la fila en orden. Devuelve {"results": [...], "conflicts": [...], "ids": {temporal: real}}.
+
+        0.25: todo el envío se guarda junto con la lista de números ya aplicados (un solo lote de la base). Si el hub se
+        apaga a la mitad no queda nada aplicado, y el reenvío del teléfono no duplica nada. Un cambio que truena por algo
+        inesperado se deshace solo él y se contesta como rechazado, para que no atore la fila para siempre."""
+        ids, results, conflicts, touched = {}, [], [], set()
+        with self._store.batch():
+            done = self._seen()
+            for raw in ops[:PER_CALL]:
+                key = f"{device}:{raw.get('seq')}"
+                if key in done:   # ya aplicado en un envío anterior cuya respuesta se perdió
+                    results.append(done[key])
+                    for tmp, real in done[key].get("ids", {}).items():
+                        ids[int(tmp)] = real
+                    continue
+                try:
+                    with self._store.step():
+                        res = self._one(raw, ids, now, conflicts, touched)
+                except (ValueError, TypeError):   # una fecha u hora mal formada: ese cambio no se aplica, los demás sí
+                    res = {"ok": False, "why": "dato"}
+                except Exception:
+                    logging.exception("Sincronización: un cambio falló y se descartó (%s %s)", raw.get("op"), raw.get("kind"))
+                    res = {"ok": False, "why": "error"}
+                res["seq"] = raw.get("seq")
+                results.append(res)
+                done[key] = res
+            if len(done) > MAX_KEPT:
+                done = dict(list(done.items())[-MAX_KEPT:])
+            self._store.set_setting("sync_done", json.dumps(done, ensure_ascii=False))
         return {"results": results, "conflicts": conflicts, "ids": {str(k): v for k, v in ids.items()}}
 
     def _one(self, raw: dict, ids: dict, now: datetime, conflicts: list, touched: set) -> dict:

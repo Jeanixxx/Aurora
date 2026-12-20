@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Callable
 
@@ -17,6 +18,17 @@ PROGRAM_NOTE = ("(Nota del programa, no del usuario: la respuesta que sigue la e
 FORGET_AFTER = timedelta(hours=12)   # una conversación de ayer ya no viene al caso
 # errores que sí se arreglan revisando la cuenta o la clave
 _ACCOUNT_ERRORS = ("AuthenticationError", "PermissionDeniedError")
+
+def _log_usage(r, seconds: float) -> None:
+    """Una línea por llamada a Claude en hub.log: cuánto tardó y cuánto se mandó (y cuánto salió de la caché)."""
+    u = getattr(r, "usage", None)
+    if u is None:
+        return
+    cached, wrote = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
+    logging.getLogger("aurora.claude").info("Claude: %.1f s, entrada %s (+%s de caché, %s guardados), salida %s, fin %s", seconds,
+                                            getattr(u, "input_tokens", "?"), cached, wrote, getattr(u, "output_tokens", "?"),
+                                            getattr(r, "stop_reason", "?"))
+
 
 def _plain(content) -> list[dict]:
     """Bloques de un turno en forma simple y reenviable: texto y herramientas propias (sin bloques internos del servidor)."""
@@ -174,12 +186,17 @@ class Agent:
         splitter = SentenceSplitter()  # uno por turno: una frase cortada por longitud se completa con la continuación
         # fijo durante todo el turno: el razonamiento interno del modelo viaja firmado con estas instrucciones, y si cambian
         # a media respuesta (el minuto del reloj, un dato recién guardado) la API rechaza el turno con BadRequestError
-        system = f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}"
+        # 0.25, caché de prompt: herramientas + instrucciones fijas van primero y se marcan para reutilizarse (cuestan ~10 %
+        # y llegan antes); lo que cambia (voz, datos del usuario, la hora) va después de la marca. El texto es el mismo de antes.
+        system = [{"type": "text", "text": f"{SYSTEM}{REMEMBER_NOTE}{WEB_NOTE if self._web else ''}", "cache_control": {"type": "ephemeral"}},
+                  {"type": "text", "text": f"{VOICE_STYLE if voice else ''}{self._known()}{self._clock()}"}]
         for _ in range(self._max + 2):
             args = dict(
                 model=self._cfg.model, max_tokens=2048, system=system, tools=[s for s in self._schemas if self._only is None or s.get('name') in self._only], messages=messages
             )
+            started = time.monotonic()
             r = self._stream(args, on_text, splitter) if on_text else self._client.messages.create(**args)
+            _log_usage(r, time.monotonic() - started)
             if on_text and r.stop_reason != "max_tokens":
                 rest = splitter.flush()
                 if rest:

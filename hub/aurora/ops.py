@@ -14,6 +14,7 @@ class Ops:
     def __init__(self):
         self._items: list[dict] = []
         self._lock = threading.Lock()
+        self._owner: int | None = None   # hilo del turno de voz o chat que se está contestando (None = todos cuentan)
 
     def add(self, op: str, kind: str, id: int, **extra) -> None:
         if op not in OPS or kind not in KINDS or not isinstance(id, int) or isinstance(id, bool) or id < 0:
@@ -26,12 +27,21 @@ class Ops:
             if isinstance(v, str) and (len(v) == 10 if key == "day" else len(v) == 5):
                 item[key] = v
         with self._lock:
+            # un toque en la pantalla mientras Aurora contesta no es parte de lo que ella hizo: no se anima como suyo
+            if self._owner is not None and threading.get_ident() != self._owner:
+                return
             if len(self._items) < MAX:
                 self._items.append(item)
 
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
+
+    def capture(self) -> None:
+        """Desde ahora solo cuenta lo que cambie este hilo (el que contesta el turno). Empieza vacío."""
+        with self._lock:
+            self._items.clear()
+            self._owner = threading.get_ident()
 
     def items(self) -> list[dict]:
         with self._lock:

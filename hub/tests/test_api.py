@@ -1,3 +1,4 @@
+from tests.prompt_text import system_text
 import threading
 
 from fastapi.testclient import TestClient
@@ -152,8 +153,8 @@ def test_voice_flag_asks_for_spoken_style(tmp_path):
     c = make(tmp_path, client)
     c.post("/utterance", json={"text": "hola", "voice": True})
     c.post("/utterance", json={"text": "hola"})
-    assert "voz alta" in client.calls[0]["system"].lower() and "sin listas" in client.calls[0]["system"].lower()
-    assert "voz alta" not in client.calls[1]["system"].lower()
+    assert "voz alta" in system_text(client.calls[0]).lower() and "sin listas" in system_text(client.calls[0]).lower()
+    assert "voz alta" not in system_text(client.calls[1]).lower()
 
 
 def test_other_topic_after_draft_is_answered_and_draft_dropped(tmp_path):
@@ -250,7 +251,7 @@ def test_aurora_knows_which_model_runs_her_and_cleans_reminder_text_rules(tmp_pa
     client = FakeClient(text("Soy Aurora."))
     c = make(tmp_path, client)
     c.post("/utterance", json={"text": "qué versión eres"})
-    system = client.calls[0]["system"]
+    system = system_text(client.calls[0])
     assert "claude-haiku-5-5" in system and "texto limpio" in system
 
 

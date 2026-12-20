@@ -55,6 +55,10 @@ def build_app(db_path: str = "aurora.db"):
     # lo aprendido del usuario se respalda ANTES de que la versión nueva migre la base
     backup_before_upgrade(db_path, Path(__file__).resolve().parent.parent / "respaldos", __version__)
     store = Store(db_path)
+    health = store.quick_check()
+    if health != "ok":   # no se arregla sola: que quede escrito y a la vista, con los respaldos al lado
+        logging.error("La base %s tiene daños (%s). Hay copias en hub\\respaldos; pídele a Claude que te ayude a restaurar.",
+                      db_path, health)
     inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
     sched = Scheduler(store, lambda r, done: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}, on_delivered=done))
@@ -108,13 +112,21 @@ def build_app(db_path: str = "aurora.db"):
 
 
 def log_to_file(path: str = "hub.log") -> None:
-    """Con el arranque automático la ventana va oculta: los errores tienen que quedar en algún lado."""
-    handler = RotatingFileHandler(path, maxBytes=500_000, backupCount=2, encoding="utf-8")
+    """Con el arranque automático la ventana va oculta: los errores tienen que quedar en algún lado.
+    0.25: también una línea por llamada a Claude (tiempo y tamaño) y las peticiones lentas, para saber qué pasa sin adivinar."""
+    handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     for h in (handler, logging.StreamHandler()):
         logging.getLogger().addHandler(h)
+    logging.getLogger("aurora").setLevel(logging.INFO)
+
+
+def listen_host() -> str:
+    """AURORA_HOST elige en qué red escucha el hub (p. ej. solo la IP de Tailscale). Por omisión, todas, como siempre."""
+    return os.environ.get("AURORA_HOST", "").strip() or "0.0.0.0"
 
 
 if __name__ == "__main__":
     log_to_file()
-    uvicorn.run(build_app(), host="0.0.0.0", port=8765)
+    app = build_app()   # lee hub/.env (donde puede venir AURORA_HOST)
+    uvicorn.run(app, host=listen_host(), port=8765)

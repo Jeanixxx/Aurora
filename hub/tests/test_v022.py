@@ -1,4 +1,5 @@
 """0.22: lo que falló en el chat del 14 y 15 de diciembre, y el túnel con Duet."""
+from tests.prompt_text import system_text
 import sqlite3
 from datetime import datetime
 
@@ -300,4 +301,4 @@ def test_instructions_do_not_change_in_the_middle_of_an_answer():
     remember = Tool("remember", "", {"type": "object", "properties": {}}, lambda **a: facts.append("nuevo dato") or "Guardé eso.")
     claude = FakeClient(tool("remember"), text("Lo recordaré."))
     Agent(claude, [remember], Config(), now=lambda: next(ticks), memory=lambda: list(facts)).handle("recuerda algo")
-    assert len(claude.calls) == 2 and claude.calls[0]["system"] == claude.calls[1]["system"]
+    assert len(claude.calls) == 2 and system_text(claude.calls[0]) == system_text(claude.calls[1])

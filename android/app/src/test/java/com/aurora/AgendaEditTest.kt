@@ -92,4 +92,15 @@ class AgendaEditTest {
         again.drop(setOf(1L))
         assertEquals(1, again.size)
     }
+
+    @Test fun aLongQueueGoesInParts() {
+        val q = SyncQueue()
+        for (i in 1..450) q.add(SyncQueue.Entry(i.toLong(), now, Change("add", "note", -i, mapOf("text" to "n$i")), null))
+        val part = q.next()
+        assertEquals(SyncQueue.PER_BATCH, part.size)
+        assertEquals(SyncQueue.PER_BATCH, JSONObject(q.batch("tel", part)).getJSONArray("ops").length())
+        q.drop(part.map { it.seq }.toSet())
+        assertEquals(250, q.size)
+        assertEquals(201L, q.next().first().seq)   // en orden
+    }
 }
