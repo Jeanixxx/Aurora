@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- vibraciones con significado (escuchar, responder, preguntar, avisar) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 0.25: Live Updates de Android 16 (modo coche y recordatorio a punto de sonar); no se pide al usuario -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- alarmas de los recordatorios: suenan aunque la PC esté apagada, también tras reiniciar el teléfono -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -122,6 +124,7 @@
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".ReminderActionReceiver" android:exported="false" />
+        <receiver android:name=".SoonReceiver" android:exported="false" />
         <receiver android:name=".NotificationReply" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>

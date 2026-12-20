@@ -25,7 +25,7 @@ class CarVoiceService : Service() {
         if (intent?.action == ACTION_HUSH) { session?.hush(); return START_NOT_STICKY }
         if (session != null) { starting = false; return START_NOT_STICKY }
         HubClient.load(this)
-        startForegroundCompat(note("Di «Aurora»")) // Android exige entrar en primer plano de inmediato
+        startForegroundCompat(note("Di «Aurora»", chip(CarState.WAITING))) // Android exige entrar en primer plano de inmediato
         val missing = CarPrefs.missing(this)
         if (missing != null) {
             CarPrefs.setLastError(this, missing)
@@ -60,7 +60,7 @@ class CarVoiceService : Service() {
             CarState.SPEAKING -> "Hablando…"
             CarState.STOPPED -> return
         }
-        getSystemService(NotificationManager::class.java).notify(ID, note(text))
+        getSystemService(NotificationManager::class.java).notify(ID, note(text, chip(state)))
     }
 
     private fun shutdown() {
@@ -84,7 +84,16 @@ class CarVoiceService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, n)
     }
 
-    private fun note(text: String): Notification {
+    /** 0.25: lo que dice el chip de la barra de estado (Live Update); corto para que quepa completo. */
+    private fun chip(state: CarState) = when (state) {
+        CarState.WAITING -> "Aurora"
+        CarState.LISTENING -> "Oigo"
+        CarState.THINKING -> "Pienso"
+        CarState.SPEAKING -> "Habla"
+        CarState.STOPPED -> null
+    }
+
+    private fun note(text: String, chip: String?): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Modo coche", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(
@@ -92,14 +101,14 @@ class CarVoiceService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val open = PendingIntent.getActivity(this, 1, Intent(this, CarActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
+        val builder = Notification.Builder(this, CHANNEL)
             .setContentTitle("Aurora, modo coche")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Apagar", stop).build())
-            .build()
+        return LiveUpdate.request(builder, chip).build()
     }
 
     companion object {

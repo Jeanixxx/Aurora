@@ -80,17 +80,36 @@ object PhoneAlarms {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** 0.25: la alarma del aviso «a punto de sonar» ([SoonNotice]); misma clave «id/hora» que la del recordatorio. */
+    private fun pendingSoon(ctx: Context, item: AlarmPlan.Item) = PendingIntent.getBroadcast(
+        ctx, 0,
+        Intent(ctx, SoonReceiver::class.java).setData(Uri.parse("aurora://soon/${item.id}/${item.due}"))
+            .putExtra(SoonReceiver.KEY, key(item)).putExtra(SoonReceiver.TEXT, item.text).putExtra(SoonReceiver.DUE, item.due),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** La clave que comparten el aviso «a punto de sonar» y el recordatorio (ver [ReminderReceiver]). */
+    fun key(item: AlarmPlan.Item) = "${item.id}/${item.due}"
+
     private fun schedule(ctx: Context, item: AlarmPlan.Item): Boolean = runCatching {
-        val at = LocalDateTime.parse(item.due).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val am = ctx.getSystemService(AlarmManager::class.java)
-        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
-        if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(ctx, item))
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(ctx, item))
+        set(ctx, item.due, pending(ctx, item))
+        AlarmPlan.soonAt(item, now())?.let { set(ctx, it, pendingSoon(ctx, item)) }
         true
     }.getOrDefault(false)
 
+    private fun set(ctx: Context, due: String, intent: PendingIntent) {
+        val at = LocalDateTime.parse(due).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    }
+
     private fun cancel(ctx: Context, item: AlarmPlan.Item) {
-        ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, item))
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        am.cancel(pending(ctx, item))
+        am.cancel(pendingSoon(ctx, item))
+        SoonNotice.clear(ctx, key(item))   // si ya se veía la cuenta atrás de uno que se borró o se movió
     }
 }
 
@@ -98,6 +117,7 @@ object PhoneAlarms {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = Notifier.REMINDER_PREFIX + (intent.getStringExtra("text") ?: return)
+        intent.data?.path?.removePrefix("/")?.let { SoonNotice.clear(context, it) }   // «id/hora», la misma clave de PhoneAlarms.key
         Notifier.reminder(context, text)
         Conversation.add(Conversation.Msg(false, text))
         if (CarVoiceService.running || MainActivity.visible) {
