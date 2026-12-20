@@ -26,6 +26,13 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     private var heading = -1   // a qué ventana va un desplazamiento hecho por código (mientras tanto no se cuenta como cambio)
     private var velocity: VelocityTracker? = null
     private val flingSpeed = 400 * ctx.resources.displayMetrics.density   // px/s: un golpe rápido corto también cambia de ventana
+    // solo en el APK de prueba: deja en logcat dónde quedó cada deslizamiento (lo lee android/capturas/navegacion.sh)
+    private val trace = ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private val idle = Runnable {
+        val w = width.takeIf { it > 0 } ?: return@Runnable
+        android.util.Log.i("AuroraPager", "reposo index=$index scrollX=$scrollX w=$w pagina=${scrollX / w} mitad=${scrollX % w != 0}")
+    }
+    private fun log(msg: String) { if (trace) android.util.Log.i("AuroraPager", msg) }
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -35,7 +42,14 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
         addView(row, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
+    override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect): Int {
+        val delta = super.computeScrollDeltaToGetChildRectOnScreen(rect)
+        if (delta != 0) log("foco mueve delta=$delta scrollX=$scrollX foco=${findFocus()?.javaClass?.simpleName}")
+        return delta
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        log("tamaño ${oldw}x$oldh -> ${w}x$h scrollX=$scrollX")
         super.onSizeChanged(w, h, oldw, oldh)
         if (w == oldw) return   // solo cambió la altura (teclado, subtítulo): no interrumpir un deslizamiento
         for (i in 0 until row.childCount) row.getChildAt(i).layoutParams.width = w
@@ -76,6 +90,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     private fun settle(vx: Float) {
         val w = width.takeIf { it > 0 } ?: return
         val moved = scrollX - gestureStart * w
+        log("soltar desde=$gestureStart scrollX=$scrollX vx=${vx.toInt()} movido=$moved")
         goTo(when {
             vx < -flingSpeed -> gestureStart + 1   // el dedo fue rápido a la izquierda: la siguiente
             vx > flingSpeed -> gestureStart - 1
@@ -89,6 +104,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         onScroll?.invoke()
+        if (trace) { removeCallbacks(idle); postDelayed(idle, 600) }
         val w = width.takeIf { it > 0 } ?: return
         if (heading >= 0) { if (l == heading * w) heading = -1; return }
         if (dragging || l % w != 0) return
@@ -99,6 +115,7 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
     fun goTo(i: Int, smooth: Boolean = true) {
         val target = i.coerceIn(0, pages.size - 1)
         val changed = target != index
+        log("ir a=$target desde=$index scrollX=$scrollX")
         index = target
         heading = if (width > 0 && scrollX != target * width) target else -1
         // con «Quitar animaciones» se salta directo

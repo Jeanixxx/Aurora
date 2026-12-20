@@ -14,6 +14,8 @@ FILES = {"/board": "board", "/notes": "notes", "/today": "today", "/learned": "l
 REPLIES = {
     "Hola Aurora": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?",
 }
+# para la prueba de navegación (navegacion.sh): Aurora abre una ventana sola, como cuando cambia algo
+SHOWS = {"Abre hoy": "today"}
 
 
 class Hub(BaseHTTPRequestHandler):
@@ -43,7 +45,10 @@ class Hub(BaseHTTPRequestHandler):
         if self.path.split("?")[0] == "/utterance":
             text = json.loads(raw or b"{}").get("text", "")
             time.sleep(1.2)
-            return self.send(json.dumps({"reply": REPLIES.get(text, "Listo, señor.")}, ensure_ascii=False))
+            answer = {"reply": REPLIES.get(text, "Listo, señor.")}
+            if text in SHOWS:
+                answer["show"] = SHOWS[text]
+            return self.send(json.dumps(answer, ensure_ascii=False))
         self.send('{"ok": true}')
 
     def do_DELETE(self):
