@@ -16,6 +16,7 @@ from .tools import build_tools, context_tools, memory_tools, task_tools
 from .learning import Habits
 from .phone_tools import phone_tools
 from .api import create_app
+from .app_links import app_link_tools
 from .phone_calendar import PhoneCalendar
 from .backup import backup_before_upgrade, backup_if_due
 from .config import Config
@@ -71,6 +72,7 @@ def build_app(db_path: str = "aurora.db"):
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
              + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits)
+             + app_link_tools(outbox, gate)
              + notion.tools() + google.tools())
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()

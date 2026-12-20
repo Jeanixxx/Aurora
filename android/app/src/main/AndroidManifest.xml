@@ -26,6 +26,9 @@
         <package android:name="mx.eureka.app" />
         <provider android:authorities="mx.abaco.app.aurora" />
         <package android:name="mx.abaco.app" />
+        <!-- 0.26: Filament Studio (app del taller) como herramienta de Aurora; ver docs/apps-conectadas.md -->
+        <provider android:authorities="mx.taller.app.aurora" />
+        <package android:name="mx.taller.app" />
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />

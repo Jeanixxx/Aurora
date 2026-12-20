@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.25.0, app 0.24.3)
+# Aurora: mapa del proyecto (hub 0.26.0, app 0.25.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -48,6 +48,8 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /tasks`, `POST /tasks/{id}/schedule`, `/status`, `/top`, `DELETE /tasks/{id}` | Agenda | pendientes (3 en curso y 3 prioridades: 409) |
 | `POST /notes`, `POST /notes/{id}/pin`, `/to-task`, `DELETE /notes/{id}` | Agenda | notas |
 | `POST /sync` | Agenda al reconectar | aplica lo hecho sin conexión; si algo chocó, devuelve la pregunta de Aurora |
+
+Órdenes nuevas en 0.26 por `/commands`: `app_tools` y `app_run` (apps conectadas, ver `docs/apps-conectadas.md`).
 
 ## Variables del hub
 `ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
@@ -299,3 +301,13 @@ larga y el hub apagado a media sincronización). Informe completo: Claude Doc «
   así que ambos se reutilizan de la caché de prompt. Lo que cambia (voz, datos, hora) va después. Texto idéntico al de antes.
 - **Registro:** `hub.log` lleva una línea por llamada a Claude (tiempo, tokens, caché) y las peticiones de más de 3 s.
 - **Turnos:** lo que se toca en la pantalla mientras Aurora contesta ya no llega en `ui.ops` de esa respuesta (`Ops.capture`).
+
+## App 0.25.0 y hub 0.26.0: actualización de interfaz y conectividad
+Plan e investigación: Claude Doc «Aurora: plan de actualización de interfaz y conectividad».
+- **Chat en vivo:** `ChatTurn` pide `/utterance/stream`; `ChatLog.beginLive/appendLive/endLive` muestra cada frase al llegar (`LiveText`). Con un hub viejo (404) usa `/utterance`. La voz sigue leyendo la respuesta completa al cierre.
+- **Botón en ajustes rápidos:** `AuroraTile` abre el chat escuchando (como el botón de encendido); fila «Botón en ajustes rápidos» en Conexiones para agregarlo.
+- **Live Updates (Android 16):** `LiveUpdate` pide la promoción (por nombre de método: la app compila con la API 35). Modo coche con chip Aurora/Oigo/Pienso/Habla; 10 min antes de un recordatorio, aviso en curso con cuenta atrás (`SoonNotice`, `AlarmPlan.soonAt`).
+- **Motor de voz:** «Voz de Aurora» > «Cambiar motor de voz» (`EnginePick`). Pensado para el motor sin conexión de sherpa-onnx con una voz Piper en español de México, que se instala aparte.
+- **Apps conectadas:** `hub/aurora/app_links.py` + `AppLinks` en la app; Filament Studio preparada (`docs/apps-conectadas.md`).
+- **Hub:** `start-hub.ps1` lo vuelve a arrancar si se cierra por error (máx. 5 en una hora, `hub\reinicios.log`); `hub/requirements.lock` fija las versiones (CI y `actualizar.ps1`).
+
