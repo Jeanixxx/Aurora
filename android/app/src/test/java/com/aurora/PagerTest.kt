@@ -44,11 +44,13 @@ class PagerTest {
         val holder = FrameLayout(act)
         holder.addView(pager, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600))
         act.setContentView(holder)
-        idle()
-        pager.goTo(1, smooth = false)
-        idle()
-        seen.clear()
+        idle(200)   // dos pasadas de medida: la segunda da a cada ventana el ancho de la pantalla
         assertEquals(400, w)
+        assertEquals("las 5 ventanas a lo ancho", 5 * w, pager.getChildAt(0).width)
+        pager.goTo(1, smooth = false)
+        idle(100)
+        assertEquals(w, pager.scrollX)
+        seen.clear()
     }
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
@@ -80,7 +82,7 @@ class PagerTest {
     private fun assertAt(page: Int, why: String) {
         idle(1000)
         assertEquals("$why: ventana", page, pager.index)
-        assertEquals("$why: entera, no a la mitad", page * w, pager.scrollX)
+        assertEquals("$why: entera, no a la mitad (scrollX)", page * w, pager.scrollX)
     }
 
     @Test fun deslizarNormalCambiaUnaVentanaYAvisaUnaVez() {
@@ -98,7 +100,7 @@ class PagerTest {
     @Test fun enfocarElCampoDelChatDesdeOtraVentanaNoMueveNada() {
         build()
         pager.goTo(3, smooth = false)
-        idle()
+        idle(50)
         field.requestFocus()
         assertAt(3, "con el foco en el chat estando en la Agenda")
     }

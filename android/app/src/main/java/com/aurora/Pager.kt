@@ -76,8 +76,17 @@ class Pager(ctx: Context, private val pages: List<View>, private val onPage: (In
         post { scrollTo(index * width, 0) }
     }
 
+    private var traceMoves = 0
+    private var traceX = 0f
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         lastTouch = System.currentTimeMillis()
+        if (trace) when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { traceMoves = 0; traceX = ev.x }
+            MotionEvent.ACTION_MOVE -> traceMoves++
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                log("gesto ${if (ev.actionMasked == MotionEvent.ACTION_UP) "soltó" else "cancelado"} movimientos=$traceMoves dedo=${(traceX - ev.x).toInt()} scrollX=$scrollX")
+        }
         val handled = super.dispatchTouchEvent(ev)
         // red de seguridad: si el gesto terminó (lo tomara quien lo tomara) y nada lo está acomodando, a una ventana entera
         if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) post { straighten() }
