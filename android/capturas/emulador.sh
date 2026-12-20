@@ -70,16 +70,13 @@ for i in 1 2; do
   adb shell input tap 520 335; sleep 2; send=$(send_button)
 done
 if [ -n "$send" ]; then
-  set -- $send
-  adb shell input tap $(( $1 * 30 / 100 )) "$2"; sleep 2   # el campo de texto, a la izquierda del botón
-  adb shell input text "Hola%sAurora"; sleep 1
-  shot chat-escribiendo
-  up=$(send_button 0.35)   # con el teclado abierto el botón sube; se busca otra vez
-  [ -n "$up" ] && adb shell input tap $up
+  # Se toca el atajo «¿Qué me escribieron?» de la bienvenida: lo envía como mensaje (escribir con adb no siempre llega al
+  # campo de texto; si el foco cae en otro botón, la barra espaciadora lo «toca»). A 1220 × 2712 y 440 dpi queda en (610, 1491).
+  adb shell input tap 610 1491
   sleep 1; shot chat-pensando
-  sleep 8; shot chat-respuesta
+  sleep 9; shot chat-respuesta
 else
-  echo "::warning::No encontré el botón de enviar en la pantalla del emulador"
+  echo "::warning::No encontré el chat en la pantalla del emulador"
 fi
 swipe_left; shot hoy
 swipe_left; shot agenda
