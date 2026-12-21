@@ -41,6 +41,10 @@ def _clean(data: dict) -> dict:
             out[key] = str(out[key])[:cap]
     if out.get("status") not in (None, "todo", "doing", "done"):
         out["status"] = None
+    if out.get("list") != "compras":   # 0.27: la única lista que hay
+        out["list"] = None
+    before = out.get("before")
+    out["before"] = before if isinstance(before, int) and not isinstance(before, bool) else None   # negativo: creada sin conexión
     return out
 
 
@@ -136,6 +140,8 @@ class Sync:
         kind, op, data = raw.get("kind"), raw.get("op"), _clean(raw.get("data") or {})
         if kind not in KINDS:
             return {"ok": False, "why": "tipo"}
+        if data.get("before") is not None and data["before"] < 0:   # la nota de referencia se creó en esta misma fila
+            data["before"] = ids.get(data["before"])
         id = raw.get("id")
         if isinstance(id, int) and id < 0:
             id = ids.get(id, id)
@@ -184,7 +190,7 @@ class Sync:
             if data.get("dur") or data.get("note"):
                 self._store.set_reminder_details(real, data.get("dur"), data.get("note"))
         elif kind == "task":
-            real = self._store.add_task(text[:300], day, time, data.get("dur"), data.get("note"))
+            real = self._store.add_task(text[:300], day, time, data.get("dur"), data.get("note"), list=data.get("list"))
             if data.get("top"):
                 try:
                     self._store.set_task_top(real, True, now)
@@ -234,6 +240,8 @@ class Sync:
                 return store.delete_notes([id]) > 0
             if op == "to_task":
                 return store.note_to_task(id) is not None
+            if op == "move":   # 0.27: la nota queda antes de «before» (None: al final)
+                return store.move_note(id, data.get("before"))
         return False
 
 

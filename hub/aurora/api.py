@@ -26,7 +26,8 @@ from .inbox import Inbox, Notification
 from .insights import detect_insight
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
-from .store import _fold as fold, Limit
+from . import repetidos
+from .store import _fold as fold, Limit, origen
 from .sync import Sync, question as sync_question
 from .tools import EARLY_HOURS, REPEATS
 from .screens import screen_for, view_for
@@ -142,6 +143,22 @@ class TaskIn(WhenIn):
     text: str = Field(min_length=1, max_length=300)
     note: str | None = Field(default=None, max_length=1000)
     top: bool = False
+    list: str | None = Field(default=None, pattern="^compras$")   # 0.27: lista de compras
+
+
+class MoveIn(Incoming):
+    before: int | None = Field(default=None, ge=0, le=MAX_ID)   # 0.27: la nota queda justo antes de esta (None: al final)
+
+
+class KeepIn(Incoming):
+    kind: str = Field(pattern="^(task|reminder)$")
+    id: int = Field(ge=0, le=MAX_ID)
+
+
+class ResolveIn(Incoming):
+    key: str = Field(min_length=3, max_length=80)
+    keep: KeepIn | None = None
+    distinct: bool = False
 
 
 class NoteIn(Incoming):
@@ -151,7 +168,7 @@ class NoteIn(Incoming):
 class SyncOp(Incoming):
     seq: int = Field(ge=0, le=MAX_ID)
     at: str = Field(default="", max_length=40)   # cuándo se hizo en el teléfono (hora local)
-    op: str = Field(pattern="^(add|reschedule|complete|reopen|delete|schedule|status|top|pin|to_task)$")
+    op: str = Field(pattern="^(add|reschedule|complete|reopen|delete|schedule|status|top|pin|to_task|move)$")
     kind: str = Field(pattern="^(reminder|task|note)$")
     id: int = Field(default=0, ge=-(2**31), le=MAX_ID)   # negativo: creado sin conexión
     base: str | None = Field(default=None, max_length=40)   # updated_at que el teléfono vio antes de cambiarlo
@@ -658,7 +675,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 _early(datetime.fromisoformat(f"{day}T{t.time}"), None, t.confirm_early)
             if t.top and store.top_count(datetime.now()) >= 3:
                 raise HTTPException(status_code=409, detail={"why": "limite", "message": "Ya tienes 3 prioridades. Quita una para elegir otra."})
-            tid = store.add_task(t.text.strip(), day, t.time, t.dur, t.note)
+            tid = store.add_task(t.text.strip(), day, t.time, t.dur, t.note, list=t.list)
             if t.top:
                 _limit(lambda: store.set_task_top(tid, True, datetime.now()))
             return {"id": tid}
@@ -702,13 +719,43 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             if not lock.acquire(timeout=busy_wait):   # la pregunta entra a la conversación: no a media respuesta
                 raise HTTPException(status_code=503, detail="ocupado")
             with _held(lock):
-                out = syncer.apply([o.model_dump() for o in b.ops], b.device, datetime.now())
+                with origen("sin_conexion"):
+                    out = syncer.apply([o.model_dump() for o in b.ops], b.device, datetime.now())
                 asked = sync_question(out.pop("conflicts"))
                 if asked:
                     said, note = asked
                     agent.remember_turn(note, said)
                     out["question"] = said
                 return out
+
+        @api.post("/notes/{item_id}/move")
+        def note_move(m: MoveIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"ok": store.move_note(item_id, m.before)}
+
+        # ---- 0.27: una sola lista (pares repetidos que la persona resuelve) e historial de cada cosa
+
+        @api.get("/duplicates")
+        def duplicates():
+            return {"pairs": [{**p, "a_said": repetidos.describir(p["a"]), "b_said": repetidos.describir(p["b"])}
+                              for p in repetidos.lista(store)[:50]]}
+
+        @api.post("/duplicates/resolve")
+        def duplicates_resolve(r: ResolveIn):
+            if repetidos.buscar(store, r.key) is None:
+                raise HTTPException(status_code=404, detail="ese par ya no existe")
+            if r.distinct:
+                store.mark_distinct(r.key)
+                return {"ok": True}
+            if r.keep is None:
+                raise HTTPException(status_code=422, detail="falta con cuál quedarse")
+            done = repetidos.quedarse(store, r.key, r.keep.kind, r.keep.id)
+            if done is None:
+                raise HTTPException(status_code=422, detail="esa cosa no es parte del par")
+            return {"ok": True, **done}
+
+        @api.get("/history/{kind}/{item_id}")
+        def history(kind: str = Path(pattern="^(task|reminder|note)$"), item_id: int = Path(ge=0, le=MAX_ID)):
+            return {"items": store.history(kind, item_id)[-100:]}
 
         @api.post("/notes/{item_id}/to-task")
         def note_to_task(item_id: int = Path(ge=0, le=MAX_ID)):
@@ -754,6 +801,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return reply
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
+        with origen("voz"):   # 0.27: lo que cambie este turno queda en el historial como hecho por voz
+            return _answer_turn(u, on_text)
+
+    def _answer_turn(u: Utterance, on_text=None) -> tuple[str, bool]:
         shown.clear()
         stay.clear()
         views.clear()
@@ -773,7 +824,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 if gate.last_screen:
                     shown.append(gate.last_screen)
                 if gate.last_local:   # ya está hecho aquí mismo: no hay teléfono que confirme
-                    done = say(gate.last_ok, "")
+                    done = say(gate.last_ok, gate.last_run_id or "")   # 0.27: el detalle es lo que hizo (p. ej. cuántos borró)
                     record(f"{question} → {done}")
                     return _noted(u, done), False
                 res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono

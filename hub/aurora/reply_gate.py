@@ -20,7 +20,7 @@ _NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "
 _UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo",
          "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos", "elimina", "eliminar", "borrar", "quitar",
          "quítala", "quitala", "bórrala", "borrala", "elimínala", "eliminala", "quítalas", "quitalas", "bórralas", "borralas",
-         "elimínalas", "eliminalas", "tacha", "táchalo", "tachalo", "táchala", "tachala", "táchalos", "tachalos"}
+         "elimínalas", "eliminalas"}   # 0.27: «tacha» es marcar hecho, nunca el sí de un borrado
 _ACTIONS = _SEND | _CALL | _NOTE | _UNDO
 # cada acción solo se confirma con SUS verbos: «llámala» ante «¿La envío?» no envía el mensaje (pide otra cosa)
 _VERBS = {"send": _SEND, "call": _CALL, "note": _NOTE, "undo": _UNDO, "": set()}

@@ -2,7 +2,6 @@
 compras, notas en el orden que se quiera y citas de Google que se mueven o borran."""
 from datetime import date, datetime, timedelta
 
-import pytest
 
 from aurora import when
 from aurora.reply_gate import ReplyGate
@@ -11,8 +10,8 @@ from aurora.similar import llave, pares, parecidos, suena_a_tarea
 from aurora.store import Store, origen
 from aurora.tools import build_tools, memory_tools, task_tools
 
-NOW = datetime(2026, 12, 21, 7, 12)   # domingo
-LATE_NIGHT = datetime(2026, 12, 22, 0, 30)   # lunes, de madrugada
+NOW = datetime(2026, 12, 21, 7, 12)   # lunes
+LATE_NIGHT = datetime(2026, 12, 22, 0, 30)   # martes, de madrugada
 
 
 def tool(tools, name):
@@ -22,20 +21,20 @@ def tool(tools, name):
 # ---- fechas dichas como las dice una persona
 
 def test_dates_are_said_with_the_day_of_the_week():
-    assert when.fecha(date(2026, 12, 22)) == "lunes 22 de diciembre"
-    assert when.momento(datetime(2026, 12, 22, 9, 0)) == "lunes 22 de diciembre a las 9:00"
+    assert when.fecha(date(2026, 12, 22)) == "martes 22 de diciembre"
+    assert when.momento(datetime(2026, 12, 22, 9, 0)) == "martes 22 de diciembre a las 9:00"
     assert when.momento(datetime(2026, 12, 27, 17, 5)) == "domingo 27 de diciembre a las 17:05"
 
 
 def test_the_clock_names_today_and_tomorrow():
     line = when.reloj(NOW, "America/Mexico_City")
-    assert "domingo 21 de diciembre de 2026" in line and "lunes 22 de diciembre" in line and "7:12" in line
+    assert "lunes 21 de diciembre de 2026" in line and "martes 22 de diciembre" in line and "7:12" in line
     assert "madrugada" not in line
 
 
 def test_after_midnight_the_clock_warns_about_tomorrow():
     line = when.reloj(LATE_NIGHT, "America/Mexico_City")
-    assert "madrugada" in line and "lunes 22" in line and "martes 23" in line
+    assert "madrugada" in line and "martes 22" in line and "miércoles 23" in line
 
 
 def test_tomorrow_said_after_midnight_is_doubtful_only_for_the_next_day():
@@ -98,7 +97,7 @@ def world(tmp_path, now=NOW, heard=""):
 def test_a_reminder_is_confirmed_with_its_day_and_time(tmp_path):
     store, sched, _, tools = world(tmp_path)
     out = tool(tools, "set_reminder")(text="llevar factura", due_iso="2026-12-22T09:00:00")
-    assert "lunes 22 de diciembre a las 9:00" in out and sched.pending()[0].text == "llevar factura"
+    assert "martes 22 de diciembre a las 9:00" in out and sched.pending()[0].text == "llevar factura"
 
 
 def test_a_one_time_reminder_in_the_past_is_asked_not_saved(tmp_path):
@@ -110,9 +109,9 @@ def test_a_one_time_reminder_in_the_past_is_asked_not_saved(tmp_path):
 def test_tomorrow_after_midnight_is_asked(tmp_path):
     store, sched, _, tools = world(tmp_path, now=LATE_NIGHT, heard="recuérdame mañana a las 9 llevar la factura")
     out = tool(tools, "set_reminder")(text="llevar factura", due_iso="2026-12-23T09:00:00")
-    assert out.startswith("NO guardado") and "lunes 22" in out and "martes 23" in out and sched.pending() == []
+    assert out.startswith("NO guardado") and "martes 22" in out and "miércoles 23" in out and sched.pending() == []
     ok = tool(tools, "set_reminder")(text="llevar factura", due_iso="2026-12-23T09:00:00", confirmado_dia=True)
-    assert "martes 23 de diciembre" in ok
+    assert "miércoles 23 de diciembre" in ok
 
 
 def test_a_task_like_an_open_reminder_is_not_doubled(tmp_path):
@@ -133,7 +132,7 @@ def test_a_reminder_like_an_open_task_is_not_doubled(tmp_path):
 def test_a_task_is_confirmed_with_its_day(tmp_path):
     store, _, _, tools = world(tmp_path)
     out = tool(tools, "add_task")(text="desparasitar gatos", dia="2026-12-22")
-    assert "lunes 22 de diciembre" in out
+    assert "martes 22 de diciembre" in out
 
 
 # ---- borrar no es tachar
@@ -259,3 +258,36 @@ def test_history_and_note_move_routes(tmp_path):
     assert c.get("/board").json()["tasks"]["todo"][0]["list"] == "compras"
     hist = c.get(f"/history/task/{tid}").json()["items"]
     assert hist and hist[0]["origin"] == "pantalla" and "creado" in hist[0]["what"]
+
+
+def test_offline_queue_moves_a_note_before_one_made_offline(tmp_path):
+    from aurora.sync import Sync
+    store = Store(str(tmp_path / "a.db"))
+    sched = Scheduler(store, lambda r, done: None)
+    old = store.add_note("vieja")
+    out = Sync(store, sched).apply([
+        {"seq": 1, "kind": "note", "op": "add", "id": -1, "data": {"text": "nueva"}},
+        {"seq": 2, "kind": "note", "op": "move", "id": old, "data": {"before": -1}},
+        {"seq": 3, "kind": "task", "op": "add", "id": -2, "data": {"text": "jabón", "list": "compras"}},
+    ], "tel", NOW)
+    assert all(r["ok"] for r in out["results"])
+    assert [n["text"] for n in store.note_items()] == ["vieja", "nueva"]
+    assert store.task_board(NOW)["todo"][0]["list"] == "compras"
+    with origen("sin_conexion"):
+        pass
+
+
+def test_a_google_event_is_moved_or_deleted_only_after_yes(tmp_path):
+    import httpx
+    from tests.test_google import make
+    c, fake = make(tmp_path, {("GET", "/events/e1"): {"id": "e1", "summary": "Junta", "start": {"dateTime": "2026-12-22T09:00:00-06:00"}},
+                              ("PATCH", "/events/e1"): {"id": "e1"}, ("DELETE", "/events/e1"): lambda r: httpx.Response(204)})
+    gate = ReplyGate(lambda ch, t: None)
+    tools = {t.name: t.fn for t in c.edit_tools(gate)}
+    q = tools["gcal_mover"](cita="e1", start_iso="2026-12-22T10:00", end_iso="2026-12-22T11:00")
+    assert q.startswith("NO movida") and "martes 22 de diciembre a las 10:00" in q
+    assert not any(r.method == "PATCH" for r in fake.calls)
+    assert gate.answer("sí") == "sent" and any(r.method == "PATCH" for r in fake.calls)
+    assert tools["gcal_borrar"](cita="e1").startswith("NO borrada")
+    gate.answer("sí, bórrala")
+    assert any(r.method == "DELETE" for r in fake.calls)

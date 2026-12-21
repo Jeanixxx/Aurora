@@ -9,6 +9,8 @@ from .inbox import Inbox
 from .learning import check_fact
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
+from .similar import parecidos, suena_a_tarea
+from .when import fecha, manana_dudoso, momento, ya_paso
 
 REPEATS = {"daily": "cada día", "weekdays": "entre semana", "weekly": "cada semana", "biweekly": "cada 2 semanas",
            "monthly": "cada mes"}
@@ -75,8 +77,39 @@ def _early_ask(when: datetime) -> str:
     return EARLY_ASK.format(h=f"{when:%H:%M}", h12=f"{when.hour or 12}:{when:%M}")
 
 
+# 0.27: lo que el código revisa antes de guardar algo con fecha (el modelo no puede saltárselo)
+def _past_ask(when: datetime, now: datetime) -> str:
+    return (f"NO guardado: esa hora ya pasó (era el {momento(when)} y ahora es el {momento(now)}). Pregúntale si es para mañana "
+            "a esa hora o para otra hora; no lo guardes hasta que lo diga.")
+
+
+def _day_ask(now: datetime) -> str:
+    today, tomorrow = now.date(), now.date() + timedelta(days=1)
+    return (f"NO guardado: es de madrugada y el usuario dijo «mañana». Pregúntale: «¿Para hoy {fecha(today)} o para el "
+            f"{fecha(tomorrow)}?». Vuelve a llamar con la fecha que diga y confirmado_dia=true.")
+
+
+def _says(item: dict) -> str:
+    """Una cosa abierta dicha con su número y su día, para que el modelo la nombre bien."""
+    from .repetidos import describir
+    return f"{describir(item)}, #{item['id']}"
+
+
+def _twin(store, text: str) -> dict | None:
+    """Una cosa abierta (pendiente o recordatorio) que parece la misma que [text]."""
+    return next((i for i in store.open_items() if parecidos(i["text"], text)), None)
+
+
+def _twin_ask(item: dict) -> str:
+    how = (f"ponle día y hora a ese pendiente con reprogramar_pendiente (id {item['id']})" if item["kind"] == "task"
+           else f"cámbialo con edit_reminder (id {item['id']})")
+    return (f"NO guardado: ya existe {_says(item)}. Pregúntale si es lo mismo. Si lo es, no crees otro: {how}. "
+            "Si es otra cosa, vuelve a llamar con es_otra=true.")
+
+
 def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
-                google_add: Callable[[str, str, str], str] | None = None, heard: Callable[[], str] = lambda: "") -> list[Tool]:
+                google_add: Callable[[str, str, str], str] | None = None, heard: Callable[[], str] = lambda: "",
+                now: Callable[[], datetime] = datetime.now) -> list[Tool]:
     """google_add: si Google está conectado, las citas van a Google Calendar (el calendario que comparte con Duet).
     heard: lo que el usuario dijo en este turno (para no aceptar horas de madrugada que nadie pidió)."""
     def _line(n) -> str:
@@ -96,37 +129,60 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
     def _bad_repeat(repeat: str) -> str:
         return f"No sé repetirlo «{repeat}». Opciones: {', '.join(REPEATS)}. No guardé nada."
 
-    def set_reminder(text: str, due_iso: str, repeat: str = "", confirmado_madrugada: bool = False) -> str:
+    def set_reminder(text: str, due_iso: str, repeat: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False,
+                     es_otra: bool = False) -> str:
         if repeat in ("", "none"):
             repeat = None
         elif repeat not in REPEATS:
             return _bad_repeat(repeat)
         if not text.strip():
             return "Falta de qué es el recordatorio. Pregúntale al usuario qué debe recordarle."
-        when = naive(due_iso)
+        when, moment = naive(due_iso), now()
         if not early_ok(when, heard(), bool(confirmado_madrugada)):
             return _early_ask(when)
-        sched.schedule(text, when, repeat)
-        return f"Recordatorio creado{', se repite ' + REPEATS[repeat] if repeat else ''}."
+        if repeat is None and ya_paso(when, moment):
+            return _past_ask(when, moment)
+        if not confirmado_dia and manana_dudoso(when.date(), heard(), moment):
+            return _day_ask(moment)
+        twin = None if es_otra else _twin(sched.store, text)
+        if twin is not None:
+            return _twin_ask(twin)
+        rid = sched.schedule(text, when, repeat)
+        saved = sched.get(rid)
+        every = f", se repite {REPEATS[repeat.split(':')[0]]}" if repeat else ""
+        return (f"Recordatorio #{rid} guardado para el {momento(saved.due if saved else when)}{every}. "
+                "Dile al usuario ese día y hora tal cual.")
 
-    def edit_reminder(id: int, text: str = "", due_iso: str = "", repeat: str = "", confirmado_madrugada: bool = False) -> str:
+    def edit_reminder(id: int, text: str = "", due_iso: str = "", repeat: str = "", confirmado_madrugada: bool = False,
+                      confirmado_dia: bool = False) -> str:
         if repeat and repeat != "none" and repeat not in REPEATS:
             return _bad_repeat(repeat)
-        if due_iso and not early_ok(naive(due_iso), heard(), bool(confirmado_madrugada)):
-            return _early_ask(naive(due_iso))
-        if not sched.edit(int(id), text.strip() or None, naive(due_iso) if due_iso else None, repeat or None):
+        old, moment = sched.get(int(id)), now()
+        if old is None:
             return f"No hay un recordatorio pendiente #{id}. Usa list_reminders para ver los números."
-        return f"Cambiado: {_reminder(sched.get(int(id)))}"
+        if due_iso:
+            when = naive(due_iso)
+            if not early_ok(when, heard(), bool(confirmado_madrugada)):
+                return _early_ask(when)
+            rule = old.repeat if not repeat else None if repeat == "none" else repeat
+            if rule is None and ya_paso(when, moment):
+                return _past_ask(when, moment)
+            if not confirmado_dia and manana_dudoso(when.date(), heard(), moment):
+                return _day_ask(moment)
+        sched.edit(int(id), text.strip() or None, naive(due_iso) if due_iso else None, repeat or None)
+        r = sched.get(int(id))
+        return f"Cambiado: #{r.id} «{r.text}» para el {momento(r.due)}. Dile al usuario ese día y hora tal cual."
 
     def delete_reminders(ids: list) -> str:
-        found = [r for r in (sched.get(int(i)) for i in dict.fromkeys(ids)) if r is not None]
+        # 0.27: también uno ya hecho (antes solo pendientes o vencidos: «no lo encuentro» aunque se viera tachado)
+        found = [r for r in (sched.store.reminder_any(int(i)) for i in dict.fromkeys(ids)) if r is not None]
         if not found:
             return "No encontré esos recordatorios. Usa list_reminders para ver los números."
         what = f"el recordatorio «{found[0].text}»" if len(found) == 1 else \
             f"{len(found)} recordatorios ({', '.join(dict.fromkeys(r.text for r in found))[:200]})"
         # borrar no se deshace: solo se PROPONE y lo hace el sí del usuario
-        q = gate.propose(f"¿Borro {what}?", lambda: sched.delete([r.id for r in found]),
-                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True, screen="reminders")
+        q = gate.propose(f"¿Borro {what}?", lambda: str(sched.delete([r.id for r in found])),
+                         ok=deleted_ok("borrado"), fail="No pude borrarlo", verb="undo", local=True, screen="reminders")
         return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
 
     def _reminder(r) -> str:
@@ -150,45 +206,60 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
         return f"BORRADOR NO enviado. {gate.draft(chat, text)}"
 
     def complete_reminder(id: int) -> str:
-        text = sched.complete(int(id), datetime.now())
+        text = sched.complete(int(id), now())
         return f"Marcado hecho: {text}" if text else f"No hay un recordatorio pendiente o vencido #{id}. Usa list_reminders para ver los números."
 
-    def list_reminders() -> str:
-        items, rang, late = sched.pending(), sched.today(datetime.now()), sched.overdue()
+    def list_reminders(incluir_hechos: bool = False) -> str:
+        items, rang, late = sched.pending(), sched.today(now()), sched.overdue()
         out = _first(list(map(_reminder, items)), NOTIFICATIONS_BUDGET) if items else "No hay recordatorios pendientes."
         if late:   # sonaron y nadie dijo «hecho»: siguen a la vista, nunca se dan por hechos solos
             out = ("Vencidos sin hacer (ya sonaron y el usuario no los marcó hechos):\n" + "\n".join(map(_reminder, late[-30:])) + "\n" + out)
         if rang:   # ya no están en la lista, pero son de hoy: sirven para «¿qué no hice hoy?»
             out += "\nYa sonaron hoy (ya no están pendientes):\n" + "\n".join(rang[-20:])
+        if incluir_hechos:   # con número: para borrar uno ya hecho
+            done = sched.store.done_reminders(now() - timedelta(days=7))
+            out += ("\nMarcados hechos (últimos 7 días):\n" + "\n".join(f"#{d['id']} {d['due'][:16].replace('T', ' ')} {d['text']}"
+                                                                     for d in done[-30:])) if done else "\nNo hay hechos en los últimos 7 días."
         return out
 
     return [
-        Tool("list_reminders", "Lista los recordatorios vencidos sin hacer, los pendientes y los que ya sonaron hoy (y si los marcó hechos).", {"type": "object", "properties": {}}, list_reminders),
+        Tool("list_reminders", "Lista los recordatorios vencidos sin hacer, los pendientes y los que ya sonaron hoy (y si los marcó hechos). "
+             "Con incluir_hechos también los marcados hechos de la semana, con número (para borrar uno ya hecho).",
+             {"type": "object", "properties": {"incluir_hechos": {"type": "boolean"}}}, list_reminders),
         Tool("complete_reminder", "Marca hecho un recordatorio por su número (de list_reminders), sobre todo uno vencido: «ya lo hice», «hecho», «tacha».",
              {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}, complete_reminder),
         Tool("read_notifications",
              "Lee las notificaciones del teléfono: las pendientes (siguen en su barra, con todos los mensajes de cada chat). "
              "Con incluir_vistas también las que ya vio hoy, para «¿qué me escribieron hoy?» o «¿qué me dijo X?».",
              {"type": "object", "properties": {"incluir_vistas": {"type": "boolean"}}}, read_notifications),
-        Tool("set_reminder", "Crea un recordatorio o alarma. due_iso en ISO 8601. repeat solo si el usuario pidió que se repita; "
-             "para dos días distintos de la semana crea un recordatorio por cada uno.",
+        Tool("set_reminder", "Crea un recordatorio o alarma: algo con día y hora que suena. due_iso en ISO 8601. repeat solo si el usuario "
+             "pidió que se repita; para dos días distintos de la semana crea uno por cada uno. Si dice que ya existe algo parecido, "
+             "pregunta antes; es_otra=true solo si el usuario dijo que es otra cosa. confirmado_dia=true solo si el usuario ya eligió el día.",
              {"type": "object", "properties": {"text": {"type": "string"}, "due_iso": {"type": "string"},
                                                "repeat": {"type": "string", "enum": list(REPEATS)},
-                                               "confirmado_madrugada": {"type": "boolean"}},
+                                               "confirmado_madrugada": {"type": "boolean"}, "confirmado_dia": {"type": "boolean"},
+                                               "es_otra": {"type": "boolean"}},
               "required": ["text", "due_iso"]}, set_reminder),
         Tool("edit_reminder", "Cambia un recordatorio por su número (de list_reminders): texto, hora o repetición. Manda solo lo que cambia; "
              "repeat=none deja de repetirlo.",
              {"type": "object", "properties": {"id": {"type": "integer"}, "text": {"type": "string"}, "due_iso": {"type": "string"},
                                                "repeat": {"type": "string", "enum": [*REPEATS, "none"]},
-                                               "confirmado_madrugada": {"type": "boolean"}},
+                                               "confirmado_madrugada": {"type": "boolean"}, "confirmado_dia": {"type": "boolean"}},
               "required": ["id"]}, edit_reminder),
-        Tool("delete_reminders", "Borra uno o varios recordatorios por sus números (de list_reminders), con una sola confirmación. "
-             "Solo si el usuario lo pidió.",
+        Tool("delete_reminders", "Borra uno o varios recordatorios por sus números (de list_reminders, también los ya hechos), con una sola "
+             "confirmación. Solo si el usuario dijo borrar, quitar o eliminar; «tacha» o «ya lo hice» es complete_reminder.",
              {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
              delete_reminders),
         Tool("add_event", "Agenda una cita. Fechas en ISO 8601.", obj(title=1, start_iso=1, end_iso=1), add_event),
         Tool("draft_reply", "Prepara un borrador; el usuario debe confirmar antes de enviarse.", obj(chat=1, text=1), draft_reply),
     ]
+
+
+def deleted_ok(word: str) -> Callable[[str], str]:
+    """Lo que se dice tras un borrado confirmado: solo «Listo» si de verdad se borró algo (el detalle es cuántos)."""
+    def say(detail: str) -> str:
+        return f"Listo, {word}." if (detail or "").strip() not in ("0", "") else "No se borró nada: ya no estaba."
+    return say
 
 
 def _day(dia: str) -> str | None:
@@ -211,10 +282,10 @@ def _hour(hora: str) -> str | None:
 def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGate | None = None,
                heard: Callable[[], str] = lambda: "") -> list[Tool]:
     """Pendientes: cosas por hacer (con o sin hora; con hora también suenan, desde 0.24)."""
-    from .store import Limit   # aquí para no cruzar importaciones al cargar
+    from .store import ORIGENES, Limit   # aquí para no cruzar importaciones al cargar
     by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
 
-    def _when(dia: str, hora: str, confirmed: bool) -> tuple[str | None, str | None, str | None]:
+    def _when(dia: str, hora: str, confirmed: bool, day_ok: bool = False) -> tuple[str | None, str | None, str | None]:
         """(día, hora, problema). El problema es un texto para el modelo; si lo hay, no se guarda nada."""
         day = _day(dia)
         if dia and day is None:
@@ -224,27 +295,43 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
             return None, None, "La hora va como HH:MM. No guardé nada."
         if time and not day:
             return None, None, "Para ponerle hora, dime también el día (dia). No guardé nada."
+        moment = now()
         if time and not early_ok(datetime.fromisoformat(f"{day}T{time}"), heard(), confirmed):
             return None, None, _early_ask(datetime.fromisoformat(f"{day}T{time}"))
+        if time and ya_paso(datetime.fromisoformat(f"{day}T{time}"), moment):
+            return None, None, _past_ask(datetime.fromisoformat(f"{day}T{time}"), moment)
+        if day and not day_ok and manana_dudoso(datetime.fromisoformat(day).date(), heard(), moment):
+            return None, None, _day_ask(moment)
         return day, time, None
 
-    def add_task(text: str, dia: str = "", hora: str = "", confirmado_madrugada: bool = False) -> str:
+    def _said(day: str | None, time: str | None) -> str:
+        if not day:
+            return "sin fecha"
+        return f"para el {momento(datetime.fromisoformat(f'{day}T{time}'))} (sonará)" if time else f"para el {fecha(datetime.fromisoformat(day).date())}"
+
+    def add_task(text: str, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False,
+                 es_otra: bool = False, lista: str = "") -> str:
         if not text.strip():
             return "No entendí el pendiente; pregúntale cuál es."
-        day, time, problem = _when(dia, hora, bool(confirmado_madrugada))
+        day, time, problem = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
         if problem:
             return problem
-        store.add_task(text.strip()[:300], day, time)
-        return "Lo puse en tus pendientes" + (f" para el {day}" if day else "") + (f" a las {time} (sonará)" if time else "") + "."
+        twin = None if es_otra else _twin(store, text)
+        if twin is not None:
+            return _twin_ask(twin)
+        lst = "compras" if (lista or "").strip().lower() == "compras" else None
+        tid = store.add_task(text.strip()[:300], day, time, list=lst)
+        where = "tu lista de compras" if lst else "tus pendientes"
+        return f"Lo puse en {where} (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual."
 
-    def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False) -> str:
+    def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False) -> str:
         if store.task_item(int(id)) is None:
             return f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
-        day, time, problem = _when(dia, hora, bool(confirmado_madrugada))
+        day, time, problem = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
         if problem:
             return problem
         store.schedule_task(int(id), day, time)
-        return "Listo: " + (f"para el {day}" + (f" a las {time} (sonará)" if time else "") if day else "quedó sin fecha") + "."
+        return f"Listo: #{id} quedó {_said(day, time)}. Dile al usuario ese día tal cual."
 
     def top_task(id: int, quitar: bool = False) -> str:
         try:
@@ -255,13 +342,22 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
             return f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
         return f"Salió de tus 3 de hoy: {text}" if quitar else f"Entró a tus 3 de hoy: {text}"
 
-    def list_tasks() -> str:
-        days, today = store.task_days(), now().date().isoformat()
-        doing = {t["id"] for t in store.task_board(now())["doing"]}
-        def line(i: int, t: str) -> str:
-            d = days.get(i)
-            return f"#{i} {t}" + (" [en curso]" if i in doing else "") + ("" if not d else " (para hoy)" if d == today else f" (para el {d})")
-        return _first([line(i, t) for i, t in store.tasks()], NOTIFICATIONS_BUDGET) or "No hay pendientes."
+    def list_tasks(incluir_hechos: bool = False, lista: str = "") -> str:
+        today, board = now().date().isoformat(), store.task_board(now())
+        only = "compras" if (lista or "").strip().lower() == "compras" else None
+
+        def line(t: dict) -> str:
+            d = t["day"]
+            when = "" if not d else " (para hoy" + (f" a las {t['time']}" if t["time"] else "") + ")" if d == today else \
+                f" (para el {_said(d, t['time'])[9:]})"
+            return (f"#{t['id']} {t['text']}" + (" [en curso]" if t["status"] == "doing" else "")
+                    + (" [compras]" if t.get("list") == "compras" and not only else "") + when)
+        open_ = [t for t in sorted(board["todo"] + board["doing"], key=lambda t: t["id"]) if only is None or t.get("list") == only]
+        out = _first([line(t) for t in open_], NOTIFICATIONS_BUDGET) or ("No hay nada en compras." if only else "No hay pendientes.")
+        if incluir_hechos:
+            done = [t for t in board["done"] if only is None or t.get("list") == only]
+            out += ("\nHechos (últimos 7 días):\n" + "\n".join(f"#{t['id']} {t['text']}" for t in done[:30])) if done else "\nNo hay hechos recientes."
+        return out
 
     def move_task(id: int, estado: str) -> str:
         status = {"por hacer": "todo", "todo": "todo", "en curso": "doing", "doing": "doing", "hecho": "done", "done": "done"}.get((estado or "").strip().lower())
@@ -278,7 +374,8 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         return f"Hecho: {text}" if text else f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
 
     def delete_task(ids: list) -> str:
-        found = [(int(i), store.task(int(i))) for i in dict.fromkeys(ids)]
+        # 0.27: también uno ya hecho (task_item ve hechos y sin hacer)
+        found = [(int(i), (store.task_item(int(i)) or {}).get("text")) for i in dict.fromkeys(ids)]
         found = [(i, t) for i, t in found if t]
         if not found:
             return "No encontré esos pendientes. Usa list_tasks para ver los números."
@@ -286,28 +383,89 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
             return "No puedo borrar pendientes aquí."
         what = f"el pendiente «{found[0][1]}»" if len(found) == 1 else f"{len(found)} pendientes ({'; '.join(t for _, t in found)[:200]})"
         q = gate.propose(f"¿Borro {what}?", lambda: str(store.delete_tasks([i for i, _ in found])),
-                         ok="Listo, borrado.", fail="No pude borrarlo", verb="undo", local=True, screen="tasks")
+                         ok=deleted_ok("borrado"), fail="No pude borrarlo", verb="undo", local=True, screen="tasks")
         return f"NO borrado todavía. Pregúntale al usuario exactamente: {q}"
 
+    def ver_repetidos() -> str:
+        from .repetidos import describir, lista
+        found = lista(store)
+        if not found:
+            return "No hay cosas repetidas entre pendientes y recordatorios."
+        return "Parecen la misma cosa (número de par, primero y segundo):\n" + "\n".join(
+            f"{n}. {describir(p['a'])} y {describir(p['b'])}" for n, p in enumerate(found[:20], 1))
+
+    def resolver_repetido(par: int, quedarse: str) -> str:
+        from .repetidos import describir, lista, quedarse as keep
+        found = lista(store)
+        if not 1 <= int(par) <= len(found):
+            return "Ese número de par ya no existe. Usa ver_repetidos para ver la lista de nuevo."
+        p = found[int(par) - 1]
+        choice = (quedarse or "").strip().lower()
+        if choice == "distintos":
+            store.mark_distinct(p["key"])
+            return "Listo: quedan los dos, y no te los vuelvo a enseñar como repetidos."
+        if choice not in ("primero", "segundo"):
+            return "quedarse va como primero, segundo o distintos. No cambié nada."
+        if gate is None:
+            return "No puedo borrar aquí."
+        kept, drop = (p["a"], p["b"]) if choice == "primero" else (p["b"], p["a"])
+        q = gate.propose(f"¿Me quedo con {describir(kept)} y borro {describir(drop)}?",
+                         lambda: "1" if keep(store, p["key"], kept["kind"], kept["id"]) else "0",
+                         ok=deleted_ok("me quedé con uno y borré el otro"), fail="No pude hacerlo", verb="undo", local=True,
+                         screen="tasks")
+        return f"NO hecho todavía. Pregúntale al usuario exactamente: {q}"
+
+    def historial(buscar: str) -> str:
+        if len((buscar or "").strip()) < 3:
+            return "Pregúntale de qué cosa quiere el historial (unas palabras de su texto)."
+        hits = store.history_find(buscar, limit=60)
+        if not hits:
+            return f"No encontré cambios de algo con «{buscar}»."
+        out = []
+        for kind, id in dict.fromkeys((h["kind"], h["id"]) for h in hits).keys():
+            lines = store.history(kind, id)[-15:]
+            name = {"task": "Pendiente", "reminder": "Recordatorio", "note": "Nota"}.get(kind, kind)
+            out.append(f"{name} #{id}:\n" + "\n".join(
+                f"- {h['at'][8:10]}/{h['at'][5:7]} {h['at'][11:16]}: {h['what']} ({ORIGENES.get(h['origin'], h['origin'])})" for h in lines))
+            if len(out) >= 4:
+                break
+        return "\n".join(out)
+
     tools = [
+        Tool("ver_repetidos", "Enseña los pares de pendientes y recordatorios que parecen la misma cosa apuntada dos veces.",
+             {"type": "object", "properties": {}}, ver_repetidos),
+        Tool("resolver_repetido", "Resuelve un par de ver_repetidos por su número: quedarse=primero o segundo (borra el otro, con su sí; si se "
+             "queda con un pendiente sin fecha, toma la hora del recordatorio) o distintos (deja los dos y no los vuelve a enseñar). "
+             "Solo lo que el usuario eligió.",
+             {"type": "object", "properties": {"par": {"type": "integer"}, "quedarse": {"type": "string", "enum": ["primero", "segundo", "distintos"]}},
+              "required": ["par", "quedarse"]}, resolver_repetido),
+        Tool("historial", "Lo que le pasó a una cosa (pendiente, recordatorio o nota, también ya borrada): cuándo se creó, se movió, se "
+             "tachó o se borró y desde dónde. buscar: unas palabras de su texto.", obj(buscar=1), historial),
         Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer. dia (AAAA-MM-DD) solo si dijo para qué día; "
-             "hora (HH:MM) solo si pidió el pendiente a una hora (entonces suena).",
+             "hora (HH:MM) solo si pidió el pendiente a una hora (entonces suena). lista=compras si es algo que comprar. "
+             "Si dice que ya existe algo parecido, pregunta antes; es_otra=true solo si el usuario dijo que es otra cosa.",
              {"type": "object", "properties": {"text": {"type": "string"}, "dia": {"type": "string"}, "hora": {"type": "string"},
-                                               "confirmado_madrugada": {"type": "boolean"}}, "required": ["text"]}, add_task),
+                                               "lista": {"type": "string", "enum": ["compras"]},
+                                               "confirmado_madrugada": {"type": "boolean"}, "confirmado_dia": {"type": "boolean"},
+                                               "es_otra": {"type": "boolean"}}, "required": ["text"]}, add_task),
         Tool("reprogramar_pendiente", "Cambia el día (AAAA-MM-DD) y la hora (HH:MM) de un pendiente por su número. Sin dia queda sin fecha.",
              {"type": "object", "properties": {"id": {"type": "integer"}, "dia": {"type": "string"}, "hora": {"type": "string"},
-                                               "confirmado_madrugada": {"type": "boolean"}}, "required": ["id"]}, reschedule_task),
+                                               "confirmado_madrugada": {"type": "boolean"}, "confirmado_dia": {"type": "boolean"}},
+              "required": ["id"]}, reschedule_task),
         Tool("prioridad_pendiente", "Pone un pendiente en «Mis 3 de hoy» (máximo 3), o lo quita con quitar=true.",
              {"type": "object", "properties": {"id": {"type": "integer"}, "quitar": {"type": "boolean"}}, "required": ["id"]}, top_task),
-        Tool("list_tasks", "Lista los pendientes sin hacer, con su número y, si tienen, su día.", {"type": "object", "properties": {}}, list_tasks),
+        Tool("list_tasks", "Lista los pendientes sin hacer, con su número y, si tienen, su día. lista=compras: solo la lista de compras. "
+             "Con incluir_hechos también los hechos de la semana, con número (para borrar uno ya hecho).",
+             {"type": "object", "properties": {"incluir_hechos": {"type": "boolean"}, "lista": {"type": "string", "enum": ["compras"]}}},
+             list_tasks),
         Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks): «ya lo hice», «tacha», «palomea».", by_id, complete_task),
         Tool("move_task", "Mueve un pendiente en el tablero (kanban) por su número: estado «por hacer», «en curso» o «hecho».",
              {"type": "object", "properties": {"id": {"type": "integer"}, "estado": {"type": "string", "enum": ["por hacer", "en curso", "hecho"]}},
               "required": ["id", "estado"]}, move_task),
     ]
     if gate is not None:
-        tools.append(Tool("delete_task", "Borra uno o varios pendientes por sus números (de list_tasks), con una sola confirmación: "
-                          "«quita», «borra», «elimina». Solo si el usuario lo pidió.",
+        tools.append(Tool("delete_task", "Borra uno o varios pendientes por sus números (de list_tasks, también los ya hechos), con una "
+                          "sola confirmación: «quita», «borra», «elimina». Solo si el usuario lo pidió; «tacha» es complete_task.",
                           {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
                           delete_task))
     return tools
@@ -344,7 +502,11 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
             out.append("Cosas que aprendí al usarme (cómo les dices a tus contactos): " + "; ".join(learned) + ".")
         return " ".join(out)
 
-    def add_note(text: str) -> str:
+    def add_note(text: str, es_nota: bool = False) -> str:
+        # 0.27: «comprar espuma» dicho como nota acababa en Notas y nunca en Pendientes; se pregunta antes
+        if not es_nota and suena_a_tarea(text):
+            return (f"NO anotada todavía: «{text.strip()[:120]}» suena a algo por hacer. Pregúntale si lo pone como pendiente "
+                    "(add_task; lista=compras si es una compra) o si de verdad es una nota; si es nota, vuelve a llamar con es_nota=true.")
         store.add_note(text)
         return "Anoté eso."
 
@@ -362,7 +524,7 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
             return "No puedo borrar notas aquí."
         what = f"la nota «{found[0][1][:150]}»" if len(found) == 1 else f"{len(found)} notas ({'; '.join(t[:60] for _, t in found)})"
         q = gate.propose(f"¿Borro {what}?", lambda: str(store.delete_notes([i for i, _ in found])),
-                         ok="Listo, borrada.", fail="No pude borrarla", verb="undo", local=True, screen="notes")
+                         ok=deleted_ok("borrada"), fail="No pude borrarla", verb="undo", local=True, screen="notes")
         return f"NO borrada todavía. Pregúntale al usuario exactamente: {q}"
 
     def pin_note(buscar: str, fijar: bool = True) -> str:
@@ -378,7 +540,10 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
     return extra + [
         Tool("fijar_nota", "Fija (arriba en Notas) o desfija una nota que contenga este texto.",
              {"type": "object", "properties": {"buscar": {"type": "string"}, "fijar": {"type": "boolean"}}, "required": ["buscar"]}, pin_note),
-        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta. Si es algo por hacer usa add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto.", obj(text=1), add_note),
+        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta (información para consultar después). Si es algo por hacer usa "
+             "add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto. es_nota=true solo si el usuario "
+             "confirmó que es nota y no pendiente.",
+             {"type": "object", "properties": {"text": {"type": "string"}, "es_nota": {"type": "boolean"}}, "required": ["text"]}, add_note),
         Tool("read_notes", "Lee las notas del usuario, con su fecha; es su bitácora de trabajo y vida. Usa buscar para encontrar a qué se refiere algo.",
              {"type": "object", "properties": {"buscar": {"type": "string"}}}, read_notes),
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),

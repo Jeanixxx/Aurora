@@ -42,10 +42,10 @@ def world(tmp_path, client):
 
 
 def test_agent_sets_reminder(tmp_path):
-    client = FakeClient(tool("set_reminder", text="llamar a mamá", due_iso="2026-12-08T08:00:00"), text("Listo."))
+    client = FakeClient(tool("set_reminder", text="llamar a mamá", due_iso="2027-12-08T08:00:00"), text("Listo."))
     agent, sched, *_ = world(tmp_path, client)
     assert agent.handle("recuérdame llamar a mi mamá mañana a las 8") == "Listo."
-    assert sched.tick(datetime(2026, 12, 8, 8, 0)) == 1
+    assert sched.tick(datetime(2027, 12, 8, 8, 0)) == 1
 
 
 def test_agent_asks_when_time_ambiguous(tmp_path):
@@ -116,10 +116,10 @@ def test_prompt_marks_notification_text_as_untrusted(tmp_path):
 
 
 def test_reminder_with_utc_offset_is_stored_as_local_wall_time(tmp_path):
-    client = FakeClient(tool("set_reminder", text="agua", due_iso="2026-12-08T08:00:00-06:00"), text("Listo."))
+    client = FakeClient(tool("set_reminder", text="agua", due_iso="2027-12-08T08:00:00-06:00"), text("Listo."))
     agent, sched, *_ = world(tmp_path, client)
     agent.handle("recuérdame tomar agua mañana a las 8")
-    assert sched.tick(datetime(2026, 12, 8, 8, 0)) == 1
+    assert sched.tick(datetime(2027, 12, 8, 8, 0)) == 1
 
 
 def cut(t):
@@ -260,7 +260,7 @@ def test_note_tools_save_and_read_back(tmp_path):
     store = Store(str(tmp_path / "n.db"))
     from aurora.tools import memory_tools
     tools = {t.name: t for t in memory_tools(store)}
-    assert "anoté" in tools["add_note"].fn(text="comprar pintura para el cuarto").lower()
+    assert "anoté" in tools["add_note"].fn(text="la pintura del cuarto es Comex azul").lower()
     assert "pintura" in tools["read_notes"].fn()
 
 
@@ -276,7 +276,7 @@ def _roles(messages):
 
 
 def test_history_keeps_the_real_tool_trace_so_aurora_does_not_doubt_herself(tmp_path):
-    client = FakeClient(tool("set_reminder", text="x", due_iso="2026-12-11T09:00:00"), text("Listo."), text("ok"))
+    client = FakeClient(tool("set_reminder", text="x", due_iso="2027-12-11T09:00:00"), text("Listo."), text("ok"))
     agent, *_ = world(tmp_path, client)
     agent.handle("recuérdame x el viernes")
     agent.handle("gracias")
@@ -284,7 +284,7 @@ def test_history_keeps_the_real_tool_trace_so_aurora_does_not_doubt_herself(tmp_
     kinds = _roles(msgs)
     assert ("assistant", ["tool_use"]) in kinds and ("user", ["tool_result"]) in kinds
     result = next(m for m in msgs if isinstance(m["content"], list) and m["content"][0].get("type") == "tool_result")
-    assert "Recordatorio creado" in result["content"][0]["content"]
+    assert "Recordatorio #1 guardado" in result["content"][0]["content"]
 
 
 def test_old_turns_are_dropped_whole_never_splitting_tool_calls_from_results(tmp_path):

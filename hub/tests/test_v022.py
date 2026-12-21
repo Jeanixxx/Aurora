@@ -79,7 +79,7 @@ def test_a_task_can_be_deleted_after_a_yes(tmp_path):
 def test_a_task_can_be_for_a_day(tmp_path):
     store, gate = Store(str(tmp_path / "a.db")), ReplyGate(lambda c, t: None)
     t = tools_of(store, gate)
-    assert "para el 2026-12-15" in t["add_task"](text="Ser más visual la app", dia="2026-12-15")
+    assert "para el martes 15 de diciembre" in t["add_task"](text="Ser más visual la app", dia="2026-12-15")
     t["add_task"](text="Sin día")
     out = t["list_tasks"]()
     assert "#1 Ser más visual la app (para hoy)" in out and "#2 Sin día" in out and "(para" not in out.splitlines()[1]

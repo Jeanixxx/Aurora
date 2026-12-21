@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Callable
 
 from .learning import is_sensitive
+from .store import origen
 from .tools import Tool
 
 KINDS = ("recordatorio", "pendiente", "nota", "aviso", "pregunta", "permiso")
@@ -110,6 +111,10 @@ class Tunnel:
         return " ".join([head, *tell]), f"(Revisé el túnel con Duet: {', '.join(f'{n} {w}' for w, n in done.items()) or 'sin cambios'})"
 
     def _apply(self, e: Errand, tell: list[str]) -> str:
+        with origen("duet"):   # 0.27: en el historial de cada cosa queda que llegó de Duet
+            return self._apply_errand(e, tell)
+
+    def _apply_errand(self, e: Errand, tell: list[str]) -> str:
         if is_sensitive(e.text):
             tell.append("Un recado traía datos sensibles (tarjeta, cuenta o contraseña); no lo guardé.")
             return "no: dato sensible"

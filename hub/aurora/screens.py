@@ -8,6 +8,7 @@ SCREEN_OF = {
     "move_task": "board", "complete_reminder": "calendar",
     "list_reminders": "reminders", "set_reminder": "reminders", "edit_reminder": "reminders", "delete_reminders": "reminders",
     "read_notes": "notes", "add_note": "notes", "delete_note": "notes", "fijar_nota": "notes",
+    "ver_repetidos": "tasks", "resolver_repetido": "tasks",
     "what_i_know": "learned", "remember": "learned", "forget": "learned",
 }
 

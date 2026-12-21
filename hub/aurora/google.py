@@ -1,6 +1,7 @@
 """Conector de Google (Gmail, Drive, Calendario) por REST. Solo lee, y solo CREA borradores y citas: nunca envía correos."""
 import base64
 import json
+from urllib.parse import quote
 import time
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -160,7 +161,8 @@ class GoogleConnector:
         out = []
         for e in items:
             when = e.get("start", {}).get("dateTime") or e.get("start", {}).get("date", "")
-            out.append(f"{when}: {e.get('summary', '(sin título)')}")
+            # 0.27: con su número, para poder moverla o borrarla (gcal_mover, gcal_borrar)
+            out.append(f"{when}: {e.get('summary', '(sin título)')} [cita {e.get('id', '')}]")
         return "\n".join(out) or "Sin eventos en ese periodo."
 
     def gcal_add(self, title: str, start_iso: str, end_iso: str) -> str:
@@ -169,6 +171,63 @@ class GoogleConnector:
             "start": {"dateTime": start_iso, "timeZone": self._tz},
             "end": {"dateTime": end_iso, "timeZone": self._tz}})
         return f"Cita creada en Google Calendar: {title}."
+
+    # ---- 0.27: mover o borrar una cita (siempre con el sí del usuario: ver edit_tools)
+    def gcal_event(self, event_id: str) -> dict:
+        return self._call("GET", f"{CAL}/events/{quote(event_id, safe='')}").json()
+
+    def gcal_move(self, event_id: str, start_iso: str, end_iso: str) -> str:
+        self._call("PATCH", f"{CAL}/events/{quote(event_id, safe='')}", json={
+            "start": {"dateTime": start_iso, "timeZone": self._tz}, "end": {"dateTime": end_iso, "timeZone": self._tz}})
+        return "ok"
+
+    def gcal_delete(self, event_id: str) -> str:
+        self._call("DELETE", f"{CAL}/events/{quote(event_id, safe='')}")
+        return "ok"
+
+    def edit_tools(self, gate) -> list[Tool]:
+        """Mover y borrar citas de Google Calendar: el modelo solo lo propone, el sí del usuario lo hace."""
+        if not self.configured:
+            return []
+        from .when import momento
+
+        def _title(event_id: str) -> tuple[str, str] | None:
+            try:
+                e = self.gcal_event(event_id)
+            except RuntimeError:
+                return None
+            start = e.get("start", {}).get("dateTime") or e.get("start", {}).get("date", "")
+            return e.get("summary", "(sin título)")[:80], start
+
+        def mover(cita: str, start_iso: str, end_iso: str) -> str:
+            found = _title(cita)
+            if found is None:
+                return "No encontré esa cita. Usa gcal_list para ver su número."
+            try:
+                start, end = datetime.fromisoformat(start_iso).replace(tzinfo=None), datetime.fromisoformat(end_iso).replace(tzinfo=None)
+            except ValueError:
+                return "Las fechas van en ISO 8601. No cambié nada."
+            if end <= start:
+                return "La hora de fin debe ser después del inicio. No cambié nada."
+            q = gate.propose(f"¿Muevo la cita «{found[0]}» al {momento(start)}?",
+                             lambda: self.gcal_move(cita, start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes")),
+                             ok=f"Listo, la cita quedó el {momento(start)}.", fail="No pude moverla", verb="", local=True)
+            return f"NO movida todavía. Pregúntale al usuario exactamente: {q}"
+
+        def borrar(cita: str) -> str:
+            found = _title(cita)
+            if found is None:
+                return "No encontré esa cita. Usa gcal_list para ver su número."
+            q = gate.propose(f"¿Borro la cita «{found[0]}» de Google Calendar?", lambda: self.gcal_delete(cita),
+                             ok="Listo, la cita quedó borrada.", fail="No pude borrarla", verb="undo", local=True)
+            return f"NO borrada todavía. Pregúntale al usuario exactamente: {q}"
+
+        return [
+            Tool("gcal_mover", "Mueve una cita de Google Calendar por su número (de gcal_list) a otra fecha y hora (ISO 8601). Pide su sí.",
+                 _obj(cita=1, start_iso=1, end_iso=1), mover),
+            Tool("gcal_borrar", "Borra una cita de Google Calendar por su número (de gcal_list). Pide su sí. Solo si el usuario lo pidió.",
+                 _obj(cita=1), borrar),
+        ]
 
     def tools(self) -> list[Tool]:
         if not self.configured:

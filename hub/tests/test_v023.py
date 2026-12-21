@@ -77,10 +77,10 @@ def test_set_reminder_refuses_an_unconfirmed_early_hour(tmp_path):
     store, sched, _ = _sched(tmp_path)
     said = ["recuérdame a las 4 ir por las placas"]
     tools = {t.name: t for t in build_tools(sched, None, None, ReplyGate(lambda c, t: None), heard=lambda: said[0])}
-    out = tools["set_reminder"].fn(text="ir por las placas", due_iso="2026-12-19T04:00")
+    out = tools["set_reminder"].fn(text="ir por las placas", due_iso="2027-12-19T04:00")
     assert out.startswith("NO guardado") and store.pending_reminders() == []
     said[0] = "de la madrugada"
-    assert tools["set_reminder"].fn(text="ir por las placas", due_iso="2026-12-19T04:00").startswith("Recordatorio creado")
+    assert tools["set_reminder"].fn(text="ir por las placas", due_iso="2027-12-19T04:00").startswith("Recordatorio #")
 
 
 # ------------------------------------------------------------------ tablero

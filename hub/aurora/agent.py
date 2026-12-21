@@ -7,6 +7,7 @@ from typing import Callable
 from .config import Config
 from .sentences import SentenceSplitter
 from .prompts import BRIEF_PROMPT, MEMORY_NOTE, REMEMBER_NOTE, SYSTEM, VOICE_STYLE, WEB_NOTE
+from .when import reloj
 from .tools import Tool
 
 RESULT_KEEP = 1500   # lo que se conserva de cada resultado de herramienta en la memoria de la conversación
@@ -173,7 +174,8 @@ class Agent:
     def _clock(self) -> str:
         """La fecha y hora son contexto de fondo: sirven para agendar y calcular, no son tema de conversación."""
         return (
-            f" Contexto interno (no lo menciones): ahora es {self._now().isoformat(timespec='minutes')} (zona {self._cfg.timezone}). "
+            f" Contexto interno (no lo menciones): ahora es {self._now().isoformat(timespec='minutes')}; "
+            f"{reloj(self._now(), self._cfg.timezone)} "   # 0.27: con el nombre del día, para que «el viernes» o «mañana» no fallen
             "No menciones la hora ni la fecha salvo que el usuario las pregunte o las necesites para agendar; "
             "que la hayas dicho antes no es motivo para repetirla. "
             f"Funcionas con el modelo {self._cfg.model} de Anthropic; si te preguntan qué versión o modelo eres, dilo."

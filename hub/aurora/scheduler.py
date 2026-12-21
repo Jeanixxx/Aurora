@@ -74,8 +74,12 @@ class Scheduler:
     def get(self, id: int) -> Reminder | None:
         return self._store.reminder(id)
 
-    def delete(self, ids: list[int]) -> None:
-        self._store.delete_reminders(ids)
+    def delete(self, ids: list[int]) -> int:
+        return self._store.delete_reminders(ids)
+
+    @property
+    def store(self):
+        return self._store
 
     def tick(self, now: datetime) -> int:
         due = [r for r in self._store.due_reminders(now) if (r.id, r.due) not in self._sent]
