@@ -48,6 +48,10 @@ object AgendaStore {
 
     var state = AgendaState()
         private set
+
+    /** 0.26: cosas que parecen apuntadas dos veces (las encuentra el hub 0.27; con un hub anterior, ninguna). */
+    var pairs: List<DupPair> = emptyList()
+        private set
     /** Falso cuando el último intento no llegó al hub (sin red, Tailscale apagado o PC dormida). */
     var online = true
         private set
@@ -113,12 +117,14 @@ object AgendaStore {
         Thread {
             val b = HubClient.call("GET", "/board?days=120", readTimeout = 20000)
             val n = if (b.ok) HubClient.call("GET", "/notes", readTimeout = 20000) else null
+            val d = if (b.ok) HubClient.call("GET", "/duplicates", readTimeout = 20000) else null
             main.post {
                 if (b.ok && ticket > applied) {
                     applied = ticket
                     online = true
                     val fresh = Agenda.parse(b.body, if (n?.ok == true) n.body else null)
                     server = if (n?.ok == true) fresh else fresh.copy(notes = server.notes)
+                    if (d != null) pairs = if (d.ok) Duplicates.parse(d.body) else emptyList()
                     local.removeAll { it.stage == Pending.Stage.SENT && it.after < ticket }
                     save()
                     render()
@@ -265,6 +271,30 @@ object AgendaStore {
                 }
                 scheduleFlush()
             }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- 0.26: pares repetidos e historial (solo con conexión)
+
+    /** Resuelve un par: quedarse con [keep] (borra el otro en el hub) o, sin él, «son distintos». [done] recibe el error o null. */
+    fun resolve(pair: DupPair, keep: DupSide?, done: (String?) -> Unit) {
+        if (app == null || HubClient.token.isEmpty()) { done("Sin conexión con el hub."); return }
+        Thread {
+            val r = HubClient.call("POST", "/duplicates/resolve", Duplicates.resolve(pair, keep), readTimeout = 20000)
+            main.post {
+                if (r.ok) { pairs = pairs.filter { it.key != pair.key }; render(); syncAlarms(); refresh(); done(null) }
+                else done(if (r.code == 0) "Sin conexión: inténtalo cuando vuelva." else reason(r))
+            }
+        }.start()
+    }
+
+    /** Lo que le pasó a una cosa (creada, movida, hecha…), del hub. [done] recibe las líneas o el error. */
+    fun history(kind: String, id: Int, done: (List<String>?, String?) -> Unit) {
+        if (id < 0) { done(emptyList(), null); return }   // creada sin conexión: aún no tiene historial en el hub
+        Thread {
+            val r = HubClient.call("GET", "/history/$kind/$id", readTimeout = 20000)
+            val lines = if (r.ok) History.lines(r.body) else null
+            main.post { if (lines != null) done(lines, null) else done(null, if (r.code == 0) "Sin conexión: el historial vive en el hub." else reason(r)) }
         }.start()
     }
 

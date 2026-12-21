@@ -285,6 +285,9 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 0.26: el tamaño de letra que elegiste en el panel («Tamaño de letra») se aplica a toda la pantalla. */
+    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(TextScale.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubClient.load(this)
@@ -322,7 +325,7 @@ class MainActivity : Activity() {
         AgendaStore.onError = { msg -> if (!isDestroyed) agenda.say(msg) }
         AgendaStore.onQuestion = { q -> if (!isDestroyed) askAfterReconnect(q) }
         // lo que cambies en una (marcar hecho, mover) se refleja en todas
-        todayPage.onChanged = { AgendaStore.refresh(); todayPage.refresh() }
+        // 0.26: Hoy sale de la misma agenda; lo que marques ahí ya se ve en las demás sin pedir nada más
         carPage = CarPage(this, ui) { connections.toggleCar() }
         caption = TextView(this).apply {
             textSize = 18f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(Palette.ink); visibility = View.GONE
@@ -552,6 +555,7 @@ class MainActivity : Activity() {
         AuroraVoice.onSpeaking = null
         if (::chat.isInitialized) chat.stop()
         if (::agenda.isInitialized) agenda.dispose()
+        if (::todayPage.isInitialized) todayPage.dispose()
         AgendaStore.onError = null
         AgendaStore.onQuestion = null
         super.onDestroy()

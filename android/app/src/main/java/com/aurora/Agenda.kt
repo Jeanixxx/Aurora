@@ -26,14 +26,18 @@ data class Item(
     val top: Boolean = false,         // en «Mis 3 de hoy»
     val updatedAt: String? = null,    // para resolver choques al reconectar
     val occurrence: Int = 0,          // >0: otra vez de un recordatorio que se repite (solo se ve en el calendario)
+    val list: String? = null,         // 0.26: «compras» = pendiente de la lista de compras
 ) {
-    enum class Kind { REMINDER, TASK }
+    /** EVENT (0.26): una cita del calendario del teléfono. Solo se ve (Hoy, Calendario); no se mueve ni se marca desde aquí. */
+    enum class Kind { REMINDER, TASK, EVENT }
     enum class Status { TODO, DOING, DONE }
 
     val isReminder get() = kind == Kind.REMINDER
     val isTask get() = kind == Kind.TASK
+    val isEvent get() = kind == Kind.EVENT
+    val isShopping get() = list == "compras"
     /** Llave única en la pantalla: el mismo recordatorio que se repite aparece varias veces en el calendario. */
-    val key get() = (if (isReminder) "r" else "t") + id + (if (occurrence > 0) "@$day" else "")
+    val key get() = (when (kind) { Kind.REMINDER -> "r"; Kind.TASK -> "t"; Kind.EVENT -> "e" }) + id + (if (occurrence > 0) "@$day" else "")
     val isDone get() = if (isTask) status == Status.DONE else done
     val minutes get() = if (dur > 0) dur else 30
 }
@@ -51,7 +55,7 @@ data class AgendaState(val items: List<Item> = emptyList(), val notes: List<Note
 }
 
 /** Cómo se ve una cosa: el color de su tipo. Vencido es derivado (recordatorio sin marcar cuya hora pasó), no se guarda. */
-enum class Tone { OVERDUE, REMINDER, TASK }
+enum class Tone { OVERDUE, REMINDER, TASK, EVENT }
 
 object Agenda {
     const val WIP = 3
@@ -178,7 +182,7 @@ object Agenda {
 
     /** Vencido: recordatorio sin hacer cuya fecha y hora ya pasaron (o el hub ya lo marcó así). */
     fun isOver(i: Item, nowKey: String) = i.isReminder && !i.done && i.day != null && (i.late || sortKey(i) < nowKey)
-    fun lookOf(i: Item, nowKey: String) = when { isOver(i, nowKey) -> Tone.OVERDUE; i.isReminder -> Tone.REMINDER; else -> Tone.TASK }
+    fun lookOf(i: Item, nowKey: String) = when { isOver(i, nowKey) -> Tone.OVERDUE; i.isReminder -> Tone.REMINDER; i.isEvent -> Tone.EVENT; else -> Tone.TASK }
 
     fun doing(items: List<Item>) = items.count { it.isTask && it.status == Item.Status.DOING }
     fun topList(items: List<Item>, today: String) =
@@ -261,10 +265,11 @@ object Agenda {
 
     // ---------------------------------------------------------------- pendientes
 
-    enum class Filter(val label: String) { ALL("Todos"), TODAY("Hoy"), NEXT("Próximos"), NONE("Sin fecha") }
+    enum class Filter(val label: String) { ALL("Todos"), TODAY("Hoy"), NEXT("Próximos"), NONE("Sin fecha"), BUY("Compras") }
 
     data class TaskView(val tops: List<Item>, val late: List<Item>, val today: List<Item>, val next: List<Item>, val noDate: List<Item>,
-                        val done: List<Item>, val todayTotal: Int, val todayDone: Int, val counts: Map<Filter, Int>)
+                        val done: List<Item>, val todayTotal: Int, val todayDone: Int, val counts: Map<Filter, Int>,
+                        val shopping: List<Item> = emptyList())
 
     fun taskView(items: List<Item>, today: String): TaskView {
         val ts = items.filter { it.isTask }
@@ -285,7 +290,9 @@ object Agenda {
             todayTotal = forToday.size,
             todayDone = forToday.count { it.status == Item.Status.DONE },
             counts = mapOf(Filter.ALL to open.size, Filter.TODAY to open.count { it.day == today },
-                           Filter.NEXT to open.count { dated(it) && it.day!! > today }, Filter.NONE to open.count { !dated(it) }),
+                           Filter.NEXT to open.count { dated(it) && it.day!! > today }, Filter.NONE to open.count { !dated(it) },
+                           Filter.BUY to open.count { it.isShopping }),
+            shopping = open.filter { it.isShopping }.sortedBy(::sortKey),
         )
     }
 
@@ -298,7 +305,8 @@ object Agenda {
 
     fun notesView(notes: List<Note>, query: String): Pair<List<Note>, List<Note>> {
         val q = query.trim().lowercase()
-        val l = notes.filter { q.isEmpty() || it.text.lowercase().contains(q) }.sortedByDescending { it.createdAt }
+        // 0.26: en el orden que manda el hub (el que eligió la persona al mover notas; sin mover, la más nueva arriba)
+        val l = notes.filter { q.isEmpty() || it.text.lowercase().contains(q) }
         return l.filter { it.pin } to l.filter { !it.pin }
     }
 
@@ -326,7 +334,7 @@ object Agenda {
         val status = when (str(o, "status")) { "doing" -> Item.Status.DOING; "done" -> Item.Status.DONE; "todo" -> Item.Status.TODO; else -> column }
         return Item(o.optInt("id"), Item.Kind.TASK, o.optString("text"), day, if (day == null) null else timeOf(str(o, "time")),
                     dur = o.optInt("dur", 0), note = str(o, "note").orEmpty(), status = status, doneAt = str(o, "done_at"),
-                    top = o.optBoolean("top"), updatedAt = str(o, "updated_at"))
+                    top = o.optBoolean("top"), updatedAt = str(o, "updated_at"), list = str(o, "list"))
     }
 
     /** /board y /notes del hub. Un hub viejo (sin los campos de 0.24) sirve igual: lo que falta queda vacío. */
@@ -369,7 +377,7 @@ object Agenda {
                 .put("day", i.day ?: JSONObject.NULL).put("time", i.time ?: JSONObject.NULL).put("dur", i.dur).put("note", i.note)
                 .put("done", i.done).put("repeat", i.repeat ?: JSONObject.NULL).put("late", i.late).put("status", i.status.name)
                 .put("doneAt", i.doneAt ?: JSONObject.NULL).put("top", i.top).put("updatedAt", i.updatedAt ?: JSONObject.NULL)
-                .put("occ", i.occurrence))
+                .put("occ", i.occurrence).put("list", i.list ?: JSONObject.NULL))
         }
         val notes = JSONArray()
         s.notes.forEach { n ->
@@ -387,7 +395,7 @@ object Agenda {
                 Item(j.getInt("id"), if (j.getString("k") == "r") Item.Kind.REMINDER else Item.Kind.TASK, j.getString("title"),
                      str(j, "day"), str(j, "time"), j.optInt("dur"), j.optString("note"), j.optBoolean("done"), str(j, "repeat"),
                      j.optBoolean("late"), Item.Status.valueOf(j.optString("status", "TODO")), str(j, "doneAt"), j.optBoolean("top"),
-                     str(j, "updatedAt"), j.optInt("occ"))
+                     str(j, "updatedAt"), j.optInt("occ"), str(j, "list"))
             }.getOrNull()
         }
         val notes = objects(o.optJSONArray("notes")).mapNotNull { j ->

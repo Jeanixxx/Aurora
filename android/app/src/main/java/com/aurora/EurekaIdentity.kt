@@ -32,6 +32,12 @@ object EurekaIdentity {
         return if (certs.size == 1 && EurekaTrust.matches(EurekaTrust.sha256(certs[0]), want)) Verdict.TRUSTED else Verdict.NOT_EUREKA
     }
 
+    /**
+     * 0.26: la huella de la Eureka instalada, para copiarla desde el panel y ponerla en la variable EUREKA_SHA256 de GitHub
+     * (sin ella Aurora no le confía ideas). null si Eureka no está o tiene varios firmantes. Es un dato público del certificado.
+     */
+    fun installedFingerprint(ctx: Context): String? = signers(ctx).singleOrNull()?.let { EurekaTrust.sha256(it) }
+
     /** El firmante ACTUAL (con rotación de llave, el más nuevo); varios firmantes a la vez = no se confía. */
     @Suppress("DEPRECATION")
     private fun signers(ctx: Context): List<ByteArray> = runCatching {

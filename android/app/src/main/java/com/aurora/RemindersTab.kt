@@ -107,12 +107,19 @@ class RemindersTab(page: AgendaPage) : AgendaTab(page) {
             rightLabel = if (i.done) "Reabrir" else "Hecho")
         front.accessAction(R_DONE, if (i.done) "Reabrir" else "Marcar hecho") { if (i.done) reopen(i) else done(i) }
         front.accessAction(R_DELETE, "Borrar") { page.remove(i) }
-        val actions = kit.row().apply {
+        val actions = kit.column().apply {
             setPadding(kit.dp(4), kit.dp(8), 0, kit.dp(4))
-            val list = if (i.done) listOf(kit.action("Reabrir") { reopen(i) }, kit.action("Borrar", bad = true) { page.remove(i) })
+            val history = kit.action("Historial") { expanded = null; page.history(Change.REMINDER, i.id, i.title) }
+            val list = if (i.done) listOf(kit.action("Reabrir") { reopen(i) }, kit.action("Borrar", bad = true) { page.remove(i) }, history)
             else listOf(kit.action("Hecho", main = true) { done(i) }, kit.action("+10 min") { snooze(i) },
-                        kit.action("Mañana") { tomorrow(i) }, kit.action("Borrar", bad = true) { page.remove(i) })
-            list.forEach { addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(6) }) }
+                        kit.action("Mañana") { tomorrow(i) }, kit.action("Borrar", bad = true) { page.remove(i) }, history)
+            // 0.26: de tres en tres (con «Historial» ya no caben en un renglón)
+            list.chunked(3).forEachIndexed { n, three ->
+                val line = kit.row()
+                three.forEach { line.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(6) }) }
+                repeat(3 - three.size) { line.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f).apply { rightMargin = kit.dp(6) }) }
+                addView(line, kit.lp(top = if (n == 0) 0 else 6))
+            }
             visibility = if (over || expanded == i.key) View.VISIBLE else View.GONE
             tag = "acts"
         }

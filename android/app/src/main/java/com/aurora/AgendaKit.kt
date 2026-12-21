@@ -54,7 +54,7 @@ class Kit(val act: Activity, val ui: Ui) {
     fun dp(v: Int) = ui.dp(v)
 
     /** Color de cada tipo (sección 4.1): recordatorio lila, pendiente menta, vencido rosa. */
-    fun color(t: Tone) = when (t) { Tone.OVERDUE -> Palette.rose; Tone.REMINDER -> Palette.lilac; Tone.TASK -> Palette.mint }
+    fun color(t: Tone) = when (t) { Tone.OVERDUE -> Palette.rose; Tone.REMINDER -> Palette.lilac; Tone.TASK -> Palette.mint; Tone.EVENT -> Palette.peach }
 
     /** Superficie con anillo de 1 dp (tinta al 7 %) y sin borde duro. */
     fun surface(radius: Int, color: Int = Palette.surface, topOnly: Boolean = false) = GradientDrawable().apply {

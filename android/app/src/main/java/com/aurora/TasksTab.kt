@@ -20,9 +20,13 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
     private var ringPlayed = false
     private var filterScroll = 0
     private var lanes: android.widget.HorizontalScrollView? = null
+    private var doneColOpen = false   // 0.26: la columna «Hecho» del tablero empieza plegada (una tarjeta tachada no parece pendiente)
+
+    /** El filtro «Compras» está a la vista: lo que se cree con + va a la lista de compras. */
+    val shopping get() = !board && filter == Agenda.Filter.BUY
 
     fun setMode(board: Boolean) { if (this.board != board) { this.board = board; expanded = null } }
-    fun setFilter(f: String) { filter = when (f) { "today" -> Agenda.Filter.TODAY; "next" -> Agenda.Filter.NEXT; "none" -> Agenda.Filter.NONE; else -> Agenda.Filter.ALL } }
+    fun setFilter(f: String) { filter = when (f) { "today" -> Agenda.Filter.TODAY; "next" -> Agenda.Filter.NEXT; "none" -> Agenda.Filter.NONE; "compras" -> Agenda.Filter.BUY; else -> Agenda.Filter.ALL } }
 
     override fun subtitle(): String {
         val open = AgendaStore.state.tasks().count { it.status != Item.Status.DONE }
@@ -35,7 +39,55 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         column.addView(kit.segmented(listOf("Lista", "Tablero"), if (board) 1 else 0) { i ->
             board = i == 1; expanded = null; page.lastTouch = System.currentTimeMillis(); render(true); page.refreshTitle(); stagger()
         }, kit.lp(top = 4))
+        repeated()
         if (board) board() else list(entering)
+    }
+
+    // ---------------------------------------------------------------- 0.26: cosas apuntadas dos veces
+
+    /** Si el hub encontró pares que parecen la misma cosa, un aviso arriba para revisarlos (tú eliges; nada se borra solo). */
+    private fun repeated() {
+        val pairs = AgendaStore.pairs
+        if (pairs.isEmpty()) return
+        val n = pairs.size
+        val bar = kit.row().apply {
+            background = kit.surface(12, Palette.tint(Palette.peach, 0.40f))
+            setPadding(kit.dp(12), kit.dp(10), kit.dp(12), kit.dp(10)); minimumHeight = kit.dp(48)
+            addView(kit.text(if (n == 1) "1 cosa parece apuntada dos veces" else "$n cosas parecen apuntadas dos veces", 14f, Palette.ink), kit.lp(0, weight = 1f))
+            addView(kit.text("Revisar ›", 13f, Palette.ink, bold = true))
+            isClickable = true
+            contentDescription = "Revisar cosas apuntadas dos veces: $n"
+            kit.press(this)
+            setOnClickListener { review() }
+        }
+        column.addView(bar, kit.lp(top = 10)); staggered.add(bar)
+    }
+
+    private fun review() {
+        val body = kit.column()
+        body.addView(kit.text("Elige con cuál te quedas: la otra se borra. Si un pendiente se queda en lugar de un recordatorio, toma su día y hora.",
+                              13f, Palette.mist).apply { setLineSpacing(0f, 1.15f) })
+        AgendaStore.pairs.take(10).forEach { p ->
+            val box = kit.column().apply { background = kit.surface(12, Palette.tint(Palette.lilac, 0.08f)); setPadding(kit.dp(12), kit.dp(10), kit.dp(12), kit.dp(10)) }
+            fun side(d: DupSide) {
+                box.addView(kit.row().apply {
+                    addView(kit.text(d.said.replaceFirstChar { it.uppercase() }, 14f, Palette.ink, lines = 3), kit.lp(0, weight = 1f))
+                    addView(kit.action("Quedarme") { resolve(p, d) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = kit.dp(8) })
+                }, kit.lp(top = 6))
+            }
+            side(p.a); side(p.b)
+            box.addView(kit.action("Son distintas, déjalas") { resolve(p, null) }, kit.lp(top = 8))
+            body.addView(box, kit.lp(top = 10))
+        }
+        page.sheet("¿Cuál se queda?", body)
+    }
+
+    private fun resolve(p: DupPair, keep: DupSide?) {
+        page.closeSheet()
+        AgendaStore.resolve(p, keep) { error ->
+            page.say(error ?: if (keep == null) "Listo: quedan las dos" else "Listo: me quedé con una y borré la otra")
+            if (error == null && AgendaStore.pairs.isNotEmpty()) review()
+        }
     }
 
     // ---------------------------------------------------------------- lista
@@ -87,6 +139,10 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.TODAY) { sec("Atrasados", v.late, Palette.badText); sec("Para hoy", v.today) }
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.NEXT) sec("Próximos", v.next)
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.NONE) sec("Sin fecha", v.noDate)
+        if (filter == Agenda.Filter.BUY) {
+            sec("Compras", v.shopping)
+            if (v.shopping.isEmpty()) column.addView(empty("Tu lista de compras está vacía. Dime «agrega espuma para colchón a compras» o toca + con este filtro."))
+        }
         if (filter == Agenda.Filter.NEXT && v.next.isEmpty()) column.addView(empty("No hay pendientes con fecha próxima."))
         if (filter == Agenda.Filter.NONE && v.noDate.isEmpty()) column.addView(empty("Todo tiene fecha."))
         if (s.tasks().isEmpty()) column.addView(empty(if (s.loaded) "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí." else "Aún no llegan tus pendientes del hub."))
@@ -148,17 +204,21 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
             setPadding(kit.dp(4), kit.dp(8), 0, kit.dp(4)); tag = "acts"
             visibility = if (expanded == i.key) View.VISIBLE else View.GONE
         }
-        val buttons = if (done) listOf(kit.action("Reabrir") { status(i, "todo") }, kit.action("Borrar", bad = true) { page.remove(i) })
+        val history = kit.action("Historial") { expanded = null; page.history(Change.TASK, i.id, i.title) }
+        val buttons = if (done) listOf(kit.action("Reabrir") { status(i, "todo") }, kit.action("Borrar", bad = true) { page.remove(i) }, history)
         else listOf(
             if (i.status == Item.Status.DOING) kit.action("Por hacer") { status(i, "todo") } else kit.action("En curso", main = true) { status(i, "doing") },
             kit.action(if (i.top) "Quitar de mis 3" else "Mis 3") { top(i) },
             kit.action("Hoy") { day(i, today) }, kit.action("Mañana") { day(i, Agenda.add(today, 1)) },
-            kit.action("Sin fecha") { day(i, null) }, kit.action("Borrar", bad = true) { page.remove(i) })
-        // en dos renglones: seis botones no caben en uno
-        val first = kit.row(); val second = kit.row()
-        buttons.forEachIndexed { n, b -> (if (n < 3) first else second).addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(6) }) }
+            kit.action("Sin fecha") { day(i, null) }, kit.action("Borrar", bad = true) { page.remove(i) }, history)
+        // de tres en tres: siete botones no caben en un renglón
         acts.orientation = LinearLayout.VERTICAL
-        acts.addView(first); if (second.childCount > 0) acts.addView(second, kit.lp(top = 6))
+        buttons.chunked(3).forEachIndexed { n, three ->
+            val line = kit.row()
+            three.forEach { b -> line.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(6) }) }
+            repeat(3 - three.size) { line.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f).apply { rightMargin = kit.dp(6) }) }
+            acts.addView(line, kit.lp(top = if (n == 0) 0 else 6))
+        }
         text.accessAction(R_DONE, if (done) "Reabrir" else "Marcar hecho") { toggleDone(i, check) }
         return kit.column().apply { tag = i.key; addView(head); addView(acts); layoutParams = kit.lp(top = 8) }
     }
@@ -247,7 +307,12 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
                     if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 })
                 if (l.isEmpty()) addView(kit.text("Suelta una tarjeta aquí", 13f, Palette.mist).apply { setPadding(kit.dp(6), kit.dp(16), 0, 0) })
-                l.forEach { addView(card(it, today, st)) }
+                if (st == Item.Status.DONE && l.isNotEmpty() && !doneColOpen) {
+                    // 0.26: plegada; se abre con un toque y se puede seguir soltando tarjetas aquí
+                    addView(kit.action("Ver ${l.size} ${if (l.size == 1) "hecho" else "hechos"}") { doneColOpen = true; render(false) }, kit.lp(top = 8))
+                } else l.forEach { addView(card(it, today, st)) }
+                if (st == Item.Status.DONE && l.isNotEmpty() && doneColOpen)
+                    addView(kit.action("Plegar") { doneColOpen = false; render(false) }, kit.lp(top = 8))
             }
             targets.add(c to st)
             lanes.addView(c, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = kit.dp(10) })
@@ -319,7 +384,8 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
             }
         }, selected = cols.first { it.first == i.status }.second))
         body.addView(page.label("Más"))
-        body.addView(page.chips(listOf("Borrar" to { page.closeSheet(); page.remove(i) })))
+        body.addView(page.chips(listOf("Borrar" to { page.closeSheet(); page.remove(i) },
+                                       "Historial" to { page.closeSheet(); page.history(Change.TASK, i.id, i.title) })))
         page.sheet(i.title, body, from)
     }
 

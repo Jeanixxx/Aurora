@@ -31,14 +31,15 @@ class Splash(private val ctx: Context, private val ui: Ui) {
 
     private val lights = listOf(glow(Palette.mint, 420, -140, 40), glow(Palette.lilac, 440, 90, 220), glow(Palette.rose, 360, -60, 480))
 
+    // 0.26: el logo de «Jean Environment» más grande (72 y 36, antes 58 y 30); en dp para que el tamaño de letra no lo desborde
     private val jean = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         addView(TextView(ctx).apply {
-            text = "Jean"; textSize = 58f; typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(inkNight); letterSpacing = 0.02f
+            text = "Jean"; setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 72f); typeface = ui.serif; gravity = Gravity.CENTER; setTextColor(inkNight); letterSpacing = 0.02f
         })
         addView(TextView(ctx).apply {
-            text = "Environment"; textSize = 30f; typeface = ui.light; gravity = Gravity.CENTER; setTextColor(inkNight); letterSpacing = 0.18f
+            text = "Environment"; setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 36f); maxLines = 1; typeface = ui.light; gravity = Gravity.CENTER; setTextColor(inkNight); letterSpacing = 0.18f
         })
     }
 

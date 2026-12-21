@@ -184,6 +184,13 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         Look.set(act, !Look.aurora(act))
         act.recreate()   // la paleta se elige al construir la pantalla
     }.also { it.dot.visibility = View.GONE }
+    // 0.26: letra más grande en toda la app (Normal, Grande, Muy grande); se aplica al rehacer la pantalla
+    private val textRow: Row = row(Glyph.VOICE, "Tamaño de letra") {
+        TextScale.set(act, (TextScale.level(act) + 1) % TextScale.LEVELS.size)
+        act.recreate()
+    }.also { it.dot.visibility = View.GONE }
+    // 0.26: Eureka solo recibe ideas si Aurora se compiló con su huella; aquí se ve si falta y se copia para ponerla en GitHub
+    private val eurekaRow: Row = row(Glyph.NETWORK, "Eureka (ideas)") { copyEurekaPrint() }
     private val hapticsRow: Row = row(Glyph.BELL, "Vibración") {
         Haptics.set(act, !Haptics.enabled)
         Haptics.play(act, Haptics.Kind.REPLY)
@@ -192,6 +199,8 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
 
     private fun paintToggles() {
         lookRow.status.text = if (Look.aurora(act)) "Aurora boreal (siempre de noche). Toca para seguir al teléfono" else "Como el teléfono. Toca para la noche boreal"
+        val level = TextScale.level(act)
+        textRow.status.text = "${TextScale.LEVELS[level].first}. Toca para " + TextScale.LEVELS[(level + 1) % TextScale.LEVELS.size].first.lowercase()
         hapticsRow.status.text = if (Haptics.enabled) "Vibra al escuchar, responder y preguntar. Toca para apagarla" else "Apagada. Toca para encenderla"
     }
 
@@ -330,6 +339,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(wakeRow.root); addView(wakeForm)
         addView(overlayRow.root)
         addView(abacoRow.root)
+        addView(eurekaRow.root)
         addView(learnedRow.root); addView(learnedBox)
         addView(chatRow.root)
         addView(clearChatRow.root)
@@ -338,6 +348,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(tileRow.root)
         addView(priorityRow.root); addView(priorityBox)
         addView(lookRow.root)
+        addView(textRow.root)
         addView(hapticsRow.root)
     }
     val panel = CappedScrollView(act, (act.resources.displayMetrics.heightPixels * 0.6f).toInt()).apply {
@@ -407,6 +418,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         refreshWake()
         refreshVoice()
         refreshAbaco()
+        refreshEureka()
         if (HubClient.token.isNotEmpty()) refreshLearned()
         val overlay = android.provider.Settings.canDrawOverlays(act)
         setRow(overlayRow, if (overlay) DotState.ON else DotState.WARN,
@@ -491,6 +503,23 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
                 })
             }
         }
+    }
+
+    /** Estado de Eureka: instalada, y si Aurora trae su huella (sin ella no le manda ideas). */
+    private fun refreshEureka() {
+        when (EurekaIdentity.provider(act)) {
+            EurekaIdentity.Verdict.TRUSTED -> setRow(eurekaRow, DotState.ON, "Conectada. Aurora puede guardar ideas en su bandeja")
+            EurekaIdentity.Verdict.NOT_EUREKA -> setRow(eurekaRow, DotState.OFF, "Eureka no está instalada, o su firma no es la que Aurora espera")
+            EurekaIdentity.Verdict.NO_FINGERPRINT -> setRow(eurekaRow, DotState.WARN, "Falta su huella en Aurora. Toca para copiarla")
+        }
+    }
+
+    private fun copyEurekaPrint() {
+        val print = EurekaIdentity.installedFingerprint(act)
+        if (print == null) { Notice.show(act, "Eureka no está instalada en este teléfono"); return }
+        val clip = act.getSystemService(android.content.ClipboardManager::class.java)
+        clip?.setPrimaryClip(android.content.ClipData.newPlainText("Huella de Eureka", print))
+        Notice.show(act, "Huella de Eureka copiada. Pásasela a Claude para ponerla en GitHub")
     }
 
     /** Estado de la conexión con Ábaco: solo lee el estado de su ventanilla, no los datos. */

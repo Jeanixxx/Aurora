@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.26.0, app 0.25.0)
+# Aurora: mapa del proyecto (hub 0.27.0, app 0.26.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -48,6 +48,9 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /tasks`, `POST /tasks/{id}/schedule`, `/status`, `/top`, `DELETE /tasks/{id}` | Agenda | pendientes (3 en curso y 3 prioridades: 409) |
 | `POST /notes`, `POST /notes/{id}/pin`, `/to-task`, `DELETE /notes/{id}` | Agenda | notas |
 | `POST /sync` | Agenda al reconectar | aplica lo hecho sin conexión; si algo chocó, devuelve la pregunta de Aurora |
+| `GET /duplicates`, `POST /duplicates/resolve` | Pendientes (0.26) | pares de pendientes y recordatorios que parecen la misma cosa; la persona elige con cuál quedarse o dice que son distintos |
+| `GET /history/{kind}/{id}` | hojas de la Agenda (0.26) | lo que le pasó a una cosa: creada, movida, hecha, borrada, y desde dónde (voz, pantalla, sin conexión, Duet) |
+| `POST /notes/{id}/move` | Notas (0.26) | `{before}`: la nota queda antes de esa (sin `before`, al final) |
 
 Órdenes nuevas en 0.26 por `/commands`: `app_tools` y `app_run` (apps conectadas, ver `docs/apps-conectadas.md`).
 
@@ -310,4 +313,14 @@ Plan e investigación: Claude Doc «Aurora: plan de actualización de interfaz y
 - **Motor de voz:** «Voz de Aurora» > «Cambiar motor de voz» (`EnginePick`). Pensado para el motor sin conexión de sherpa-onnx con una voz Piper en español de México, que se instala aparte.
 - **Apps conectadas:** `hub/aurora/app_links.py` + `AppLinks` en la app; Filament Studio preparada (`docs/apps-conectadas.md`).
 - **Hub:** `start-hub.ps1` lo vuelve a arrancar si se cierra por error (máx. 5 en una hora, `hub\reinicios.log`); `hub/requirements.lock` fija las versiones (CI y `actualizar.ps1`).
+
+## Hub 0.27 y app 0.26: una sola lista y Hoy como carrusel
+- **Una cosa, un registro.** Antes de crear un pendiente o un recordatorio (por voz o en la pantalla) se busca algo abierto que se parezca (`similar.py`, y `Similar` en la app con la misma regla). Si lo hay, se pregunta. Los pares que ya existían se ven en Pendientes («N cosas parecen apuntadas dos veces») y la persona elige; al quedarse con un pendiente sin fecha, toma el día y la hora del recordatorio. Nada se borra solo (`repetidos.py`, tabla `dup_distinct`).
+- **Lo guardado se dice con su día.** Las herramientas devuelven «martes 22 de diciembre a las 9:00» (`when.py`) y Aurora lo repite. El código no guarda una hora de una sola vez que ya pasó, ni «mañana» dicho de madrugada sin preguntar cuál día. «Tacha» ya no confirma un borrado; borrar algo ya hecho se puede por voz; «Listo, borrado» solo si se borró algo.
+- **Historial.** Tabla `changes`: cada cambio con su origen (`store.ORIGEN`: voz, pantalla, sin conexión, Duet, programa). 180 días, 5000 líneas.
+- **Compras.** Columna `tasks.list` (`compras`): filtro «Compras» en Pendientes y `lista=compras` por voz.
+- **Notas.** Columna `notes.pos`: el orden que eligió la persona (mantener presionada → Mover → tocar dónde).
+- **Citas.** `gcal_list` da el número de cada cita; `gcal_mover` y `gcal_borrar` piden el sí. La app dibuja las citas del calendario del teléfono en Hoy y en el Calendario (Día y Semana), solo para verlas (`Item.Kind.EVENT`).
+- **Hoy.** Sale de la misma agenda que el Calendario (`TodayCards`): una carta por cosa de hoy en un carrusel (`SideScroller` con `page`), y arriba una tarjeta fija con el disponible de Ábaco. De `/today` solo se usan los mensajes sin leer.
+- **Letra y Eureka.** «Tamaño de letra» en el panel (`TextScale`, toda la app). La fila «Eureka (ideas)» dice si falta la huella y la copia para ponerla en la variable `EUREKA_SHA256` de GitHub.
 

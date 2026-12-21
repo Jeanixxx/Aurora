@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -475,7 +474,29 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
 
     private var sheetTitle: TextView? = null
 
+    /**
+     * 0.26: antes de guardar un pendiente o recordatorio, si ya hay algo abierto que parece lo mismo, se pregunta (la misma regla
+     * que usa Aurora por voz). Así no queda una copia viva cuando tachas la otra.
+     */
     private fun save(k: String, text: String, whenRem: String, whenTask: String, day: String?, typed: Pair<String, String>?) {
+        val twin = if (k == "note") null else AgendaStore.state.items.firstOrNull {
+            (it.isReminder || it.isTask) && !it.isDone && it.occurrence == 0 && Similar.same(it.title, text)
+        }
+        if (twin == null) { saveNow(k, text, whenRem, whenTask, day, typed); return }
+        val body = kit.column()
+        body.addView(kit.text("Ya tienes el ${if (twin.isReminder) "recordatorio" else "pendiente"} «${twin.title}»" +
+                              (twin.day?.let { " para ${Agenda.dayLabel(it, AgendaStore.today()).lowercase()}" + (twin.time?.let { t -> " a las $t" } ?: "") } ?: "") +
+                              ". Si es lo mismo, cámbialo en vez de crear otro.", 15f, Palette.ink).apply { setLineSpacing(0f, 1.2f) })
+        body.addView(kit.row().apply {
+            addView(kit.action("Es lo mismo") { closeSheet(); say("No creé otro: «${twin.title.take(40)}» ya existe") },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = kit.dp(8) })
+            addView(kit.action("Crear otro", main = true) { closeSheet(); saveNow(k, text, whenRem, whenTask, day, typed) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, kit.lp(top = 16))
+        sheet("¿Ya lo tenías?", body)
+    }
+
+    private fun saveNow(k: String, text: String, whenRem: String, whenTask: String, day: String?, typed: Pair<String, String>?) {
         val today = AgendaStore.today()
         val nowMin = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
         val tmp = AgendaStore.newTmpId()
@@ -495,7 +516,10 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
             }
             "task" -> {
                 val d = when (whenTask) { "today" -> today; "tom" -> Agenda.add(today, 1); "cur" -> day; else -> null }
-                change(Change("add", Change.TASK, tmp, mapOf("text" to text, "day" to d)), if (d == null) "Quedó en tus pendientes" else "Pendiente para ${Agenda.dayLabel(d, today).lowercase()}",
+                // 0.26: con el filtro «Compras» a la vista, lo nuevo va a la lista de compras
+                val shop = tab == Tab.TASKS && tasks.shopping
+                change(Change("add", Change.TASK, tmp, mapOf("text" to text, "day" to d, "list" to (if (shop) "compras" else null))),
+                       if (shop) "Quedó en tu lista de compras" else if (d == null) "Quedó en tus pendientes" else "Pendiente para ${Agenda.dayLabel(d, today).lowercase()}",
                        undoable = false)
             }
             else -> change(Change("add", Change.NOTE, tmp, mapOf("text" to text)), "Nota guardada", undoable = false)
@@ -555,8 +579,26 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         if (i.isReminder) more.add((if (i.done) "Reabrir" else "Hecho") to { closeSheet(); change(Change(if (i.done) "reopen" else "complete", k, i.id), if (i.done) "Reabierto" else "Hecho: ${i.title}") })
         else more.add((if (i.isDone) "Reabrir" else "Hecho") to { closeSheet(); change(Change("status", k, i.id, mapOf("status" to if (i.isDone) "todo" else "done")), if (i.isDone) "Reabierto" else "Hecho: ${i.title}") })
         more.add("Borrar" to { closeSheet(); remove(i) })
+        more.add("Historial" to { closeSheet(); history(Change.kindOf(i), i.id, i.title) })
         body.addView(chips(more))
         sheet(i.title, body, from)
+    }
+
+    /** 0.26: lo que le pasó a una cosa (creada, movida, hecha, desde dónde), leído del hub. */
+    fun history(kind: String, id: Int, title: String) {
+        val body = kit.column()
+        val wait = kit.text("Pidiendo el historial al hub…", 14f, Palette.mist)
+        body.addView(wait)
+        sheet("Historial: ${title.take(40)}", body)
+        AgendaStore.history(kind, id) { lines, error ->
+            if (!sheetOpen()) return@history
+            body.removeAllViews()
+            when {
+                error != null -> body.addView(kit.text(error, 14f, Palette.mist))
+                lines.isNullOrEmpty() -> body.addView(kit.text("Aún no hay cambios anotados (el historial empezó con esta versión).", 14f, Palette.mist))
+                else -> lines.forEach { body.addView(kit.text(it, 14f, Palette.ink).apply { setLineSpacing(0f, 1.2f); setPadding(0, kit.dp(6), 0, kit.dp(6)) }) }
+            }
+        }
     }
 
     /** Borrar por gesto o por toque: al instante, con «Deshacer» por 4.5 s. */
@@ -730,42 +772,6 @@ abstract class AgendaTab(protected val page: AgendaPage) {
 
     protected fun empty(t: String) = kit.text(t, 15f, Palette.mist).apply { setPadding(kit.dp(4), kit.dp(20), kit.dp(4), kit.dp(8)); setLineSpacing(0f, 1.25f) }
 
-    /**
-     * Contenedor horizontal que se queda con los gestos de lado (columnas del tablero, filtros) sin quitarle el vertical a la
-     * lista. 0.24.2: si ya no puede ir más hacia ese lado (o todo cabe), suelta el gesto y se cambia de ventana como en el
-     * resto de la app; antes se quedaba con todo y sobre el tablero no había forma de salir deslizando.
-     */
-    protected fun sideScroller() = object : HorizontalScrollView(act) {
-        private var x0 = 0f; private var y0 = 0f; private var mine = false
-        private var gone = false   // soltó el gesto de lado: el resto es del deslizador de ventanas
-        private val slop = android.view.ViewConfiguration.get(act).scaledTouchSlop
-        private fun hold(on: Boolean) { mine = on; parent?.requestDisallowInterceptTouchEvent(on) }
-        private fun cancelInside(e: android.view.MotionEvent) {
-            val c = android.view.MotionEvent.obtain(e).apply { action = android.view.MotionEvent.ACTION_CANCEL }
-            super.dispatchTouchEvent(c)
-            c.recycle()
-        }
-        override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
-            // decidir aquí, antes que nada: onInterceptTouchEvent deja de llamarse cuando este ya arrastra
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; gone = false; hold(true) }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    if (gone) return true
-                    if (mine) {
-                        val dx = e.x - x0; val dy = e.y - y0
-                        if (kotlin.math.abs(dy) > kotlin.math.abs(dx) + 4) hold(false)
-                        else if (kotlin.math.abs(dx) > slop && !canScrollHorizontally(if (dx < 0) 1 else -1)) {
-                            // sin esto, el propio HorizontalScrollView vuelve a pedir el gesto al empezar a arrastrar
-                            hold(false); gone = true; cancelInside(e); return true
-                        }
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    mine = false
-                    if (gone) { gone = false; return true }
-                }
-            }
-            return super.dispatchTouchEvent(e)
-        }
-    }.apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    /** Contenedor horizontal que suelta el gesto en su orilla (ver SideScroller). */
+    protected fun sideScroller() = SideScroller(act)
 }

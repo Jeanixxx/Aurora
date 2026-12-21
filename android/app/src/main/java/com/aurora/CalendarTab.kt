@@ -82,16 +82,30 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
 
     // ---------------------------------------------------------------- día
 
+    /** 0.26: las citas del calendario del teléfono de [days] días desde [first], como cosas de la agenda (solo para verlas). */
+    private fun events(first: String, days: Int) = AgendaEvent.items(CalendarReader.between(act, Agenda.date(first), days).orEmpty())
+
     private fun day(today: String) {
         val s = AgendaStore.state
         val nowMin = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
-        val on = Agenda.itemsOn(s.items, cur)
+        val evs = events(cur, 1).filter { it.day == cur }
+        val on = Agenda.itemsOn(s.items + evs.filter { it.time != null }, cur)
         val noTime = on.filter { it.time == null }
         // panel «Sin hora» con el botón «24 h»
         val chips = chipsRow(noTime, "Todo tiene hora.")
         val panel = panel("Sin hora", noTime.size, noTimeOpen, "Mantén uno y suéltalo en una hora de la línea de tiempo.", chips,
                           extra = kit.chip("24 h", full) { full = !full; render(false) }.apply { contentDescription = if (full) "Ver solo lo del día" else "Ver las 24 horas" }) { noTimeOpen = it }
         column.addView(panel, kit.lp(top = 6)); staggered.add(panel)
+        evs.filter { it.time == null }.takeIf { it.isNotEmpty() }?.let { allDay ->
+            val strip = kit.row().apply {
+                background = kit.surface(12, Palette.tint(Palette.peach, 0.24f))
+                setPadding(kit.dp(12), kit.dp(10), kit.dp(12), kit.dp(10)); minimumHeight = kit.dp(48)
+                addView(kit.text("Todo el día", 12f, Palette.ink, bold = true).apply { setPadding(0, 0, kit.dp(8), 0) })
+                addView(kit.text(allDay.joinToString(" · ") { it.title }, 14f, Palette.ink, lines = 2), kit.lp(0, weight = 1f))
+                contentDescription = "Citas de todo el día: " + allDay.joinToString(", ") { it.title }
+            }
+            column.addView(strip, kit.lp(top = 8)); staggered.add(strip)
+        }
         targets.add(panel to { _, _ ->
             val i = dragged ?: return@to null
             if (i.isReminder) { page.say("Un recordatorio necesita hora para sonar."); null }
@@ -150,7 +164,8 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
                 addView(kit.text(i.title, 13f, Palette.ink, bold = true, lines = 2).apply { tag = "title"; if (i.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG })
             }, kit.lp(0, weight = 1f))
             if (i.isDone) alpha = .6f
-            contentDescription = "${i.title}, ${Agenda.range(i)}" + (if (tone == Tone.OVERDUE) ", vencido" else "") + (if (i.isDone) ", hecho" else "") + ". Toca para moverlo."
+            contentDescription = (if (i.isEvent) "Cita: " else "") + "${i.title}, ${Agenda.range(i)}" + (if (tone == Tone.OVERDUE) ", vencido" else "") +
+                (if (i.isDone) ", hecho" else "") + if (i.isEvent) ". Toca para ver el detalle." else ". Toca para moverlo."
             hookItem(this, i)
         }
     }
@@ -161,9 +176,10 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
         val s = AgendaStore.state
         val monday = Agenda.mondayOf(cur)
         val grid = kit.row().apply { gravity = Gravity.TOP }
+        val evs = events(monday, 7)
         for (k in 0 until 7) {
             val d = Agenda.add(monday, k)
-            val list = Agenda.itemsOn(s.items, d)
+            val list = Agenda.itemsOn(s.items + evs, d)
             val col = kit.column().apply {
                 background = if (d == today) kit.surface(12, Palette.tint(Palette.lilac, 0.16f)) else null
                 setPadding(kit.dp(2), kit.dp(2), kit.dp(2), kit.dp(6))
@@ -201,7 +217,7 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
             setPadding(kit.dp(4), kit.dp(6), kit.dp(2), kit.dp(6))
             minHeight = kit.dp(48); gravity = Gravity.CENTER_VERTICAL
             if (i.isDone) { paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG; alpha = .6f }
-            contentDescription = "${i.title}, ${Agenda.range(i)}. Toca para moverlo."
+            contentDescription = (if (i.isEvent) "Cita: " else "") + "${i.title}, ${Agenda.range(i)}" + if (i.isEvent) ". Toca para ver el detalle." else ". Toca para moverlo."
             hookItem(this, i)
         }
     }
@@ -372,11 +388,16 @@ class CalendarTab(page: AgendaPage) : AgendaTab(page) {
     /** Toque: «Mover a…». Mantener: detalle; mantener y mover: arrastrar. TalkBack: acciones con nombre. */
     private fun hookItem(v: View, i: Item) {
         v.isClickable = true
+        if (i.isEvent) {   // 0.26: una cita del teléfono solo se ve; se cambia en su calendario o pidiéndoselo a Aurora
+            v.setOnClickListener { page.sheet(i.title, kit.text(Agenda.longDate(i.day ?: cur) + " · " + Agenda.range(i).let { r -> if (i.time == null) "Todo el día" else r } +
+                                                             (if (i.note.isNotBlank()) ". ${i.note}" else "") + ". Es del calendario del teléfono.", 14f, Palette.mist), v) }
+            return
+        }
         v.setOnClickListener { page.moveSheet(i, v) }
         Hold(kit, 420,
              onHold = { anchor ->
                  val tone = Agenda.lookOf(i, nowKey())
-                 val kind = when (tone) { Tone.OVERDUE -> "Vencido sin hacer"; Tone.REMINDER -> "Recordatorio"; Tone.TASK -> "Pendiente" } + if (i.isDone) " · Hecho" else ""
+                 val kind = when (tone) { Tone.OVERDUE -> "Vencido sin hacer"; Tone.REMINDER -> "Recordatorio"; Tone.TASK -> "Pendiente"; Tone.EVENT -> "Cita" } + if (i.isDone) " · Hecho" else ""
                  page.float(card(i.title, (i.day?.let { Agenda.longDate(it) + " · " } ?: "") + Agenda.range(i), kind, i.note), anchor)
              },
              onRelease = { page.unfloat() },

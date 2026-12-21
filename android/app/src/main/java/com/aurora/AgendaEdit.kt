@@ -37,7 +37,7 @@ object AgendaEdit {
         return when (c.op) {
             "add" -> s.copy(items = s.items + Item(
                 c.id, k, c.str("text").orEmpty(), c.str("day"), if (c.str("day") == null) null else c.str("time"), c.int("dur") ?: 0,
-                c.str("note").orEmpty(), repeat = c.str("repeat"), top = c.flag("top"), updatedAt = now))
+                c.str("note").orEmpty(), repeat = c.str("repeat"), top = c.flag("top"), updatedAt = now, list = c.str("list")))
             "reschedule", "schedule" -> s.copy(items = s.items.filter { !(mine(it) && it.occurrence > 0) }.map {
                 if (!mine(it)) it else {
                     val day = c.str("day")
@@ -65,6 +65,14 @@ object AgendaEdit {
         "add" -> s.copy(notes = listOf(Note(c.id, c.str("text").orEmpty(), now, updatedAt = now)) + s.notes)
         "pin" -> s.copy(notes = s.notes.map { if (it.id == c.id) it.copy(pin = c.flag("on"), updatedAt = now) else it })
         "delete" -> s.copy(notes = s.notes.filter { it.id != c.id })
+        "move" -> {   // 0.26: la nota queda justo antes de «before» (sin «before», al final)
+            val n = s.note(c.id)
+            if (n == null) s else {
+                val rest = s.notes.filter { it.id != c.id }
+                val at = c.int("before")?.let { b -> rest.indexOfFirst { it.id == b } }?.takeIf { it >= 0 } ?: rest.size
+                s.copy(notes = rest.take(at) + n.copy(updatedAt = now) + rest.drop(at))
+            }
+        }
         "to_task" -> {
             val n = s.note(c.id)
             if (n == null) s else s.copy(notes = s.notes.filter { it.id != c.id },
@@ -83,7 +91,7 @@ object AgendaEdit {
             Change.REMINDER to "complete" -> Triple("POST", "/reminders/${c.id}/complete", "{}")
             Change.REMINDER to "reopen" -> Triple("POST", "/reminders/${c.id}/reopen", "{}")
             Change.REMINDER to "delete" -> Triple("DELETE", "/reminders/${c.id}", null)
-            Change.TASK to "add" -> { put("text", "day", "time", "dur", "note", "top", "confirm_early"); Triple("POST", "/tasks", body.toString()) }
+            Change.TASK to "add" -> { put("text", "day", "time", "dur", "note", "top", "confirm_early", "list"); Triple("POST", "/tasks", body.toString()) }
             Change.TASK to "schedule" -> { put("day", "time", "dur", "confirm_early"); if (!body.has("day")) body.put("day", JSONObject.NULL); Triple("POST", "/tasks/${c.id}/schedule", body.toString()) }
             Change.TASK to "status" -> { put("status"); Triple("POST", "/tasks/${c.id}/status", body.toString()) }
             Change.TASK to "top" -> { put("on"); Triple("POST", "/tasks/${c.id}/top", body.toString()) }
@@ -92,6 +100,7 @@ object AgendaEdit {
             Change.NOTE to "pin" -> { put("on"); Triple("POST", "/notes/${c.id}/pin", body.toString()) }
             Change.NOTE to "delete" -> Triple("DELETE", "/notes/${c.id}", null)
             Change.NOTE to "to_task" -> Triple("POST", "/notes/${c.id}/to-task", "{}")
+            Change.NOTE to "move" -> { body.put("before", c.int("before") ?: JSONObject.NULL); Triple("POST", "/notes/${c.id}/move", body.toString()) }
             else -> Triple("GET", "/ping", null)
         }
     }
@@ -100,7 +109,12 @@ object AgendaEdit {
     fun inverse(before: AgendaState, c: Change): List<Change> {
         if (c.kind == Change.NOTE) {
             val n = before.note(c.id) ?: return emptyList()
-            return when (c.op) { "pin" -> listOf(c.with("on", n.pin)); else -> emptyList() }
+            return when (c.op) {
+                "pin" -> listOf(c.with("on", n.pin))
+                // volver a ponerla antes de la que tenía debajo (o al final, si era la última)
+                "move" -> listOf(c.with("before", before.notes.getOrNull(before.notes.indexOfFirst { it.id == c.id } + 1)?.id))
+                else -> emptyList()
+            }
         }
         val i = before.find(kind(c), c.id) ?: return emptyList()
         return when (c.op) {
