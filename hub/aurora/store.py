@@ -3,6 +3,7 @@ import sqlite3
 import threading
 import unicodedata
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -12,6 +13,24 @@ from .ops import Ops
 WIP = 3   # pendientes «en curso» a la vez (pantalla y voz respetan lo mismo)
 TOP = 3   # «Mis 3 de hoy»
 TASK_ALARM = 1_000_000_000   # id de alarma de un pendiente con hora: no choca con los de recordatorios y cabe en un Int de Android
+
+
+# 0.27: desde dónde llegó un cambio, para el historial de cada cosa. La API lo fija por petición; por omisión, la pantalla.
+ORIGEN: ContextVar[str] = ContextVar("origen", default="pantalla")
+ORIGENES = {"voz": "por voz", "pantalla": "en la pantalla", "sin_conexion": "en el teléfono sin conexión", "duet": "desde Duet",
+            "programa": "solo (el programa)"}
+HISTORY_DAYS, HISTORY_CAP = 180, 5000
+LISTAS = frozenset({"compras"})   # listas con su propio filtro dentro de Pendientes
+
+
+@contextmanager
+def origen(name: str):
+    """Lo que se cambie dentro cuenta como hecho desde [name] (voz, sin_conexion, duet…)."""
+    token = ORIGEN.set(name)
+    try:
+        yield
+    finally:
+        ORIGEN.reset(token)
 
 
 class Limit(ValueError):
@@ -95,7 +114,15 @@ class Store:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         # 0.25: índices para lo que se consulta seguido (recordatorios cada 15 s, el archivo de avisos en cada aviso).
         # Solo aceleran: una versión anterior del hub abre la base igual.
-        for name, sql in (("idx_reminders_done_due", "reminders (done, due)"), ("idx_tasks_done", "tasks (done_at)"),
+        # 0.27: lista de un pendiente (compras), orden de las notas, historial de cada cosa y pares que la persona dijo
+        # que son distintos. Todo aditivo: una base vieja se abre igual y una versión anterior del hub sigue leyéndola.
+        for table, column, kind in (("tasks", "list", "TEXT"), ("notes", "pos", "REAL")):
+            if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self._db.execute("CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, "
+                         "item INTEGER NOT NULL, what TEXT NOT NULL, origin TEXT NOT NULL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS dup_distinct (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
+        for name, sql in (("idx_changes_item", "changes (kind, item)"), ("idx_reminders_done_due", "reminders (done, due)"), ("idx_tasks_done", "tasks (done_at)"),
                           ("idx_archive_ts", "notif_archive (ts)"), ("idx_activity_at", "activity (at)")):
             self._db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {sql}")
         self._commit()
@@ -722,3 +749,39 @@ class Store:
             self._commit()
         self.ops.add("done", "task", id)
         return row[0]
+
+    # ---- 0.27: historial de cada cosa
+
+    def _log(self, kind: str, id: int, what: str) -> None:
+        """Anota un cambio de una cosa con su origen. Va dentro del mismo guardado que el cambio."""
+        raise NotImplementedError
+
+    def history(self, kind: str, id: int) -> list[dict]:
+        """Lo que le pasó a una cosa, del más viejo al más nuevo: [{"at", "what", "origin"}]."""
+        raise NotImplementedError
+
+    def history_find(self, text: str, limit: int = 30) -> list[dict]:
+        """Cambios cuyo texto menciona [text] (también de cosas ya borradas), lo más nuevo primero."""
+        raise NotImplementedError
+
+    # ---- 0.27: una sola lista (pares repetidos)
+
+    def open_items(self) -> list[dict]:
+        """Pendientes sin hacer y recordatorios pendientes o vencidos: {"kind", "id", "text", "when"}."""
+        raise NotImplementedError
+
+    def distinct_keys(self) -> set[str]:
+        raise NotImplementedError
+
+    def mark_distinct(self, key: str) -> None:
+        raise NotImplementedError
+
+    def reminder_any(self, id: int) -> Reminder | None:
+        """Un recordatorio aunque ya esté hecho (para poder borrarlo por voz)."""
+        raise NotImplementedError
+
+    # ---- 0.27: notas en el orden que la persona elija
+
+    def move_note(self, id: int, before: int | None) -> bool:
+        """Pone la nota justo antes de [before] (None: al final). Las fijadas siguen arriba."""
+        raise NotImplementedError
