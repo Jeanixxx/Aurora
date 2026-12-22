@@ -67,7 +67,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `NotificationFilter.kt`, `NotificationText.kt`, `ReadApps.kt`, `AppFilter.kt`: qué avisos se leen y cómo.
 - `Notifier.kt`, `NotificationReply.kt`, `ReminderActionReceiver.kt`, `PhoneAlarms.kt`, `AlarmPlan.kt`, `SoonNotice.kt`, `LiveUpdate.kt`: avisos y alarmas.
 - `PhoneActions.kt` (llamar, música, mapas, abrir apps), `MusicApps.kt`, `ContactMatch.kt`, `ReplyExecutor.kt` (responder un chat ya confirmado).
-- `ConnectionsPanel.kt`: el panel de conexiones y ajustes.
+- `ConnectionsPanel.kt`: el panel de conexiones y ajustes; `LearnedText.kt`: textos de «Lo que sé de ti».
 
 **Apps de Jean**
 - Ábaco: `AbacoReader.kt`, `AbacoWriter.kt`, `AbacoSnapshot.kt`. Eureka: `EurekaBridge.kt`, `EurekaIdentity.kt`, `EurekaTrust.kt`, `EurekaWriter.kt`.
