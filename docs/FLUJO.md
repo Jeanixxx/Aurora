@@ -37,8 +37,9 @@ Default branch); mientras tanto, clona con `git clone -b main` o haz `git fetch 
 ## Lo que Jean hace en su lado
 - En la PC, desde la carpeta Aurora: `.\actualizar.ps1` (baja el código, reinicia el hub, baja el APK y lo instala si el
   teléfono está conectado con `adb`; `-ConAbaco`, `-ConEureka <enlace>`, `-SinTelefono`). Nunca desinstala nada.
-- La huella de Eureka se pone en la variable `EUREKA_SHA256` de GitHub (Settings > Secrets and variables > Actions >
-  Variables). Sin ella, el APK sale, pero Aurora no confía en Eureka.
+- La huella de Eureka: desde 0.27.1 el APK lleva la del certificado con que se publican las APK de Eureka
+  (`android/app/build.gradle.kts`, `eurekaPublicada`). La variable `EUREKA_SHA256` de GitHub, si existe, manda sobre ella
+  (por ejemplo, si Eureka cambia de llave).
 
 ## Límites de una sesión en la nube (Claude Code y parecidos)
 - No hay teléfono: nada se ha probado en el Motorola de Jean salvo que él lo diga. No afirmes que algo funciona en el teléfono.

@@ -31,10 +31,13 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 41
-        versionName = "0.27.0"
-        // huella SHA-256 del certificado de Eureka (-PeurekaSha256=...); sin ella el puente rechaza a todos
-        manifestPlaceholders["eurekaSha256"] = providers.gradleProperty("eurekaSha256").orElse("").get()
+        versionCode = 42
+        versionName = "0.27.1"
+        // huella SHA-256 del certificado de Eureka. 0.27.1: si no llega -PeurekaSha256 (o llega vacía), se usa la del
+        // certificado con que se publican las APK de Eureka (releases apk-58 y apk-60); es un dato público del certificado.
+        val eurekaPublicada = "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"
+        manifestPlaceholders["eurekaSha256"] = providers.gradleProperty("eurekaSha256").orNull
+            ?.takeIf { it.isNotBlank() } ?: eurekaPublicada
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // teléfonos reales; deja fuera x86 y ahorra ~20 MB
     }
     compileOptions {

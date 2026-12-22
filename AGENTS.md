@@ -74,7 +74,7 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Hub**: el servidor de Aurora en la PC; por omisión solo atiende tu red y Tailscale (`AURORA_SOLO_RED=0` lo abre). **App**: Aurora en el teléfono (`com.aurora`).
 - **Ábaco**: app de finanzas de Jean (`mx.abaco.app`). Aurora lee una copia que Ábaco comparte y anota movimientos tras el sí.
 - **Eureka**: app de mapas de ideas de Jean (`mx.eureka.app`). Aurora guarda ideas en su bandeja y le sugiere cosas.
-  Confía en ella solo con la huella `EUREKA_SHA256` (variable de GitHub).
+  Confía en ella solo con su huella: la variable `EUREKA_SHA256` de GitHub o, si no está, la de las APK publicadas de Eureka (`eurekaPublicada` en `android/app/build.gradle.kts`).
 - **Filament-Studio**: app del taller de Jean (`mx.taller.app`), preparada como app conectada.
 - **Duet**: Claude Duet, el otro asistente de Jean; se pasan recados por Notion (`tunnel.py`).
 - **Modo coche**: escucha manos libres de la palabra «Aurora» (Vosk o Picovoice) en un servicio en primer plano.

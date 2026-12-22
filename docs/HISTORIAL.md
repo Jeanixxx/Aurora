@@ -271,3 +271,6 @@ Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fas
 - **Hub solo en tu red.** `api.Gate` revisa la dirección antes que la contraseña (`trusted_client`); ver `AURORA_SOLO_RED` arriba.
 - **Maestro.** `android/maestro/*.yaml` (Hoy y Compras; Pendientes sin compras) corre en el job `maestro` de `android.yml` con `android/capturas/maestro.sh`, contra el hub falso; el resultado y las capturas quedan en la rama `capturas`, carpeta `maestro/`. Complementa `navegacion.sh` (que mide el gesto).
 - **Capturas.** `Camara.full` toma solo lo que está a la vista: antes «hoy-completa» salía con el chat.
+
+## App 0.27.1
+- **Eureka sin variable.** Eureka fallaba porque el APK se compilaba sin `EUREKA_SHA256`. Ahora, si la variable falta o llega vacía, `build.gradle.kts` usa la huella SHA-256 del certificado de las APK publicadas de Eureka (releases apk-58 y apk-60, la misma llave). La variable sigue mandando si se pone. Si la Eureka del teléfono se firmó con otra llave, el panel lo muestra en «Eureka (ideas)».
