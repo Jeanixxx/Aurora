@@ -303,11 +303,11 @@ jobs:
               echo "La app de verdad (APK de prueba) en un emulador Android 14 a 1220 × 2712 y 440 dpi, con fuentes, sombras y"
               echo "tiempos reales, contra el mismo hub de mentira. Video completo: [emulador/aurora.mp4](emulador/aurora.mp4)."
               echo
-              [ -f capturas-out/emulador/aurora.gif ] && echo '<img src="emulador/aurora.gif" width="300">' && echo
+              if [ -f capturas-out/emulador/aurora.gif ]; then echo '<img src="emulador/aurora.gif" width="300">'; echo; fi
               for f in capturas-out/emulador/*.png; do b=$(basename "$f"); echo "<a href=\"emulador/$b\"><img src=\"emulador/$b\" width=\"200\" alt=\"$b\"></a>"; done
             } >> capturas-out/README.md
             for f in capturas-out/emulador/*.png capturas-out/emulador/aurora.gif capturas-out/emulador/aurora.mp4; do
-              [ -f "$f" ] && printf '%s\tEmulador\t%s\n' "${f#capturas-out/}" "En el emulador: $(basename "$f")" >> capturas-out/lista.txt
+              if [ -f "$f" ]; then printf '%s\tEmulador\t%s\n' "${f#capturas-out/}" "En el emulador: $(basename "$f")" >> capturas-out/lista.txt; fi
             done
           fi
           dest=$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//')
