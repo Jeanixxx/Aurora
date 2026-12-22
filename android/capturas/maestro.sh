@@ -7,6 +7,10 @@ out="$(mkdir -p "$1" && cd "$1" && pwd)"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 flows="$(cd "$here/../maestro" && pwd)"
 adb shell wm density 440
+# los datos de muestra se hacen con la hora de México (build.gradle.kts: user.timezone); el emulador viene en UTC y, según la
+# hora del día, un recordatorio de «hoy» salía vencido en la app y movía la lista (la prueba fallaba por la hora, no por la app)
+adb shell cmd alarm set-timezone America/Mexico_City >/dev/null 2>&1 || { adb root >/dev/null 2>&1; adb wait-for-device; adb shell setprop persist.sys.timezone America/Mexico_City; } || true
+echo "zona del emulador: $(adb shell getprop persist.sys.timezone)"
 adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true   # su aviso tapa a Aurora (ver emulador.sh)
 sleep 20   # que el teléfono termine de arrancar
