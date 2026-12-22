@@ -23,7 +23,9 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
 - Aurora solo le habla al proveedor si su dueño es el paquete esperado **y** está firmado con un solo certificado, el de
   sus APK publicadas (`AppLinks.KNOWN`, huella SHA-256; `Firmas.kt`). Si la llave de la app cambia, hay que cambiar esa huella.
 - No se usa el SDK de MCP: el enlace es local (ContentProvider) y el hub da las herramientas a Claude directo. El
-  catálogo sigue la forma de `tools/list` por si algún día conviene.
+  catálogo sigue la forma de `tools/list`; desde 0.31 también se entienden los nombres de MCP: `inputSchema` (sus
+  propiedades son los datos) y `annotations.readOnlyHint` (sin él, la herramienta cuenta como que cambia algo). Si viene
+  `effect`, manda `effect`. El hub, por su lado, sí usa el SDK de MCP para otras cosas (`docs/mcp.md`).
 
 ## Lo que hace la app (Filament Studio ya lo cumple)
 

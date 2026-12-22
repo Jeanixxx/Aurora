@@ -327,3 +327,21 @@ eligió el 21 de dic, `set_reminder` y `add_task` contestan «NO guardado: ya ex
 él dice que es otra cosa, el modelo vuelve a llamar con `es_otra=true`. La pregunta ya trae la hora que el código entendió.
 Lo demás de 0.30 sigue igual: la hora, el día y dónde va una nota se suponen sin preguntar. Los repetidos exactos siguen
 enseñándose en pares en Pendientes. Pruebas: `tests/test_v030.py` y `tests/test_v027.py`. La app no cambió (0.29.0).
+
+## Hub 0.31.0 y app 0.30.0: el timbre de ntfy y MCP (fase 3 del plan)
+Jean, el 22 de dic: «Continúa con las demás fases». Fase 3 del Claude Doc «Plan para Aurora: 10 herramientas, Compras y
+nueva Hoy».
+- **El timbre (ntfy por UnifiedPush).** Si una orden lleva 1.5 s sin que el teléfono la recoja, el hub manda un aviso
+  sin contenido («aurora») a la dirección que la app registró (`POST /push`); la app ntfy despierta a Aurora
+  (`TimbreService`) y Aurora pide `GET /commands?wait=0`. Entre dos timbres, al menos 5 s. Lo que hace cada orden pasó de
+  `AuroraListener` a `Ordenes.kt`, con un solo acuse para los dos caminos (nada se hace dos veces). Sin ntfy, como antes.
+  Librería `org.unifiedpush.android:connector:3.0.10` (la última hecha con Kotlin 2.0). `docs/timbre.md`.
+- **Aurora como servidor MCP** (`mcp_servidor.py`, SDK oficial `mcp` 2.4.0): `/mcp` con la contraseña del hub y solo
+  desde tu red o Tailscale; seis herramientas para leer y anotar. Lo que pediría el sí de Jean no se hace y nunca deja
+  una pregunta en la voz (otra puerta, `ReplyGate` propia). Historial: «desde otra IA (MCP)». `/mcp` y `/mcp/` son lo mismo.
+- **Aurora como cliente MCP** (`mcp_clientes.py`): servidores de `hub/mcp.json` (stdio o http) como
+  `mcp_<servidor>_<herramienta>`; solo lo de `readOnlyHint` corre directo, lo demás pregunta; lo que responden es dato de
+  terceros (`guard.es_de_fuera`). Un servidor caído se salta al arrancar.
+- **Catálogo de las apps con nombres de MCP** (`app_links.parse_catalog`): `inputSchema` y `annotations.readOnlyHint`,
+  además de `effect` y `params`, que mandan si vienen. Ábaco, Eureka y Filament Studio no cambiaron.
+- Pruebas: `tests/test_v031.py` (hub) y `V030Test.kt` (app). Sin probar en el teléfono: el timbre con ntfy real.

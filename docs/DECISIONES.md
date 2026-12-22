@@ -29,6 +29,8 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
 - Hoy con carrusel más bajo y mosaicos; Compras como pestaña propia en la Agenda; nunca preguntar en Ábaco si una compra
   fue gasto (22 dic 2026).
 - Aurora solo afirma lo que el teléfono confirmó («Enviado», «Llamando»). Si algo se hizo a medias, lo dice.
+- Fases 3 y 4 del plan (22 dic 2026, «Continúa con las demás fases»): timbre de ntfy y MCP en el hub (0.31). Lo que otra
+  IA puede hacer por MCP es leer y anotar; nada que borre, envíe o toque dinero, y nunca deja una pregunta en la voz.
 
 ## Cómo se trabaja
 - Código limpio: primero el esqueleto, luego el cuerpo (20 dic 2026). Ver `docs/FLUJO.md`.

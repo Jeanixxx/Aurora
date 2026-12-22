@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.30.1, app 0.29.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.31.0, app 0.30.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -88,6 +88,9 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Compras**: un pendiente con `list = compras`, con cantidad, pasillo y tienda (`compras.py`, `Shopping.kt`).
 - **Maestro**: herramienta que recorre la app en el emulador siguiendo pasos escritos en `android/maestro/*.yaml`.
 - **Orden**: algo que el hub le pide al teléfono por `GET /commands`; el teléfono responde en `POST /results`.
+- **Timbre** (0.31): aviso de ntfy, sin contenido, que despierta a la app cuando una orden espera (`timbre.py`, `Timbre.kt`).
+- **MCP** (0.31): el hub es servidor MCP en `/mcp` (leer y anotar, con la contraseña del hub) y cliente de los servidores
+  de `hub/mcp.json`. Las apps del teléfono siguen con su ContentProvider. `docs/mcp.md`.
 - **Sin conexión**: la app guarda una fila de cambios y la manda a `POST /sync` al volver.
 
 ## Límites conocidos
