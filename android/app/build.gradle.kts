@@ -34,8 +34,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 43
-        versionName = "0.28.0"
+        versionCode = 44
+        versionName = "0.29.0"
         // huella SHA-256 del certificado de Eureka. 0.27.1: si no llega -PeurekaSha256 (o llega vacía), se usa la del
         // certificado con que se publican las APK de Eureka (releases apk-58 y apk-60); es un dato público del certificado.
         val eurekaPublicada = "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"
@@ -52,7 +52,7 @@ android {
     testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging {
         jniLibs {
-            // 0.28: el oído propio (sherpa-onnx) solo en teléfonos de 64 bits como el Motorola; sin las bibliotecas que no usa
+            // 0.29: el oído propio (sherpa-onnx) solo en teléfonos de 64 bits como el Motorola; sin las bibliotecas que no usa
             // su puente con Kotlin (c-api, cxx-api). Comprimidas dentro del APK: se descarga menos y Android las saca al instalar.
             excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so",
                                "lib/armeabi-v7a/libsherpa-onnx-jni.so", "lib/armeabi-v7a/libonnxruntime.so")
@@ -61,7 +61,7 @@ android {
     }
 }
 
-// 0.28: sherpa-onnx (Silero VAD + Whisper para el oído propio). No está en Maven Central: se baja una vez el AAR que
+// 0.29: sherpa-onnx (Silero VAD + Whisper para el oído propio). No está en Maven Central: se baja una vez el AAR que
 // publica el proyecto en GitHub (licencia Apache 2.0), se revisa su huella SHA-256 y queda en app/libs (fuera de git).
 val sherpaVersion = "2.0.4"
 val sherpaSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
@@ -85,7 +85,7 @@ tasks.withType<Test>().configureEach {
         filter { includeTestsMatching(if (datos) "capturas.DatosDeMuestra" else "capturas.Capturas") }
         systemProperty("capturas.dir", project.findProperty("capturasDir")?.toString() ?: layout.buildDirectory.dir("capturas").get().asFile.path)
         systemProperty("user.timezone", "America/Mexico_City")
-        // 0.28: hora fija de los datos de muestra (AAAA-MM-DDTHH:MM:SS); vacía = la hora real (android/capturas/reloj.sh)
+        // 0.29: hora fija de los datos de muestra (AAAA-MM-DDTHH:MM:SS); vacía = la hora real (android/capturas/reloj.sh)
         systemProperty("capturas.ahora", project.findProperty("capturasAhora")?.toString() ?: "")
         systemProperty("user.language", "es")
         systemProperty("user.country", "MX")
@@ -101,7 +101,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     implementation("ai.picovoice:porcupine-android:4.0.2")
     implementation("com.alphacephei:vosk-android:0.3.75")
-    implementation(files(sherpaAar))   // 0.28: oído propio (ver arriba)
+    implementation(files(sherpaAar))   // 0.29: oído propio (ver arriba)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")   // solo para las capturas (-Pcapturas)   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real

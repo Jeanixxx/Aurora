@@ -67,7 +67,7 @@ class Capturas : Camara() {
         waitNet()
         advance(2500)   // la entrada corta (ya se vio hoy) y lo que llega del hub
         hub.replies["¿Qué tengo hoy?"] = """{"reply": "Señor, hoy tiene la junta de mantenimiento a las 12:30 y pagar la luz a las 17:00.\nAyer quedó sin hacer «Enviar el reporte semanal»."}"""
-        // 0.28: el recordatorio existe en los datos de muestra (#5), así debajo de la respuesta sale su tarjeta (Receipt)
+        // 0.29: el recordatorio existe en los datos de muestra (#5), así debajo de la respuesta sale su tarjeta (Receipt)
         hub.replies["Recuérdame cambiar el filtro del agua mañana a las 9"] = """{"reply": "Listo. Mañana a las 9:00 le recuerdo cambiar el filtro del agua.", "show": "reminders", "ui": {"ops": [{"op": "added", "kind": "reminder", "id": 5}]}}"""
         hub.replies["Ponme música para manejar"] = """{"reply": "Pongo su lista de manejo en Spotify."}"""
         hub.replies["Borra la nota del garrafón"] = """{"reply": "¿Borro la nota «Garrafón: pedir 2 el jueves»?", "confirm": true, "awaiting": true}"""
@@ -80,7 +80,7 @@ class Capturas : Camara() {
             say("Recuérdame cambiar el filtro del agua mañana a las 9")
             page(1)   // «show» la llevó un momento a Recordatorios; vuelve al chat como haría sola a los 5.5 s
             advance(800)
-            shot("chat-anotado", "Chat: lo que Aurora anotó, en una tarjeta con su tipo, día y hora (0.28)", chat)
+            shot("chat-anotado", "Chat: lo que Aurora anotó, en una tarjeta con su tipo, día y hora (0.29)", chat)
             hub.thinkMs = 3000
             call("send", "Ponme música para manejar", false)
             advance(700)

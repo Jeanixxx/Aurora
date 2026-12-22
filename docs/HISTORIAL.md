@@ -290,7 +290,7 @@ Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fas
 - **Sin el SDK de MCP:** el enlace es local por ContentProvider y el hub da sus herramientas a Claude directo; meter un
   cliente MCP agregaría red y dependencias sin ganar nada. El catálogo sigue la forma de `tools/list` por si un día se cambia.
 
-## App 0.28 y hub 0.29: fluida al hablar y escribir (fase 2)
+## App 0.29 y hub 0.30: fluida al hablar y escribir (fase 2)
 Pedido de Jean tras probar la 0.27 en su Motorola: que Aurora se sienta fluida al escribir o hablar, que se active fácil,
 que haga pocas preguntas y que lo anotado se vea claro. Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y
 nueva Hoy», fase 2.

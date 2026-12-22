@@ -7,7 +7,7 @@ out="$(mkdir -p "$1" && cd "$1" && pwd)"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 flows="$(cd "$here/../maestro" && pwd)"
 adb shell wm density 440
-# 0.28: la misma hora y zona que los datos de muestra (reloj.sh)
+# 0.29: la misma hora y zona que los datos de muestra (reloj.sh)
 source "$here/reloj.sh"
 fijar_reloj
 adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)

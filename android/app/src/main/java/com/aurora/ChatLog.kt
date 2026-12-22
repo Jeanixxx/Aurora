@@ -177,7 +177,7 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     }
 
     /**
-     * 0.28: lo que Aurora anotó, a la vista, debajo de su respuesta: una tarjeta por cosa con su tipo (con el color de la
+     * 0.29: lo que Aurora anotó, a la vista, debajo de su respuesta: una tarjeta por cosa con su tipo (con el color de la
      * Agenda), el texto y su día y hora. Tocar una la abre en la Agenda.
      */
     fun addReceipt(lines: List<ReceiptLine>, onOpen: (ReceiptLine) -> Unit) {

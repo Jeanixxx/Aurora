@@ -1,7 +1,7 @@
 package com.aurora
 
 /**
- * 0.28: limpia lo que entiende Whisper antes de mandarlo al hub. Whisper inventa frases cuando oye ruido o silencio
+ * 0.29: limpia lo que entiende Whisper antes de mandarlo al hub. Whisper inventa frases cuando oye ruido o silencio
  * («Subtítulos realizados por la comunidad de Amara.org», «¡Gracias por ver!») y marca sonidos entre corchetes
  * («[Música]», «(risas)»). Sin Android: se prueba en la JVM.
  */

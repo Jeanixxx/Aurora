@@ -14,7 +14,7 @@ import java.time.format.DateTimeFormatter
  */
 object Muestra {
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-    // 0.28: en el emulador, la hora la fija el flujo de GitHub (-PcapturasAhora, la misma que pone reloj.sh en el emulador);
+    // 0.29: en el emulador, la hora la fija el flujo de GitHub (-PcapturasAhora, la misma que pone reloj.sh en el emulador);
     // así lo vencido y lo hecho salen igual en cada corrida
     private val fixed: LocalDateTime? = System.getProperty("capturas.ahora")?.takeIf { it.isNotBlank() }?.let { LocalDateTime.parse(it) }
     private val now get() = (fixed ?: LocalDateTime.now()).withNano(0)

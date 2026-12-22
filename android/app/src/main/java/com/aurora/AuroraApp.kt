@@ -10,7 +10,7 @@ class AuroraApp : Application() {
         ChatArchive.init(this)
     }
 
-    // 0.28: Whisper ocupa unos 300 MB mientras está cargado; si Aurora queda atrás o Android pide memoria, se suelta
+    // 0.29: Whisper ocupa unos 300 MB mientras está cargado; si Aurora queda atrás o Android pide memoria, se suelta
     // (la siguiente frase sin internet lo vuelve a cargar en 1 o 2 segundos)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

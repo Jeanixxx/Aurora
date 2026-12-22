@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reloj fijo del emulador (0.28). Se usa con `source` desde navegacion.sh y maestro.sh.
+# Reloj fijo del emulador (0.29). Se usa con `source` desde navegacion.sh y maestro.sh.
 #
 # Por qué: los datos de muestra (Muestra.kt) se arman alrededor de «ahora», y lo que sale en Recordatorios (vencidos, hechos,
 # lo que sigue) depende de la hora. Antes, el emulador traía la zona UTC y la red del emulador se la volvía a poner aunque

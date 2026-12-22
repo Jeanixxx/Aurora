@@ -5,8 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 0.28: oído propio (qué oído usa, cuándo terminaste de hablar, limpiar lo que entiende Whisper) y lo anotado a la vista. */
-class V028Test {
+/** 0.29: oído propio (qué oído usa, cuándo terminaste de hablar, limpiar lo que entiende Whisper) y lo anotado a la vista. */
+class V029Test {
     // ---- qué oído
 
     @Test fun withInternetAutoUsesGoogle() {

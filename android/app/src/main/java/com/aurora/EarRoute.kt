@@ -1,7 +1,7 @@
 package com.aurora
 
 /**
- * 0.28: qué oído usa Aurora para una frase. Sin Android: se prueba en la JVM.
+ * 0.29: qué oído usa Aurora para una frase. Sin Android: se prueba en la JVM.
  *
  * - Google en línea: el más preciso cuando hay internet (el de siempre).
  * - Google sin conexión: el reconocimiento que trae el teléfono; en español falla más.

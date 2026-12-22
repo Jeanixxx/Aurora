@@ -17,7 +17,7 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 import kotlin.math.sqrt
 
 /**
- * 0.28: el oído propio de Aurora, sin internet: graba del micrófono a 16 kHz, Silero VAD decide cuándo empezaste y cuándo
+ * 0.29: el oído propio de Aurora, sin internet: graba del micrófono a 16 kHz, Silero VAD decide cuándo empezaste y cuándo
  * terminaste ([UtteranceGate]) y Whisper entiende la frase completa ([WhisperText] la limpia). Entrega lo mismo que
  * AuroraEars (nivel de voz, «Entendiendo…» y el texto), así que la pantalla y el modo coche no cambian.
  */

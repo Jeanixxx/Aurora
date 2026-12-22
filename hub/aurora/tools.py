@@ -61,7 +61,7 @@ def naive(iso: str) -> datetime:
     return datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
-# «a las 4» casi nunca es de madrugada: entre las 0 y las 5 cuenta si el usuario lo dijo o lo confirmó (0.29: si no, el
+# «a las 4» casi nunca es de madrugada: entre las 0 y las 5 cuenta si el usuario lo dijo o lo confirmó (0.30: si no, el
 # código entiende la tarde y lo dice; ver supuestos.py)
 EARLY_HOURS = range(0, 6)
 
@@ -81,7 +81,7 @@ def _twins(store, text: str) -> list[dict]:
     return [i for i in store.open_items() if parecidos(i["text"], text)]
 
 
-# 0.29: lo parecido ya no se pregunta (Jean pidió pocas preguntas). El código decide y Aurora lo dice en una frase:
+# 0.30: lo parecido ya no se pregunta (Jean pidió pocas preguntas). El código decide y Aurora lo dice en una frase:
 # - lo mismo a la misma hora (o un pendiente sin fecha otra vez): no se duplica;
 # - un pendiente sin fecha y ahora con hora: se le pone esa hora al pendiente (suena igual que un recordatorio);
 # - lo mismo a otra hora (la pastilla de las 8 y la de las 20): se guarda; si eran lo mismo, sale en Repetidos.
@@ -129,7 +129,7 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
             return _bad_repeat(repeat)
         if not text.strip():
             return "Falta de qué es el recordatorio. Pregúntale al usuario qué debe recordarle."
-        # 0.29: lo dudoso (madrugada, hora pasada, «mañana» de madrugada) se decide aquí y se dice; ya no se pregunta
+        # 0.30: lo dudoso (madrugada, hora pasada, «mañana» de madrugada) se decide aquí y se dice; ya no se pregunta
         h = decidir_hora(naive(due_iso), "" if confirmado_dia else heard(), now(),
                          confirmado_madrugada=bool(confirmado_madrugada), se_repite=repeat is not None)
         when = h.when
@@ -280,7 +280,7 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
     by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
 
     def _when(dia: str, hora: str, confirmed: bool, day_ok: bool = False) -> tuple[str | None, str | None, str | None, str]:
-        """(día, hora, problema, aviso). El problema es un texto para el modelo; si lo hay, no se guarda nada. El aviso (0.29)
+        """(día, hora, problema, aviso). El problema es un texto para el modelo; si lo hay, no se guarda nada. El aviso (0.30)
         dice lo que el código supuso (madrugada, hora pasada, «mañana» de madrugada) para que Aurora lo diga sin preguntar."""
         day = _day(dia)
         time = _hour(hora) if hora else None
@@ -550,7 +550,7 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
         return " ".join(out)
 
     def add_note(text: str, es_nota: bool = False) -> str:
-        # 0.27: «comprar espuma» dicho como nota acababa en Notas y nunca en Pendientes. 0.29: ya no se pregunta: lo que
+        # 0.27: «comprar espuma» dicho como nota acababa en Notas y nunca en Pendientes. 0.30: ya no se pregunta: lo que
         # suena a algo por hacer va a Pendientes (o a Compras si empieza con «comprar») y Aurora dice dónde quedó
         if not es_nota and suena_a_tarea(text):
             said = text.strip()[:300]

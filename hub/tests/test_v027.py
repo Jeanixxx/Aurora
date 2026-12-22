@@ -101,7 +101,7 @@ def test_a_reminder_is_confirmed_with_its_day_and_time(tmp_path):
 
 
 def test_a_one_time_reminder_in_the_past_goes_to_the_next_sensible_time(tmp_path):
-    # 0.29: ya no se pregunta; a las 7:12 «a las 6» es la tarde de hoy
+    # 0.30: ya no se pregunta; a las 7:12 «a las 6» es la tarde de hoy
     store, sched, _, tools = world(tmp_path)
     out = tool(tools, "set_reminder")(text="agua", due_iso="2026-12-21T06:00:00")
     assert not out.startswith("NO") and sched.pending()[0].due == datetime(2026, 12, 21, 18, 0)
@@ -127,7 +127,7 @@ def test_a_reminder_like_an_open_task_is_not_doubled(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tid = store.add_task("comprar espuma para colchón")
     out = tool(tools, "set_reminder")(text="comprar espuma colchón", due_iso="2026-12-22T16:30:00")
-    # 0.29: no se pregunta: el pendiente sin fecha toma esa hora
+    # 0.30: no se pregunta: el pendiente sin fecha toma esa hora
     assert f"#{tid}" in out and sched.pending() == [] and store.task_item(tid)["time"] == "16:30"
 
 

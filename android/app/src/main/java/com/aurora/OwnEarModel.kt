@@ -7,7 +7,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 0.28: los modelos del oído propio. Se descargan una vez (unos 160 MB, mejor con Wi-Fi) y quedan en el teléfono:
+ * 0.29: los modelos del oído propio. Se descargan una vez (unos 160 MB, mejor con Wi-Fi) y quedan en el teléfono:
  * Silero VAD (detecta voz y silencio, 0.6 MB, de los modelos publicados por sherpa-onnx) y Whisper base en español
  * (codificador y decodificador cuantizados + tokens, de la cuenta de Hugging Face de sherpa-onnx). Licencias: MIT los dos.
  * Como VoskModel: todo se baja aparte y solo al final ocupa su lugar (AtomicWrite); a medias nunca cuenta como listo.

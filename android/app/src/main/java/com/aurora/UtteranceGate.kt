@@ -1,7 +1,7 @@
 package com.aurora
 
 /**
- * 0.28: cuándo terminaste de hablar, para el oído propio. Recibe, ventana por ventana (32 ms), si Silero VAD oye voz, y
+ * 0.29: cuándo terminaste de hablar, para el oído propio. Recibe, ventana por ventana (32 ms), si Silero VAD oye voz, y
  * decide: sigo esperando, ya empezaste, terminaste (hay que entender lo dicho) o no dijiste nada. Sin Android: se prueba
  * en la JVM con secuencias inventadas.
  *

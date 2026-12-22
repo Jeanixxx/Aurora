@@ -30,7 +30,7 @@ fila), avisos («Deshacer», aviso corto, pregunta de borrar), Lo que sé de ti,
 Las que no caben en la pantalla tienen además una versión `-completa` con la lista entera (desde 0.27, de la ventana que
 está a la vista: antes `hoy-completa` salía con el chat).
 
-## Hora fija en el emulador (0.28)
+## Hora fija en el emulador (0.29)
 
 Lo que sale en Recordatorios y Hoy depende de la hora. Para que cada corrida vea lo mismo, el flujo pone `AHORA` (hoy a
 las 9:00, hora de México) una sola vez: los datos de muestra se hacen con esa hora (`-PcapturasAhora`, `Muestra.kt`) y

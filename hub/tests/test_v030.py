@@ -1,4 +1,4 @@
-"""0.29: Aurora supone en lugar de preguntar (horas de madrugada, horas que ya pasaron, «mañana» de madrugada, cosas
+"""0.30: Aurora supone en lugar de preguntar (horas de madrugada, horas que ya pasaron, «mañana» de madrugada, cosas
 parecidas y notas que son pendientes). Lo que sigue preguntando: enviar, dinero, borrar y contactos dudosos."""
 from datetime import datetime
 

@@ -147,7 +147,7 @@ jobs:
       - name: APK de prueba y datos de muestra
         working-directory: android
         run: |
-          # 0.28: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
+          # 0.29: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
           AHORA="$(TZ=America/Mexico_City date +%Y-%m-%d)T09:00:00"
           echo "AHORA=$AHORA" >> "$GITHUB_ENV"
           bash capturas/reintentar.sh assembleDebug --no-daemon
@@ -204,7 +204,7 @@ jobs:
       - name: APK de prueba y datos de muestra
         working-directory: android
         run: |
-          # 0.28: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
+          # 0.29: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
           AHORA="$(TZ=America/Mexico_City date +%Y-%m-%d)T09:00:00"
           echo "AHORA=$AHORA" >> "$GITHUB_ENV"
           bash capturas/reintentar.sh assembleDebug --no-daemon

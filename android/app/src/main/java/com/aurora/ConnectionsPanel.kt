@@ -109,7 +109,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         carToggle,
     )
 
-    // 0.28: el oído propio (Silero VAD + Whisper) para escuchar sin internet
+    // 0.29: el oído propio (Silero VAD + Whisper) para escuchar sin internet
     private val earModeButton: TextView = ui.button(EarRoute.label(AuroraEars.mode(act)), Palette.lilac) {
         AuroraEars.setMode(act, EarRoute.next(AuroraEars.mode(act)))
         refreshEar()
@@ -561,7 +561,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         carToggle.text = if (CarVoiceService.running) "Apagar modo coche" else "Encender modo coche"
     }
 
-    /** 0.28: estado del oído propio: descargado o no, avance de la descarga y qué oído se usa. */
+    /** 0.29: estado del oído propio: descargado o no, avance de la descarga y qué oído se usa. */
     private fun refreshEar() {
         earModeButton.text = "Usar: " + EarRoute.label(AuroraEars.mode(act))
         when {

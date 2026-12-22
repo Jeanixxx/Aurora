@@ -39,7 +39,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   `Headline.kt`, `Sheets.kt` (`Ask` y `Notice`: preguntas y avisos con el estilo de la app), `Haptics.kt` (vibraciones con significado).
 
 **Chat**
-- `ChatLog.kt` (la conversación en pantalla; 0.28: tarjetas de lo anotado), `Receipt.kt` (0.28: qué dice cada tarjeta), `Composer.kt` (escribir y dictar; Enter envía), `ChatTurn.kt` (un turno con el hub, en vivo),
+- `ChatLog.kt` (la conversación en pantalla; 0.29: tarjetas de lo anotado), `Receipt.kt` (0.29: qué dice cada tarjeta), `Composer.kt` (escribir y dictar; Enter envía), `ChatTurn.kt` (un turno con el hub, en vivo),
   `LiveText.kt`, `LyricsText.kt` (respuesta como letra), `ConfirmBar.kt` (botones Sí / Cambiar / No),
   `Conversation.kt` (historial compartido con el modo coche), `ChatArchive.kt` y `ChatExport.kt` (copiar todo el chat).
 
@@ -56,10 +56,10 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 **Voz y modo coche**
 - `AuroraVoice.kt` (la única voz), `AuroraEars.kt` (el único oído), `SpeechText.kt`, `VoicePick.kt`, `EnginePick.kt` (motor de voz),
   `Vocabulary.kt` (nombres para el dictado).
-- 0.28, oído propio sin internet: `OwnEar.kt` (graba, Silero VAD y Whisper con sherpa-onnx), `OwnEarModel.kt` (descarga los
+- 0.29, oído propio sin internet: `OwnEar.kt` (graba, Silero VAD y Whisper con sherpa-onnx), `OwnEarModel.kt` (descarga los
   modelos, 160 MB), `EarRoute.kt` (qué oído usar), `UtteranceGate.kt` (cuándo terminaste de hablar), `WhisperText.kt` (limpia
   lo que inventa Whisper). La biblioteca sherpa-onnx 2.0.4 la baja Gradle con su huella a `app/libs/` (fuera de git).
-- `QuickStart.kt` (0.28): atajos al mantener el ícono (Háblale, Escríbele, Compras).
+- `QuickStart.kt` (0.29): atajos al mantener el ícono (Háblale, Escríbele, Compras).
 - `CarVoiceService.kt` (servicio en primer plano), `CarSession.kt` (máquina de turnos, probada con miles de secuencias al azar),
   `CarAdapters.kt` (las piezas reales: hub, voz, foco de audio, Picovoice), `CarActivity.kt`, `CarPage.kt`, `CarScreen.kt`.
 - `VoskWake.kt` y `WakeText.kt`: detector de la palabra «Aurora». `AuroraAssistant.kt`: para aparecer como asistente de Android.

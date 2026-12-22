@@ -9,7 +9,7 @@ out="$1"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440
-# 0.28: el emulador con la misma hora y zona que los datos de muestra (antes la red del emulador regresaba la zona a UTC
+# 0.29: el emulador con la misma hora y zona que los datos de muestra (antes la red del emulador regresaba la zona a UTC
 # en algunas corridas, la lista de Recordatorios cambiaba y la escena de la Agenda fallaba sin que la app cambiara)
 source "$here/reloj.sh"
 fijar_reloj
@@ -129,7 +129,7 @@ back_to() {
 }
 
 # un paso: hace el gesto y revisa; si adb lo mandó sin movimiento (no mide nada), regresa a la ventana donde empezó el paso
-# y lo repite una vez. 0.28: antes lo repetía desde donde había quedado, y «dos rápidos» repetidos desde Hoy acababan en la
+# y lo repite una vez. 0.29: antes lo repetía desde donde había quedado, y «dos rápidos» repetidos desde Hoy acababan en la
 # última ventana (y el paso siguiente fallaba también, aunque la app hiciera lo correcto)
 go() {
   local want="$1" note="$2"; shift 2
@@ -142,7 +142,7 @@ go() {
   fi
 }
 
-# 0.28: la altura de una fila de recordatorio en la pantalla, buscada en la captura (la barrita lila de color de cada fila,
+# 0.29: la altura de una fila de recordatorio en la pantalla, buscada en la captura (la barrita lila de color de cada fila,
 # a la izquierda). Antes era fija (y=2100) y, según lo que hubiera vencido, caía en un botón y no en una fila.
 reminder_row_y() {
   adb exec-out screencap -p > /tmp/now.png
@@ -299,5 +299,5 @@ kill $hub 2>/dev/null
 echo "--- resultados ---"; column -t -s $'\t' "$out/resultados.tsv"
 fails=$(grep -c 'FALLA' "$out/resultados.tsv")
 echo "fallas: $fails"
-# 0.28: el trabajo queda en rojo si algo falló (no frena el APK: en el flujo tiene continue-on-error)
+# 0.29: el trabajo queda en rojo si algo falló (no frena el APK: en el flujo tiene continue-on-error)
 [ "$fails" -eq 0 ]

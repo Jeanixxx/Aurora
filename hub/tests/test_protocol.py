@@ -120,7 +120,7 @@ def test_the_tool_rejects_unknown_views(tmp_path):
 
 
 def test_task_with_an_unsaid_early_hour_is_saved_in_the_afternoon(tmp_path):
-    # 0.29: ya no se pregunta «¿de la madrugada?»: «a las 3» se guarda a las 15:00 y Aurora lo dice
+    # 0.30: ya no se pregunta «¿de la madrugada?»: «a las 3» se guarda a las 15:00 y Aurora lo dice
     c, store = world(tmp_path, tool("add_task", text="cinta", dia=DAY, hora="3:00"), text("Listo, a las 3 de la tarde."))
     c.post("/utterance", json={"text": "pendiente a las 3"})
     assert store.task_item(1)["time"] == "15:00"

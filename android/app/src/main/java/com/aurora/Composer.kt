@@ -26,7 +26,7 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         textSize = 16f
         background = null
         maxLines = 4
-        // 0.28: la tecla Enter del teclado dice «Enviar» y envía (antes hacía un renglón nuevo y había que alcanzar la flecha);
+        // 0.29: la tecla Enter del teclado dice «Enviar» y envía (antes hacía un renglón nuevo y había que alcanzar la flecha);
         // el texto largo se sigue viendo en varias líneas
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
         imeOptions = EditorInfo.IME_ACTION_SEND
@@ -110,7 +110,7 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         input.requestFocus()
     }
 
-    /** 0.28: listo para escribir (atajo «Escríbele»): el cursor en el campo y el teclado arriba. */
+    /** 0.29: listo para escribir (atajo «Escríbele»): el cursor en el campo y el teclado arriba. */
     fun focusAndType() {
         input.requestFocus()
         input.post {

@@ -1,7 +1,7 @@
 package com.aurora
 
 /**
- * 0.28: lo que Aurora anotó, a la vista. Debajo de su respuesta sale una tarjeta por cosa que cambió en el turno, con su
+ * 0.29: lo que Aurora anotó, a la vista. Debajo de su respuesta sale una tarjeta por cosa que cambió en el turno, con su
  * tipo, su texto y su día y hora, como la ves en la Agenda: «Anotado · Recordatorio · Pagar la luz · Mañana · 17:00».
  * El texto sale de tu agenda (la copia del teléfono, ya al día), nunca de lo que escribió el modelo. Sin Android.
  */

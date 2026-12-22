@@ -1,6 +1,6 @@
-"""Suponer en lugar de preguntar (0.29).
+"""Suponer en lugar de preguntar (0.30).
 
-Jean pidió que Aurora haga pocas preguntas. Hasta la 0.28 el código frenaba y hacía preguntar al modelo en cuatro casos
+Jean pidió que Aurora haga pocas preguntas. Hasta la 0.29 el código frenaba y hacía preguntar al modelo en cuatro casos
 que casi siempre tienen una respuesta obvia: una hora de madrugada que nadie dijo («a las 4»), una hora que ya pasó hoy,
 «mañana» dicho de madrugada y algo parecido a lo que ya estaba apuntado. Aquí el código decide lo razonable, lo guarda y
 deja una frase corta para que Aurora diga qué entendió; si se equivocó, Jean lo corrige con una frase («no, de madrugada»).

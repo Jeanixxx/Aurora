@@ -7,7 +7,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 
 /**
- * 0.28: atajos al mantener presionado el ícono de Aurora: «Háblale» (abre escuchando), «Escríbele» (abre con el teclado)
+ * 0.29: atajos al mantener presionado el ícono de Aurora: «Háblale» (abre escuchando), «Escríbele» (abre con el teclado)
  * y «Compras» (la lista). Se publican al abrir la app; no piden permisos. Cada uno también se puede arrastrar a la
  * pantalla de inicio como un ícono propio.
  */
