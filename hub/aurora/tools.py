@@ -11,7 +11,8 @@ from .learning import check_fact
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 from .similar import parecidos, suena_a_tarea
-from .when import fecha, manana_dudoso, momento, ya_paso
+from .supuestos import decidir_hora, dijo_temprano
+from .when import fecha, manana_dudoso, momento
 
 REPEATS = {"daily": "cada día", "weekdays": "entre semana", "weekly": "cada semana", "biweekly": "cada 2 semanas",
            "monthly": "cada mes"}
@@ -60,34 +61,13 @@ def naive(iso: str) -> datetime:
     return datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
-# «a las 4» casi nunca es de madrugada: entre las 0 y las 5 el código exige que el usuario lo haya dicho o confirmado
+# «a las 4» casi nunca es de madrugada: entre las 0 y las 5 cuenta si el usuario lo dijo o lo confirmó (0.29: si no, el
+# código entiende la tarde y lo dice; ver supuestos.py)
 EARLY_HOURS = range(0, 6)
-_EARLY_SAID = re.compile(r"madrugada|de la mañana|en la mañana|por la mañana|temprano|\ba\.?\s?m\b|\b(0|00):\d\d", re.IGNORECASE)
 
 
 def early_ok(when: datetime, heard: str, confirmed: bool) -> bool:
-    return when.hour not in EARLY_HOURS or confirmed or bool(_EARLY_SAID.search(heard or ""))
-
-
-EARLY_ASK = ("NO guardado: la hora es de madrugada ({h}) y el usuario no dijo «de la mañana» ni «madrugada». "
-             "Pregúntale: «Señor, ¿a las {h12} de la madrugada o de la tarde/noche?». Si confirma la madrugada, vuelve a llamarla "
-             "con confirmado_madrugada=true; si no, usa la hora de la tarde o noche.")
-
-
-def _early_ask(when: datetime) -> str:
-    return EARLY_ASK.format(h=f"{when:%H:%M}", h12=f"{when.hour or 12}:{when:%M}")
-
-
-# 0.27: lo que el código revisa antes de guardar algo con fecha (el modelo no puede saltárselo)
-def _past_ask(when: datetime, now: datetime) -> str:
-    return (f"NO guardado: esa hora ya pasó (era el {momento(when)} y ahora es el {momento(now)}). Pregúntale si es para mañana "
-            "a esa hora o para otra hora; no lo guardes hasta que lo diga.")
-
-
-def _day_ask(now: datetime) -> str:
-    today, tomorrow = now.date(), now.date() + timedelta(days=1)
-    return (f"NO guardado: es de madrugada y el usuario dijo «mañana». Pregúntale: «¿Para hoy {fecha(today)} o para el "
-            f"{fecha(tomorrow)}?». Vuelve a llamar con la fecha que diga y confirmado_dia=true.")
+    return when.hour not in EARLY_HOURS or confirmed or dijo_temprano(heard)
 
 
 def _says(item: dict) -> str:
@@ -96,16 +76,27 @@ def _says(item: dict) -> str:
     return f"{describir(item)}, #{item['id']}"
 
 
-def _twin(store, text: str) -> dict | None:
-    """Una cosa abierta (pendiente o recordatorio) que parece la misma que [text]."""
-    return next((i for i in store.open_items() if parecidos(i["text"], text)), None)
+def _twins(store, text: str) -> list[dict]:
+    """Las cosas abiertas (pendientes o recordatorios) que parecen la misma que [text]."""
+    return [i for i in store.open_items() if parecidos(i["text"], text)]
 
 
-def _twin_ask(item: dict) -> str:
-    how = (f"ponle día y hora a ese pendiente con reprogramar_pendiente (id {item['id']})" if item["kind"] == "task"
-           else f"cámbialo con edit_reminder (id {item['id']})")
-    return (f"NO guardado: ya existe {_says(item)}. Pregúntale si es lo mismo. Si lo es, no crees otro: {how}. "
-            "Si es otra cosa, vuelve a llamar con es_otra=true.")
+# 0.29: lo parecido ya no se pregunta (Jean pidió pocas preguntas). El código decide y Aurora lo dice en una frase:
+# - lo mismo a la misma hora (o un pendiente sin fecha otra vez): no se duplica;
+# - un pendiente sin fecha y ahora con hora: se le pone esa hora al pendiente (suena igual que un recordatorio);
+# - lo mismo a otra hora (la pastilla de las 8 y la de las 20): se guarda; si eran lo mismo, sale en Repetidos.
+def _same_when(item: dict, when: str | None) -> bool:
+    return (item.get("when") or None) == (when or None)
+
+
+def _ya_lo_tenias(item: dict) -> str:
+    return (f"Ya lo tenías: {_says(item)}. No hice otro. Díselo al usuario en una frase, sin preguntar; "
+            "si él aclara que es otra cosa, vuelve a llamar con es_otra=true.")
+
+
+def _dicho(texto: str, aviso: str) -> str:
+    """La confirmación con lo que el código supuso, para que Aurora lo diga sin preguntar."""
+    return texto + (f" Dile también, en pocas palabras, que {aviso} (si no era así, que te lo diga)." if aviso else "")
 
 
 def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
@@ -138,21 +129,26 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
             return _bad_repeat(repeat)
         if not text.strip():
             return "Falta de qué es el recordatorio. Pregúntale al usuario qué debe recordarle."
-        when, moment = naive(due_iso), now()
-        if not early_ok(when, heard(), bool(confirmado_madrugada)):
-            return _early_ask(when)
-        if repeat is None and ya_paso(when, moment):
-            return _past_ask(when, moment)
-        if not confirmado_dia and manana_dudoso(when.date(), heard(), moment):
-            return _day_ask(moment)
-        twin = None if es_otra else _twin(sched.store, text)
-        if twin is not None:
-            return _twin_ask(twin)
+        # 0.29: lo dudoso (madrugada, hora pasada, «mañana» de madrugada) se decide aquí y se dice; ya no se pregunta
+        h = decidir_hora(naive(due_iso), "" if confirmado_dia else heard(), now(),
+                         confirmado_madrugada=bool(confirmado_madrugada), se_repite=repeat is not None)
+        when = h.when
+        stamp = when.isoformat(timespec="minutes")
+        if not es_otra:
+            twins = _twins(sched.store, text)
+            same = next((t for t in twins if _same_when(t, stamp)), None)
+            if same is not None:
+                return _ya_lo_tenias(same)
+            loose = next((t for t in twins if t["kind"] == "task" and not t.get("when")), None)
+            if loose is not None and repeat is None:
+                sched.store.schedule_task(loose["id"], when.date().isoformat(), f"{when:%H:%M}")
+                return _dicho(f"No hice otro: le puse día y hora a tu pendiente «{loose['text'][:80]}» (#{loose['id']}): "
+                              f"el {momento(when)}, y sonará. Dile al usuario ese día y hora tal cual.", h.aviso)
         rid = sched.schedule(text, when, repeat)
         saved = sched.get(rid)
         every = f", se repite {REPEATS[repeat.split(':')[0]]}" if repeat else ""
-        return (f"Recordatorio #{rid} guardado para el {momento(saved.due if saved else when)}{every}. "
-                "Dile al usuario ese día y hora tal cual.")
+        return _dicho(f"Recordatorio #{rid} guardado para el {momento(saved.due if saved else when)}{every}. "
+                      "Dile al usuario ese día y hora tal cual.", h.aviso)
 
     def edit_reminder(id: int, text: str = "", due_iso: str = "", repeat: str = "", confirmado_madrugada: bool = False,
                       confirmado_dia: bool = False) -> str:
@@ -161,18 +157,15 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
         old, moment = sched.get(int(id)), now()
         if old is None:
             return f"No hay un recordatorio pendiente #{id}. Usa list_reminders para ver los números."
+        aviso, when = "", None
         if due_iso:
-            when = naive(due_iso)
-            if not early_ok(when, heard(), bool(confirmado_madrugada)):
-                return _early_ask(when)
             rule = old.repeat if not repeat else None if repeat == "none" else repeat
-            if rule is None and ya_paso(when, moment):
-                return _past_ask(when, moment)
-            if not confirmado_dia and manana_dudoso(when.date(), heard(), moment):
-                return _day_ask(moment)
-        sched.edit(int(id), text.strip() or None, naive(due_iso) if due_iso else None, repeat or None)
+            h = decidir_hora(naive(due_iso), "" if confirmado_dia else heard(), moment,
+                             confirmado_madrugada=bool(confirmado_madrugada), se_repite=rule is not None)
+            when, aviso = h.when, h.aviso
+        sched.edit(int(id), text.strip() or None, when, repeat or None)
         r = sched.get(int(id))
-        return f"Cambiado: #{r.id} «{r.text}» para el {momento(r.due)}. Dile al usuario ese día y hora tal cual."
+        return _dicho(f"Cambiado: #{r.id} «{r.text}» para el {momento(r.due)}. Dile al usuario ese día y hora tal cual.", aviso)
 
     def delete_reminders(ids: list) -> str:
         # 0.27: también uno ya hecho (antes solo pendientes o vencidos: «no lo encuentro» aunque se viera tachado)
@@ -286,24 +279,26 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
     from .store import ORIGENES, Limit   # aquí para no cruzar importaciones al cargar
     by_id = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
 
-    def _when(dia: str, hora: str, confirmed: bool, day_ok: bool = False) -> tuple[str | None, str | None, str | None]:
-        """(día, hora, problema). El problema es un texto para el modelo; si lo hay, no se guarda nada."""
+    def _when(dia: str, hora: str, confirmed: bool, day_ok: bool = False) -> tuple[str | None, str | None, str | None, str]:
+        """(día, hora, problema, aviso). El problema es un texto para el modelo; si lo hay, no se guarda nada. El aviso (0.29)
+        dice lo que el código supuso (madrugada, hora pasada, «mañana» de madrugada) para que Aurora lo diga sin preguntar."""
         day = _day(dia)
-        if dia and day is None:
-            return None, None, "El día va como AAAA-MM-DD. No guardé nada."
         time = _hour(hora) if hora else None
         if hora and time is None:
-            return None, None, "La hora va como HH:MM. No guardé nada."
+            return None, None, "La hora va como HH:MM. No guardé nada.", ""
         if time and not day:
-            return None, None, "Para ponerle hora, dime también el día (dia). No guardé nada."
+            return None, None, "Para ponerle hora, dime también el día (dia). No guardé nada.", ""
+        if dia and day is None:
+            return None, None, "El día va como AAAA-MM-DD. No guardé nada.", ""
         moment = now()
-        if time and not early_ok(datetime.fromisoformat(f"{day}T{time}"), heard(), confirmed):
-            return None, None, _early_ask(datetime.fromisoformat(f"{day}T{time}"))
-        if time and ya_paso(datetime.fromisoformat(f"{day}T{time}"), moment):
-            return None, None, _past_ask(datetime.fromisoformat(f"{day}T{time}"), moment)
+        if time:
+            h = decidir_hora(datetime.fromisoformat(f"{day}T{time}"), "" if day_ok else heard(), moment,
+                             confirmado_madrugada=confirmed)
+            return h.when.date().isoformat(), f"{h.when:%H:%M}", None, h.aviso
         if day and not day_ok and manana_dudoso(datetime.fromisoformat(day).date(), heard(), moment):
-            return None, None, _day_ask(moment)
-        return day, time, None
+            today = moment.date()
+            return today.isoformat(), None, None, f"entendí hoy {fecha(today)}, después de dormir"
+        return day, time, None, ""
 
     def _said(day: str | None, time: str | None) -> str:
         if not day:
@@ -314,31 +309,39 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
                  es_otra: bool = False, lista: str = "", tienda: str = "") -> str:
         if not text.strip():
             return "No entendí el pendiente; pregúntale cuál es."
-        day, time, problem = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
+        day, time, problem, aviso = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
         if problem:
             return problem
-        twin = None if es_otra else _twin(store, text)
-        if twin is not None:
-            return _twin_ask(twin)
+        stamp = (f"{day}T{time}" if time else day) if day else None
+        if not es_otra:
+            twins = _twins(store, text)
+            same = next((t for t in twins if _same_when(t, stamp) or not stamp), None)
+            if same is not None:
+                return _ya_lo_tenias(same)
+            loose = next((t for t in twins if t["kind"] == "task" and not t.get("when")), None)
+            if loose is not None:
+                store.schedule_task(loose["id"], day, time)
+                return _dicho(f"No hice otro: le puse fecha a tu pendiente «{loose['text'][:80]}» (#{loose['id']}), "
+                              f"{_said(day, time)}. Dile al usuario ese día tal cual.", aviso)
         lst = "compras" if (lista or "").strip().lower() == "compras" else None
         if lst:
             # 0.28: la cantidad se separa del nombre y el pasillo se pone solo (lo decide el código)
             name, qty, aisle = compras.alta(store, text.strip()[:300])
             tid = store.add_task(name, day, time, list=lst, qty=qty, aisle=aisle, tienda=compras.tienda(tienda))
             extra = f" ({qty})" if qty else ""
-            return (f"Lo puse en tu lista de compras (#{tid}): {name}{extra}, en {aisle}" + (f", para {tienda.strip()}" if tienda.strip() else "")
-                    + (f", {_said(day, time)}" if day else "") + ".")
+            return _dicho(f"Lo puse en tu lista de compras (#{tid}): {name}{extra}, en {aisle}" + (f", para {tienda.strip()}" if tienda.strip() else "")
+                          + (f", {_said(day, time)}" if day else "") + ".", aviso)
         tid = store.add_task(text.strip()[:300], day, time)
-        return f"Lo puse en tus pendientes (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual."
+        return _dicho(f"Lo puse en tus pendientes (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual.", aviso)
 
     def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False) -> str:
         if store.task_item(int(id)) is None:
             return f"No hay un pendiente #{id}. Usa list_tasks para ver los números."
-        day, time, problem = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
+        day, time, problem, aviso = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
         if problem:
             return problem
         store.schedule_task(int(id), day, time)
-        return f"Listo: #{id} quedó {_said(day, time)}. Dile al usuario ese día tal cual."
+        return _dicho(f"Listo: #{id} quedó {_said(day, time)}. Dile al usuario ese día tal cual.", aviso)
 
     def top_task(id: int, quitar: bool = False) -> str:
         try:
@@ -547,10 +550,20 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
         return " ".join(out)
 
     def add_note(text: str, es_nota: bool = False) -> str:
-        # 0.27: «comprar espuma» dicho como nota acababa en Notas y nunca en Pendientes; se pregunta antes
+        # 0.27: «comprar espuma» dicho como nota acababa en Notas y nunca en Pendientes. 0.29: ya no se pregunta: lo que
+        # suena a algo por hacer va a Pendientes (o a Compras si empieza con «comprar») y Aurora dice dónde quedó
         if not es_nota and suena_a_tarea(text):
-            return (f"NO anotada todavía: «{text.strip()[:120]}» suena a algo por hacer. Pregúntale si lo pone como pendiente "
-                    "(add_task; lista=compras si es una compra) o si de verdad es una nota; si es nota, vuelve a llamar con es_nota=true.")
+            said = text.strip()[:300]
+            buy = re.match(r"\s*(comprar|compra)\s+(.+)", said, re.IGNORECASE)
+            if buy:
+                name, qty, aisle = compras.alta(store, buy.group(2).strip())
+                tid = store.add_task(name, None, None, list="compras", qty=qty, aisle=aisle)
+                return (f"Lo puse en tu lista de compras (#{tid}): {name}" + (f" ({qty})" if qty else "") + f", en {aisle}. "
+                        "Dile al usuario que quedó en Compras porque es algo por comprar; si de verdad quería una nota, "
+                        "que te lo diga y llamas otra vez a add_note con es_nota=true. No preguntes.")
+            tid = store.add_task(said)
+            return (f"Lo puse en tus pendientes (#{tid}), sin fecha. Dile al usuario que quedó en Pendientes porque es algo "
+                    "por hacer; si de verdad quería una nota, que te lo diga y llamas otra vez a add_note con es_nota=true. No preguntes.")
         store.add_note(text)
         return "Anoté eso."
 

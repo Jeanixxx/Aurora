@@ -47,6 +47,30 @@ android {
     kotlinOptions { jvmTarget = "17" }
     // capturas de pantalla (docs/capturas.md): Robolectric necesita los recursos de la app en las pruebas
     testOptions { unitTests { isIncludeAndroidResources = true } }
+    packaging {
+        jniLibs {
+            // 0.28: el oído propio (sherpa-onnx) solo en teléfonos de 64 bits como el Motorola; sin las bibliotecas que no usa
+            // su puente con Kotlin (c-api, cxx-api). Comprimidas dentro del APK: se descarga menos y Android las saca al instalar.
+            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so",
+                               "lib/armeabi-v7a/libsherpa-onnx-jni.so", "lib/armeabi-v7a/libonnxruntime.so")
+            useLegacyPackaging = true
+        }
+    }
+}
+
+// 0.28: sherpa-onnx (Silero VAD + Whisper para el oído propio). No está en Maven Central: se baja una vez el AAR que
+// publica el proyecto en GitHub (licencia Apache 2.0), se revisa su huella SHA-256 y queda en app/libs (fuera de git).
+val sherpaVersion = "2.0.4"
+val sherpaSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+val sherpaAar = file("libs/sherpa-onnx-$sherpaVersion.aar")
+fun sha256(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+if (!sherpaAar.exists() || sha256(sherpaAar) != sherpaSha256) {
+    sherpaAar.parentFile.mkdirs()
+    val part = File(sherpaAar.path + ".part")
+    java.net.URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar")
+        .toURL().openStream().use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+    check(sha256(part) == sherpaSha256) { "sherpa-onnx-$sherpaVersion.aar no tiene la huella esperada" }
+    part.renameTo(sherpaAar)
 }
 
 // Las capturas (paquete «capturas» de las pruebas) dibujan cada ventana con Android real en la JVM. Son lentas, así que
@@ -74,6 +98,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     implementation("ai.picovoice:porcupine-android:4.0.2")
     implementation("com.alphacephei:vosk-android:0.3.75")
+    implementation(files(sherpaAar))   // 0.28: oído propio (ver arriba)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")   // solo para las capturas (-Pcapturas)   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real

@@ -7,6 +7,9 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -23,7 +26,15 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         textSize = 16f
         background = null
         maxLines = 4
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        // 0.28: la tecla Enter del teclado dice «Enviar» y envía (antes hacía un renglón nuevo y había que alcanzar la flecha);
+        // el texto largo se sigue viendo en varias líneas
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_ACTION_SEND
+        setHorizontallyScrolling(false)
+        setOnEditorActionListener { _, action, ev ->
+            val enter = ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN
+            if (action == EditorInfo.IME_ACTION_SEND || enter) { send(); true } else false
+        }
         setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10))
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
@@ -97,6 +108,15 @@ class Composer(ctx: Context, private val ui: Ui, private val onSend: (String) ->
         input.setText(text)
         input.setSelection(text.length)
         input.requestFocus()
+    }
+
+    /** 0.28: listo para escribir (atajo «Escríbele»): el cursor en el campo y el teclado arriba. */
+    fun focusAndType() {
+        input.requestFocus()
+        input.post {
+            (input.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     fun setListening(on: Boolean) {

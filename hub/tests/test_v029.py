@@ -120,7 +120,8 @@ def test_a_note_that_is_a_purchase_goes_to_the_shopping_list(tmp_path):
     store, _, _, tools = world(tmp_path)
     out = tool(tools, "add_note")(text="comprar espuma para el colchón")
     assert store.note_items() == [] and "?" not in out
-    assert [t for t in store.tasks() if t.get("list") == "compras"]
+    (tid, name), = store.tasks()
+    assert store.task_item(tid)["list"] == "compras" and "espuma" in name
 
 
 def test_a_note_that_is_a_chore_goes_to_pending(tmp_path):

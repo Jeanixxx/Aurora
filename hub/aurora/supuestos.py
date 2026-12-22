@@ -10,8 +10,12 @@ se sabe cuál es. Sin Android ni base de datos: se prueba sola.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from .similar import palabras
+from .when import fecha, manana_dudoso, ya_paso
 
 
 @dataclass(frozen=True)
@@ -30,9 +34,38 @@ def decidir_hora(when: datetime, heard: str, now: datetime, *, confirmado_madrug
       si no, mañana a esa hora.
     - «Mañana» dicho de madrugada (0:00 a 4:59): hoy, después de dormir.
     """
-    raise NotImplementedError
+    avisos = []
+    # «mañana» de madrugada: casi siempre es hoy, después de dormir
+    if manana_dudoso(when.date(), heard, now):
+        when -= timedelta(days=1)
+        avisos.append(f"entendí hoy {fecha(when.date())}, después de dormir")
+    # «a las 4» casi nunca es de madrugada
+    if when.hour < 6 and not confirmado_madrugada and not dijo_temprano(heard):
+        when += timedelta(hours=12)
+        avisos.append("entendí a las 12 del día" if when.hour == 12 else f"entendí a las {when.hour - 12} de la tarde")
+    # de una sola vez y ya pasó: la de la tarde si todavía no llega; si no, mañana
+    if not se_repite and ya_paso(when, now):
+        tarde = when + timedelta(hours=12)
+        if when.hour < 12 and tarde.date() == when.date() and not ya_paso(tarde, now) and not dijo_temprano(heard):
+            when = tarde
+            avisos.append(f"entendí a las {when.hour - 12} de la {'noche' if when.hour >= 19 else 'tarde'}, porque las {when.hour - 12} de la mañana ya pasaron")
+        else:
+            while ya_paso(when, now):
+                when += timedelta(days=1)
+            avisos.append(f"esa hora ya había pasado hoy, así que lo dejé para mañana {fecha(when.date())}" if when.date() == now.date() + timedelta(days=1)
+                          else f"esa hora ya había pasado, así que lo dejé para el {fecha(when.date())}")
+    return Hora(when, "; ".join(avisos))
+
+
+def dijo_temprano(heard: str) -> bool:
+    """La persona dijo que sí era temprano: «madrugada», «de la mañana», «temprano», «am», «0:30»."""
+    return bool(_DIJO_TEMPRANO.search(heard or ""))
+
+
+_DIJO_TEMPRANO = re.compile(r"madrugada|de la mañana|en la mañana|por la mañana|temprano|\ba\.?\s?m\b|\b(0|00):\d\d", re.IGNORECASE)
 
 
 def mismo_texto(a: str, b: str) -> bool:
     """Las dos frases dicen exactamente lo mismo (sin acentos, mayúsculas, signos ni palabras de relleno)."""
-    raise NotImplementedError
+    a_, b_ = palabras(a), palabras(b)
+    return bool(a_) and a_ == b_

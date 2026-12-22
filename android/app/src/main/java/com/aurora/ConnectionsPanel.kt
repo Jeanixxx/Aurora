@@ -109,6 +109,17 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         carToggle,
     )
 
+    // 0.28: el oído propio (Silero VAD + Whisper) para escuchar sin internet
+    private val earModeButton: TextView = ui.button(EarRoute.label(AuroraEars.mode(act)), Palette.lilac) {
+        AuroraEars.setMode(act, EarRoute.next(AuroraEars.mode(act)))
+        refreshEar()
+    }
+    private val earForm = form(
+        false,
+        ui.button("Descargar el oído sin internet (160 MB, mejor con Wi-Fi)", Palette.rose) { downloadEar() },
+        earModeButton,
+    )
+
     private fun form(visible: Boolean, vararg views: View) = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
         this.visibility = if (visible) View.VISIBLE else View.GONE
@@ -132,6 +143,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         toggleForm(voiceForm)
     }
     private val wakeRow = row(Glyph.MIC, "Palabra «Aurora»") { toggleForm(wakeForm) }
+    private val earRow = row(Glyph.MIC, "Oído sin internet") { toggleForm(earForm); refreshEar() }
     private val overlayRow = row(Glyph.NETWORK, "Abrir apps con la pantalla apagada") {
         runCatching {
             act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.packageName)))
@@ -337,6 +349,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(micRow.root)
         addView(voiceRow.root); addView(voiceForm)
         addView(wakeRow.root); addView(wakeForm)
+        addView(earRow.root); addView(earForm)
         addView(overlayRow.root)
         addView(abacoRow.root)
         addView(eurekaRow.root)
@@ -416,6 +429,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         paintToggles()
         if (priorityBox.visibility == View.VISIBLE) refreshPriority()
         refreshWake()
+        refreshEar()
         refreshVoice()
         refreshAbaco()
         refreshEureka()
@@ -545,6 +559,33 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
             else -> setRow(wakeRow, DotState.WARN, "Apagada. Tócala para encenderla")
         }
         carToggle.text = if (CarVoiceService.running) "Apagar modo coche" else "Encender modo coche"
+    }
+
+    /** 0.28: estado del oído propio: descargado o no, avance de la descarga y qué oído se usa. */
+    private fun refreshEar() {
+        earModeButton.text = "Usar: " + EarRoute.label(AuroraEars.mode(act))
+        when {
+            OwnEarModel.downloading -> setRow(earRow, DotState.CHECKING, "Descargando… ${OwnEarModel.progress} %")
+            OwnEarModel.progress == -2 -> setRow(earRow, DotState.WARN, OwnEarModel.lastError)
+            OwnEarModel.ready(act) -> setRow(earRow, DotState.ON, when (AuroraEars.mode(act)) {
+                EarMode.AUTO -> "Listo: sin internet te entiende Whisper, en el teléfono"
+                EarMode.OWN -> "Listo: siempre te entiende Whisper, en el teléfono"
+                EarMode.GOOGLE -> "Descargado, pero elegiste siempre Google"
+            })
+            else -> setRow(earRow, DotState.WARN, "Sin descargar: sin internet se usa el del teléfono")
+        }
+    }
+
+    private fun downloadEar() {
+        if (OwnEarModel.ready(act) || OwnEarModel.downloading) { refreshEar(); return }
+        OwnEarModel.download(act.applicationContext)
+        fun tick() {
+            act.runOnUiThread {
+                refreshEar()
+                if (OwnEarModel.downloading) earRow.root.postDelayed({ tick() }, 700)
+            }
+        }
+        tick()
     }
 
     /** Baja el modelo de Vosk y refresca el estado mientras avanza. */

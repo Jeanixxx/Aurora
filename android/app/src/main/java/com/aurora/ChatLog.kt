@@ -177,6 +177,62 @@ class ChatLog(private val ctx: Context, private val ui: Ui) {
     }
 
     /**
+     * 0.28: lo que Aurora anotó, a la vista, debajo de su respuesta: una tarjeta por cosa con su tipo (con el color de la
+     * Agenda), el texto y su día y hora. Tocar una la abre en la Agenda.
+     */
+    fun addReceipt(lines: List<ReceiptLine>, onOpen: (ReceiptLine) -> Unit) {
+        if (lines.isEmpty()) return
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10))
+            alpha = 0f
+            translationY = ui.dp(6).toFloat()
+        }
+        for (l in lines) {
+            val accent = l.tone?.let { when (it) { Tone.OVERDUE -> Palette.rose; Tone.REMINDER -> Palette.lilac; Tone.TASK -> Palette.mint; Tone.EVENT -> Palette.peach } } ?: Palette.peach
+            val bar = View(ctx).apply {
+                background = ui.fill(accent, 2)
+                layoutParams = LinearLayout.LayoutParams(ui.dp(4), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = ui.dp(12) }
+            }
+            val top = TextView(ctx).apply {
+                text = "${l.verb} · ${l.kind}" + (l.whenText?.let { " · $it" } ?: "")
+                textSize = 12f
+                setTextColor(Palette.mist)
+            }
+            val title = TextView(ctx).apply {
+                text = l.title
+                textSize = 16f
+                setTextColor(Palette.ink)
+                typeface = ui.medium
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val text = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(top)
+                addView(title)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            box.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = ui.card(14)
+                setPadding(ui.dp(12), ui.dp(10), ui.dp(14), ui.dp(10))
+                minimumHeight = ui.dp(48)
+                contentDescription = Receipt.spoken(l)
+                addView(bar)
+                addView(text)
+                setOnClickListener { onOpen(l) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = ui.dp(6) }
+            })
+        }
+        column.addView(box)
+        box.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(Motion.ease).start()
+        followIfNear()
+    }
+
+    /**
      * 0.25: la respuesta en vivo. El hub manda frase por frase (/utterance/stream) y cada una aparece en cuanto Claude la
      * escribe: lo ya dicho en tinta y la frase nueva en el lila de texto. Al cerrar, [endLive] deja el texto final completo.
      */

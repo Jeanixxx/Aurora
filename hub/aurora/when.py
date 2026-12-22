@@ -27,8 +27,8 @@ def reloj(now: datetime, zona: str) -> str:
     line = (f"hoy es {fecha(today)} de {today.year} y son las {now.hour}:{now.minute:02d} (zona {zona}); "
             f"mañana es {fecha(tomorrow)}.")
     if now.hour < MADRUGADA_HASTA:
-        line += (f" Es de madrugada: si el usuario dice «mañana» puede querer decir hoy {fecha(today)} (después de dormir) "
-                 f"o {fecha(tomorrow)}; si no queda claro, pregunta cuál.")
+        line += (f" Es de madrugada: si el usuario dice «mañana» casi siempre quiere decir hoy {fecha(today)} (después de dormir); "
+                 f"úsalo así y dilo, sin preguntar (si dice el {fecha(tomorrow)}, es ese).")
     return line
 
 

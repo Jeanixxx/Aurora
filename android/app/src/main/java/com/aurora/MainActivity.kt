@@ -169,6 +169,12 @@ class MainActivity : Activity() {
             if (show != null && !asksYesNo) showWindow(show, stay = json.optBoolean("stay", false), cmd = ui)
             else if (show != null || (ui != null && ui.ops.isNotEmpty())) { AgendaStore.refresh(); todayPage.refresh() }
             Conversation.add(Conversation.Msg(false, reply, r.ok)); rendered = Conversation.total()
+            // 0.28: lo que se anotó en este turno, a la vista y con su día, con los datos ya al día
+            ui?.ops?.takeIf { it.isNotEmpty() }?.let { ops ->
+                AgendaStore.refresh {
+                    if (!isDestroyed) chat.addReceipt(Receipt.lines(ops, AgendaStore.state, AgendaStore.today())) { line -> openReceipt(line) }
+                }
+            }
             if (speak) {
                 // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
                 AuroraVoice.say(reply) { if (awaiting && !listening && !isDestroyed && visible) listen() }
@@ -176,6 +182,13 @@ class MainActivity : Activity() {
             if (asksYesNo) confirm.show()
             refreshOrb()
         }
+    }
+
+    /** 0.28: tocar una tarjeta de lo anotado la abre en su pestaña de la Agenda. */
+    private fun openReceipt(line: ReceiptLine) {
+        val tab = when { line.key.startsWith("r") -> "reminders"; line.key.startsWith("n") -> "notes"; line.kind == "Compra" -> "compras"; else -> "tasks" }
+        agenda.apply(null, tab)
+        pager.goTo(AGENDA)
     }
 
     /**
@@ -268,6 +281,9 @@ class MainActivity : Activity() {
         subtitle = TextView(this).apply { text = "Lista"; textSize = 13f; setTextColor(Palette.mist) }
         headerOrb = AuroraOrb(this).apply {
             visibility = View.INVISIBLE
+            // 0.28: tocar la esfera es hablarle (o dejar de escuchar), desde cualquier ventana
+            contentDescription = "Hablarle a Aurora"
+            setOnClickListener { if (pager.index != CHAT) pager.goTo(CHAT); listen() }
             layoutParams = LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)).apply { rightMargin = ui.dp(6) }
         }
         val titleBox = LinearLayout(this).apply {
@@ -309,6 +325,8 @@ class MainActivity : Activity() {
         chat = ChatLog(this, ui)
         stage = WelcomeStage(this, ui) { text, sendNow -> if (sendNow) send(text, false) else composer.prefill(text) }
         chat.column.addView(stage.view)
+        stage.orb.setOnClickListener { listen() }   // 0.28: tocar la esfera grande también es hablarle
+        stage.orb.contentDescription = "Hablarle a Aurora"
         composer = Composer(this, ui, onSend = { send(it, false) }, onMic = { listen() })
 
         todayPage = TodayPage(this, ui)
@@ -390,6 +408,16 @@ class MainActivity : Activity() {
         // solo al abrir la app, no al girar la pantalla; si la llamaste con el botón, directo a escucharte
         if (savedInstanceState == null && !assisted) Splash(this, ui).play(root)
         if (savedInstanceState == null && assisted) answerAssist(intent)
+        if (savedInstanceState == null) openShortcut(intent)
+        QuickStart.publish(this)
+    }
+
+    /** 0.28: los atajos del ícono («Escríbele», «Compras»); «Háblale» va por answerAssist. */
+    private fun openShortcut(i: Intent?) {
+        when {
+            i?.getBooleanExtra(QuickStart.EXTRA_TYPE, false) == true -> { pager.goTo(CHAT, smooth = false); composer.focusAndType() }
+            i?.getStringExtra(QuickStart.EXTRA_OPEN) == "compras" -> { agenda.apply(null, "compras"); pager.goTo(AGENDA, smooth = false) }
+        }
     }
 
     /**
@@ -427,7 +455,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (isAssist(intent)) answerAssist(intent)
+        if (isAssist(intent)) answerAssist(intent) else openShortcut(intent)
     }
 
     // ---------------------------------------------------------------- voz

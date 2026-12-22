@@ -119,13 +119,11 @@ def test_the_tool_rejects_unknown_views(tmp_path):
     assert show("calendario", vista="semana").startswith("Listo")
 
 
-def test_task_with_time_by_voice_asks_for_early_hours(tmp_path):
-    c, store = world(tmp_path, tool("add_task", text="cinta", dia=DAY, hora="3:00"), text("¿De la madrugada?"),
-                     tool("add_task", text="cinta", dia=DAY, hora="15:30"), text("Listo."))
+def test_task_with_an_unsaid_early_hour_is_saved_in_the_afternoon(tmp_path):
+    # 0.29: ya no se pregunta «¿de la madrugada?»: «a las 3» se guarda a las 15:00 y Aurora lo dice
+    c, store = world(tmp_path, tool("add_task", text="cinta", dia=DAY, hora="3:00"), text("Listo, a las 3 de la tarde."))
     c.post("/utterance", json={"text": "pendiente a las 3"})
-    assert store.tasks() == []
-    c.post("/utterance", json={"text": "de la tarde"})
-    assert store.task_item(1)["time"] == "15:30"
+    assert store.task_item(1)["time"] == "15:00"
 
 
 def test_tool_add_note_returns_and_records_the_id(tmp_path):

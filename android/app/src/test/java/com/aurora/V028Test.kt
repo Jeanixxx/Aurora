@@ -63,7 +63,7 @@ class V028Test {
         assertEquals(UtteranceGate.Step.SPEAKING, run(g, false to 900))   // una pausa para pensar no corta
         assertEquals(UtteranceGate.Step.SPEAKING, run(g, true to 800))
         assertEquals(UtteranceGate.Step.ENDED, run(g, false to 1300))
-        assertTrue(g.spokenMs in 3400..3700)
+        assertTrue(g.spokenMs in 3100..3400)   // el silencio del final no cuenta
     }
 
     @Test fun aClickIsNotSpeech() {
@@ -131,7 +131,7 @@ class V028Test {
     @Test fun whenTextLooksLikeTheAgenda() {
         assertNull(Receipt.whenText(Item(2, Item.Kind.TASK, "x"), today))
         assertEquals("Hoy", Receipt.whenText(Item(2, Item.Kind.TASK, "x", today), today))
-        assertEquals("vie 26 dic · 11:00", Receipt.whenText(Item(2, Item.Kind.REMINDER, "x", "2026-12-26", "11:00"), today))
+        assertEquals("vie 25 dic · 11:00", Receipt.whenText(Item(2, Item.Kind.REMINDER, "x", "2026-12-25", "11:00"), today))
     }
 
     @Test fun receiptsReadWellAloud() {

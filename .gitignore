@@ -12,3 +12,6 @@ hub/.env
 .venv/
 *.log
 *.log.*
+
+# 0.28: el AAR de sherpa-onnx lo baja Gradle (android/app/build.gradle.kts)
+android/app/libs/

@@ -73,14 +73,15 @@ def test_early_hours_need_the_user_to_say_so():
     assert early_ok(datetime(2026, 12, 19, 16, 0), "a las 4", False)
 
 
-def test_set_reminder_refuses_an_unconfirmed_early_hour(tmp_path):
+def test_set_reminder_turns_an_unconfirmed_early_hour_into_the_afternoon(tmp_path):
     store, sched, _ = _sched(tmp_path)
     said = ["recuérdame a las 4 ir por las placas"]
     tools = {t.name: t for t in build_tools(sched, None, None, ReplyGate(lambda c, t: None), heard=lambda: said[0])}
     out = tools["set_reminder"].fn(text="ir por las placas", due_iso="2027-12-19T04:00")
-    assert out.startswith("NO guardado") and store.pending_reminders() == []
+    assert out.startswith("Recordatorio #") and "tarde" in out and store.pending_reminders()[0].due.hour == 16
     said[0] = "de la madrugada"
-    assert tools["set_reminder"].fn(text="ir por las placas", due_iso="2027-12-19T04:00").startswith("Recordatorio #")
+    assert tools["set_reminder"].fn(text="otra cosa", due_iso="2027-12-20T04:00").startswith("Recordatorio #")
+    assert sorted(r.due.hour for r in store.pending_reminders()) == [4, 16]
 
 
 # ------------------------------------------------------------------ tablero

@@ -15,9 +15,31 @@ class UtteranceGate(
 ) {
     enum class Step { WAITING, SPEAKING, ENDED, NOTHING }
 
-    /** Lo que pasó al recibir otra ventana de [ms] milisegundos. Después de ENDED o NOTHING ya no cambia. */
-    fun feed(speech: Boolean, ms: Int): Step = TODO()
+    private var step = Step.WAITING
+    private var waited = 0      // antes de empezar: cuánto llevo esperando
+    private var run = 0         // voz seguida antes de contar como «empezaste» (un golpe o un clic no es voz)
+    private var spoken = 0      // desde la primera voz de verdad
+    private var silence = 0     // silencio seguido después de empezar
 
-    /** Cuánto llevas hablando (ms), desde la primera voz. */
-    val spokenMs: Int get() = TODO()
+    /** Lo que pasó al recibir otra ventana de [ms] milisegundos. Después de ENDED o NOTHING ya no cambia. */
+    fun feed(speech: Boolean, ms: Int): Step {
+        when (step) {
+            Step.ENDED, Step.NOTHING -> return step
+            Step.WAITING -> {
+                waited += ms
+                run = if (speech) run + ms else 0
+                if (run >= minSpeechMs) { step = Step.SPEAKING; spoken = run; silence = 0 }
+                else if (waited >= startTimeoutMs) step = Step.NOTHING
+            }
+            Step.SPEAKING -> {
+                spoken += ms
+                silence = if (speech) 0 else silence + ms
+                if (silence >= endSilenceMs || spoken >= maxSpeechMs) step = Step.ENDED
+            }
+        }
+        return step
+    }
+
+    /** Cuánto llevas hablando (ms), desde la primera voz y sin el silencio del final. */
+    val spokenMs: Int get() = spoken - silence
 }

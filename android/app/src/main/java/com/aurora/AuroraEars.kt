@@ -16,6 +16,8 @@ import android.speech.SpeechRecognizer
  * El único oído de Aurora. La pantalla y el modo coche escuchan por aquí.
  * Con internet usa el reconocimiento de Google en línea (el más preciso, gratis); sin internet, el que
  * va dentro del teléfono. Si uno falla por idioma o red, prueba el otro y reintenta una vez los fallos pasajeros.
+ * 0.28: si ya se descargó el oído propio (Silero VAD + Whisper, [OwnEar]), sin internet escucha con él, y también cuando
+ * Google falla por red o por idioma. Cuál usar lo decide [EarRoute] con el modo que elegiste en el panel.
  */
 class AuroraEars(private val ctx: Context) {
     interface Callbacks {
@@ -31,6 +33,8 @@ class AuroraEars(private val ctx: Context) {
     private var rec: SpeechRecognizer? = null
     private var cb: Callbacks? = null
     private var gen = 0
+    private val own by lazy { OwnEar(ctx) }
+    private var usingOwn = false
 
     init { Vocabulary.words(ctx) }   // se va leyendo desde ya para que la primera frase lo tenga
 
@@ -39,18 +43,39 @@ class AuroraEars(private val ctx: Context) {
     fun listen(c: Callbacks) = onMain {
         cb = c
         gen++
-        begin(online = hasNetwork(), attempt = 0, triedOther = false, g = gen)
+        val online = hasNetwork()
+        when (EarRoute.first(mode(ctx), online, OwnEarModel.ready(ctx))) {
+            Ear.OWN -> startOwn(gen)
+            Ear.GOOGLE_ONLINE -> begin(online = true, attempt = 0, triedOther = false, g = gen)
+            Ear.GOOGLE_OFFLINE -> begin(online = false, attempt = 0, triedOther = false, g = gen)
+        }
     }
 
     /** Termina de escuchar y entrega lo entendido hasta ahora. */
-    fun stop() = onMain { rec?.stopListening() }
+    fun stop() = onMain { if (usingOwn) own.stop() else rec?.stopListening() }
 
     /** Aborta sin entregar nada (el micrófono se libera). */
     fun cancel() = onMain {
         gen++
+        if (usingOwn) own.cancel()
+        usingOwn = false
         rec?.cancel()
         rec?.destroy()
         rec = null
+    }
+
+    /** 0.28: escucha con el oído propio; lo que entregue pasa a quien pidió escuchar si sigue siendo el mismo turno. */
+    private fun startOwn(g: Int) {
+        val c = cb ?: return
+        rec?.destroy()
+        rec = null
+        usingOwn = true
+        own.listen(object : Callbacks {
+            override fun onLevel(v: Float) { if (g == gen) c.onLevel(v) }
+            override fun onPartial(t: String) { if (g == gen) c.onPartial(t) }
+            override fun onText(t: String?) { if (g == gen) { usingOwn = false; c.onText(t) } }
+            override fun onError(code: Int, message: String) { if (g == gen) { usingOwn = false; c.onError(code, message) } }
+        })
     }
 
     private fun hasNetwork(): Boolean {
@@ -63,7 +88,12 @@ class AuroraEars(private val ctx: Context) {
         val c = cb ?: return
         rec?.destroy()
         rec = null
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) { c.onError(-1, describe(-1)); return }
+        usingOwn = false
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            // 0.28: un teléfono sin reconocimiento de Google todavía puede escuchar con el oído propio
+            if (OwnEarModel.ready(ctx) && mode(ctx) != EarMode.GOOGLE) startOwn(g) else c.onError(-1, describe(-1))
+            return
+        }
         // si Aurora es el asistente del teléfono, el reconocedor del sistema es ella misma: se usa directo el de Google
         val r = Recognizers.other(ctx)?.takeIf { Recognizers.systemIsAurora(ctx) }
             ?.let { SpeechRecognizer.createSpeechRecognizer(ctx, it) } ?: SpeechRecognizer.createSpeechRecognizer(ctx)
@@ -88,6 +118,8 @@ class AuroraEars(private val ctx: Context) {
                     error == SpeechRecognizer.ERROR_SERVER || error == 11 /* SERVER_DISCONNECTED */
                 when {
                     error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> c.onText(null)
+                    // 0.28: el oído propio primero (entiende mejor que el reconocimiento sin conexión del teléfono)
+                    (languageMissing || networkFailure) && EarRoute.afterGoogleFailed(mode(ctx), online, OwnEarModel.ready(ctx), triedOther) == Ear.OWN -> startOwn(g)
                     (languageMissing || networkFailure) && !triedOther -> begin(!online, attempt, true, g) // probar el otro modo
                     transient && attempt < 1 -> main.postDelayed({ if (g == gen) begin(online, attempt + 1, triedOther, g) }, 350)
                     else -> c.onError(error, describe(error))
@@ -111,6 +143,12 @@ class AuroraEars(private val ctx: Context) {
     }
 
     companion object {
+        private const val PREFS = "aurora"
+
+        /** 0.28: qué oído usar (panel, «Oído sin internet»). */
+        fun mode(ctx: Context): EarMode = EarRoute.parse(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ear_mode", null))
+        fun setMode(ctx: Context, m: EarMode) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("ear_mode", m.name).apply()
+
         fun describe(error: Int): String = when (error) {
             -1 -> "Este teléfono no tiene reconocimiento de voz."
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No te escuché. Inténtalo de nuevo."
