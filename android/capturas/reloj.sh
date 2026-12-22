@@ -20,5 +20,8 @@ fijar_reloj() {
     utc=$(TZ=America/Mexico_City date -d "$AHORA" -u +%m%d%H%M%Y.%S)
     adb shell cmd alarm set-time "$ms" >/dev/null 2>&1 || adb shell date -u "$utc" >/dev/null 2>&1 || true
   fi
+  # el modo oscuro del sistema fijo en «no»: con el salto de hora, el emulador podía cambiarlo solo a media prueba, Aurora
+  # (que sigue el modo del teléfono) se rehacía y la escena seguía desde el chat (pasó una vez en la 0.29)
+  adb shell cmd uimode night no >/dev/null 2>&1 || true
   echo "zona del emulador: $(adb shell getprop persist.sys.timezone | tr -d '\r') · hora del emulador: $(adb shell "date '+%Y-%m-%d %H:%M'" | tr -d '\r') · AHORA=${AHORA:-(hora real)}"
 }
