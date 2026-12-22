@@ -119,7 +119,7 @@ def test_a_task_like_an_open_reminder_is_not_doubled(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tool(tools, "set_reminder")(text="Llevarle la factura a mi tía", due_iso="2026-12-22T09:00:00")
     out = tool(tools, "add_task")(text="llevar factura a la tía")
-    assert out.startswith("Ya lo tenías") and "Llevarle la factura a mi tía" in out and store.tasks() == []
+    assert out.startswith("NO guardado") and "Llevarle la factura a mi tía" in out and store.tasks() == []
     assert "Lo puse" in tool(tools, "add_task")(text="llevar factura a la tía", es_otra=True)
 
 
@@ -127,8 +127,8 @@ def test_a_reminder_like_an_open_task_is_not_doubled(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tid = store.add_task("comprar espuma para colchón")
     out = tool(tools, "set_reminder")(text="comprar espuma colchón", due_iso="2026-12-22T16:30:00")
-    # 0.30: no se pregunta: el pendiente sin fecha toma esa hora
-    assert f"#{tid}" in out and sched.pending() == [] and store.task_item(tid)["time"] == "16:30"
+    # 0.30.1: se pregunta otra vez (en 0.30 el pendiente tomaba la hora sin preguntar)
+    assert out.startswith("NO guardado") and f"#{tid}" in out and sched.pending() == [] and not store.task_item(tid)["time"]
 
 
 def test_a_task_is_confirmed_with_its_day(tmp_path):

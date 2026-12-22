@@ -1,5 +1,5 @@
-"""0.30: Aurora supone en lugar de preguntar (horas de madrugada, horas que ya pasaron, «mañana» de madrugada, cosas
-parecidas y notas que son pendientes). Lo que sigue preguntando: enviar, dinero, borrar y contactos dudosos."""
+"""0.30: Aurora supone en lugar de preguntar (horas de madrugada, horas que ya pasaron, «mañana» de madrugada y notas que
+son pendientes). Lo que sigue preguntando: enviar, dinero, borrar, contactos dudosos y (0.30.1) algo parecido a lo ya anotado."""
 from datetime import datetime
 
 from aurora.reply_gate import ReplyGate
@@ -86,34 +86,50 @@ def test_set_reminder_in_the_past_is_saved_for_the_next_sensible_time(tmp_path):
     assert not out.startswith("NO") and sched.pending()[0].due == datetime(2026, 12, 21, 20, 0)
 
 
-def test_a_reminder_said_twice_is_not_doubled_and_nothing_is_asked(tmp_path):
+# 0.30.1: lo parecido a lo ya anotado vuelve a preguntarse (Jean, 22 dic: «Vuelve a preguntarte»), como eligió el 21 de dic.
+# Lo demás de 0.30 (la hora, el día, dónde va una nota) se sigue suponiendo sin preguntar.
+
+def test_a_reminder_said_twice_is_asked_not_doubled(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tool(tools, "set_reminder")(text="pagar la luz", due_iso="2026-12-22T17:00:00")
     out = tool(tools, "set_reminder")(text="Pagar la luz", due_iso="2026-12-22T17:00:00")
-    assert len(sched.pending()) == 1 and "?" not in out and "Ya lo tenías" in out
+    assert out.startswith("NO guardado") and "Pregúntale" in out and len(sched.pending()) == 1
+    assert tool(tools, "set_reminder")(text="Pagar la luz", due_iso="2026-12-22T17:00:00", es_otra=True).startswith("Recordatorio #")
+    assert len(sched.pending()) == 2
 
 
-def test_the_same_thing_at_two_hours_is_two_reminders(tmp_path):
-    # «la pastilla a las 8 y a las 8 de la noche»: lo parecido a otra hora es legítimo y no se pregunta
+def test_the_same_thing_at_another_hour_is_asked_first(tmp_path):
+    # «la pastilla a las 8 y a las 8 de la noche»: Aurora pregunta; si él dice que es otra, se guardan las dos
     store, sched, _, tools = world(tmp_path)
     tool(tools, "set_reminder")(text="tomar la pastilla", due_iso="2026-12-22T08:00:00")
     out = tool(tools, "set_reminder")(text="tomar la pastilla", due_iso="2026-12-22T20:00:00")
-    assert len(sched.pending()) == 2 and "?" not in out
+    assert out.startswith("NO guardado") and len(sched.pending()) == 1
+    tool(tools, "set_reminder")(text="tomar la pastilla", due_iso="2026-12-22T20:00:00", es_otra=True)
+    assert len(sched.pending()) == 2
 
 
-def test_a_reminder_like_an_open_task_gives_the_task_its_time(tmp_path):
+def test_a_reminder_like_an_open_task_is_asked_and_the_task_is_left_alone(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tid = store.add_task("comprar espuma para colchón")
     out = tool(tools, "set_reminder")(text="comprar espuma colchón", due_iso="2026-12-22T16:30:00")
     item = store.task_item(tid)
-    assert sched.pending() == [] and item["day"] == "2026-12-22" and item["time"] == "16:30" and "?" not in out
+    assert out.startswith("NO guardado") and f"id {tid}" in out and "reprogramar_pendiente" in out
+    assert sched.pending() == [] and not item["day"] and not item["time"]
 
 
-def test_a_task_like_an_open_reminder_is_not_doubled_and_nothing_is_asked(tmp_path):
+def test_a_task_like_an_open_reminder_is_asked_not_doubled(tmp_path):
     store, sched, _, tools = world(tmp_path)
     tool(tools, "set_reminder")(text="Llevarle la factura a mi tía", due_iso="2026-12-22T09:00:00")
     out = tool(tools, "add_task")(text="llevar factura a la tía")
-    assert store.tasks() == [] and "Ya lo tenías" in out and "?" not in out
+    assert out.startswith("NO guardado") and "Llevarle la factura a mi tía" in out and store.tasks() == []
+
+
+def test_the_question_about_a_twin_comes_with_what_was_understood_of_the_hour(tmp_path):
+    # la hora se sigue suponiendo: si pregunta por lo parecido, ya dice la hora que entendió
+    store, sched, _, tools = world(tmp_path, heard="recuérdame a las 4 ir por las placas")
+    tool(tools, "set_reminder")(text="ir por las placas", due_iso="2026-12-22T16:00:00")
+    out = tool(tools, "set_reminder")(text="ir por las placas", due_iso="2026-12-23T04:00:00")
+    assert out.startswith("NO guardado") and "4 de la tarde" in out and len(sched.pending()) == 1
 
 
 def test_a_note_that_is_a_purchase_goes_to_the_shopping_list(tmp_path):
