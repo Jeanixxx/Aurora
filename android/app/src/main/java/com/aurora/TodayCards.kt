@@ -74,14 +74,13 @@ object TodayCards {
         return Tiles(shop.open, names.take(3), tops.size, tops.map { it.title }.take(2))
     }
 
-    /** «Buenas tardes» y la fecha con lo hecho: «Martes 22 de diciembre · 3 de 8 hechas». */
+    /** «Buenas tardes» y la fecha. Lo que llevas lo dice el anillo de al lado: aquí solo «todo listo» o «sin conexión». */
     fun header(hour: Int, today: String, gone: Int, total: Int, online: Boolean): Pair<String, String> {
         val date = Agenda.longDate(today)
         val sub = when {
             !online -> "$date · sin conexión, lo último que guardé"
-            total == 0 -> date
-            gone == total -> "$date · todo listo"
-            else -> "$date · $gone de $total"
+            total > 0 && gone == total -> "$date · todo listo"
+            else -> date
         }
         return Greeting.forHour(hour) to sub
     }

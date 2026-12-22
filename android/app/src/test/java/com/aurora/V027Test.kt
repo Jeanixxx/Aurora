@@ -118,7 +118,7 @@ class V027Test {
     }
 
     @Test fun todayHeaderGreetsAndCounts() {
-        assertEquals("Buenas tardes" to "Martes 22 de diciembre · 3 de 8", TodayCards.header(15, today, 3, 8, online = true))
+        assertEquals("Buenas tardes" to "Martes 22 de diciembre", TodayCards.header(15, today, 3, 8, online = true))   // el anillo dice 3/8
         assertEquals("Martes 22 de diciembre · todo listo", TodayCards.header(9, today, 8, 8, online = true).second)
         assertEquals("Martes 22 de diciembre", TodayCards.header(9, today, 0, 0, online = true).second)
         assertTrue(TodayCards.header(22, today, 1, 2, online = false).second.contains("sin conexión"))
