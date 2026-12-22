@@ -40,6 +40,8 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `guard.py` | si en el turno se leyó algo de fuera (correo, Notion, internet, avisos), agendar o escribir también pide el sí |
 | `codes.py` | oculta códigos de un solo uso antes de guardar |
 | `outbox.py` | cola de órdenes al teléfono con acuse (`/commands`, `/results`); entiende «ok, <nota>» como hecho a medias |
+| `reglas.py` | 0.32: sin Claude, lo sencillo con código («agrega leche a compras», «mis pendientes»); `Respaldo` |
+| `modelo_local.py` | 0.32: el modelo de reserva en la PC (llama.cpp, API de OpenAI) con siete herramientas de la agenda |
 | `timbre.py` | 0.31: el timbre de ntfy; si nadie recoge una orden en 1.5 s, avisa al teléfono sin contenido (`docs/timbre.md`) |
 
 **Agenda y datos**
@@ -87,7 +89,7 @@ Para encontrar una herramienta por su nombre, busca `Tool("<nombre>"` en estos a
   `avisos_proactivos`, `contactos_prioritarios`), `draft_reply`, `add_event`, `historial`.
 - `phone_tools.py`: `call`, `play_music`, `media`, `navigate`, `open_app`, `consultar_agenda`, `mostrar_ventana`,
   `modo_coche`, `guardar_idea` (Eureka) y Ábaco (`consultar_abaco`, `anotar_en_abaco`, `pagar_tarjeta_en_abaco`,
-  `traspasar_en_abaco`, `deshacer_abaco`).
+  `traspasar_en_abaco`, `deshacer_abaco`) y `ajuste_telefono` (0.32, Shizuku).
 - `google.py`: `gmail_search`, `gmail_read`, `gmail_draft`, `drive_search`, `drive_read`, `gcal_list`, `gcal_add`,
   `gcal_mover`, `gcal_borrar`.
 - `notion.py`: `notion_search`, `notion_read`, `notion_save_summary`. `tunnel.py`: `duet_*` y `para_duet`.
@@ -96,7 +98,7 @@ Para encontrar una herramienta por su nombre, busca `Tool("<nombre>"` en estos a
 - Además, `web_search` (herramienta del servidor de Claude; `AURORA_WEB=0` la apaga).
 
 ## Pruebas (`tests/`)
-`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v031.py`); `test_stress.py`, `test_hardening.py`,
+`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v032.py`); `test_stress.py`, `test_hardening.py`,
 `test_privacy.py` y `test_audit.py` vienen de auditorías. `prompt_text.py` ayuda a revisar los textos del prompt.
 Las pruebas usan un Claude falso: nunca llaman a la API real.
 

@@ -211,8 +211,10 @@ def ajustes(outbox, gate, wait=0.2):
 def test_lo_que_no_corta_la_conexion_se_hace_sin_preguntar():
     outbox, gate = Outbox(), ReplyGate(lambda c, t: None)
     fn = ajustes(outbox, gate)
+    vistas = []
+    outbox.on_push = lambda cid: vistas.extend(c for c in list(outbox._q) if c[0]["id"] == cid)
     out = fn(ajuste="no_molestar", valor="on")
-    orden = outbox.pop_all()[0]
+    orden = vistas[0][0]
     assert orden["type"] == "ajuste" and orden["ajuste"] == "no_molestar" and orden["valor"] == "on"
     assert gate.pending() is None and "no confirmó" in out
 

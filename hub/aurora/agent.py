@@ -133,6 +133,19 @@ class Agent:
         except Exception as e:  # sin saldo, sin red, clave inválida...: nunca devolver un 500 crudo
             kind = type(e).__name__
             logging.error("Falló la consulta a Claude", exc_info=True)   # sin esto no hay forma de saber qué pasó
+            # 0.32: sin Claude, lo sencillo lo resuelven las reglas o el modelo local. No si ya corrió algo, si ya se dijo
+            # algo, si el pedido estaba mal hecho (no es falta de Claude) o si el turno trae texto de otra app
+            if self._respaldo is not None and not self._trace and not heard and kind != "BadRequestError" and not outside:
+                try:
+                    alt = self._respaldo.atender(utterance)
+                except Exception:
+                    logging.exception("El respaldo sin Claude falló")
+                    alt = None
+                if alt:
+                    self._remember([{"role": "user", "content": remembered_as or utterance},
+                                    {"role": "assistant", "content": alt}])
+                    self.asked = alt.rstrip().endswith("?")
+                    return alt
             if kind == "BadRequestError" and self._turns:   # si lo que rechaza es el historial, no debe fallar para siempre
                 self._turns.clear()
                 self._save()

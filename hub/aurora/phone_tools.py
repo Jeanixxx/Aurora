@@ -125,7 +125,36 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
 
     def ajuste_telefono(ajuste: str, valor: str) -> str:
         """0.32: un ajuste del teléfono por Shizuku (lista cerrada, ver AJUSTES)."""
-        raise NotImplementedError
+        ajuste, valor = (ajuste or "").strip().lower(), (valor or "").strip().lower()
+        if ajuste not in AJUSTES:
+            return f"No sé cambiar «{ajuste}». Puedo cambiar: {', '.join(AJUSTES)}."
+        if ajuste == "brillo":
+            if not valor.isdigit() or not 0 <= int(valor) <= 100:
+                return "El brillo va de 0 a 100. No cambié nada."
+            dicho = f"Listo, brillo al {int(valor)} %."
+        else:
+            valor = {"encender": "on", "encendido": "on", "si": "on", "apagar": "off", "apagado": "off", "no": "off"}.get(valor, valor)
+            if valor not in ("on", "off"):
+                return "El valor va como on u off. No cambié nada."
+            dicho = f"Listo, {'encendí' if valor == 'on' else 'apagué'} {AJUSTES[ajuste]}."
+        cmd = {"type": "ajuste", "ajuste": ajuste, "valor": valor}
+
+        def explica(detail: str) -> str:
+            if detail.startswith("no_shizuku"):
+                return ("Para cambiar ajustes del teléfono falta Shizuku: instálalo, enciéndelo y dale permiso a Aurora "
+                        "desde el panel de conexiones.")
+            return f"No pude cambiarlo: {detail}"
+        if (ajuste, valor) in SIN_RED:   # puede dejar a Aurora sin la PC: se pregunta, y lo hecho quizá no se pueda confirmar
+            q = gate.propose(f"¿{'Enciendo' if valor == 'on' else 'Apago'} {AJUSTES[ajuste]}? El teléfono podría quedarse sin "
+                             "conexión con Aurora hasta que lo vuelvas a cambiar.", lambda: outbox.push(cmd), ok=dicho,
+                             fail=explica, verb="")
+            return f"NO hecho todavía. Pregúntale al usuario exactamente: {q}"
+        cid = outbox.push(cmd)
+        res = outbox.wait(cid, wait)
+        if res is None:
+            return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
+        ok, detail = res
+        return (partial(detail) or dicho) if ok else explica(detail)
 
     ABACO_FAIL = {
         "no_instalada": "Ábaco no está instalada en el teléfono.",

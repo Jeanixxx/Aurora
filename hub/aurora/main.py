@@ -31,6 +31,9 @@ from .inbox import Inbox
 from .journal import Journal
 from .mcp_clientes import herramientas_mcp, leer_archivo
 from .mcp_servidor import crear as crear_mcp
+from .modelo_local import ModeloLocal
+from .reglas import Respaldo
+from .when import reloj
 from .notion import NotionConnector
 from .outbox import Outbox
 from .reply_gate import ReplyGate
@@ -87,8 +90,15 @@ def build_app(db_path: str = "aurora.db"):
     tools = guard(tools, lambda: held["agent"], gate)
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
+    # 0.32: sin Claude, lo sencillo lo hacen reglas; lo demás, el modelo local de la PC si Jean lo encendió (AURORA_LOCAL_URL)
+    local_url = os.environ.get("AURORA_LOCAL_URL", "").strip()
+    local = ModeloLocal(local_url, os.environ.get("AURORA_LOCAL_MODEL", "").strip(),
+                        contexto=lambda: f" Ahora es {datetime.now().isoformat(timespec='minutes')}; {reloj(datetime.now(), cfg.timezone)}"
+                        ) if local_url else None
+    respaldo = Respaldo(tools, gate, local)
     # con tiempo límite: una petición colgada no debe tener el candado del hub 10 minutos
-    agent = held["agent"] = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web, history=store)
+    agent = held["agent"] = Agent(anthropic.Anthropic(timeout=90.0, max_retries=1), tools, cfg, memory=store.memories, web=web,
+                                  history=store, respaldo=respaldo)
 
     def loop():
         while True:
@@ -127,7 +137,7 @@ def build_app(db_path: str = "aurora.db"):
                       private_only=solo_red, timbre=timbre, mcp=mcp,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
-                            "mcp": mcp is not None})  # obligatorio: el hub escucha en la red local
+                            "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
     return api["app"]
 
 
