@@ -11,6 +11,10 @@ from .reply_gate import ReplyGate
 from .screens import ASKED as SCREENS, FILTROS, VISTAS, valid_date
 
 MEDIA = {"play": "reproducir", "pause": "pausar", "next": "siguiente", "previous": "anterior"}
+# 0.32: lo que Aurora puede cambiar con Shizuku (nada más), y cómo se dice
+AJUSTES = {"wifi": "el wifi", "bluetooth": "el bluetooth", "datos": "los datos móviles", "avion": "el modo avión",
+           "no_molestar": "no molestar", "rotacion": "girar la pantalla sola", "brillo": "el brillo"}
+SIN_RED = {("wifi", "off"), ("datos", "off"), ("avion", "on")}   # pueden cortar a Aurora de la PC: se preguntan
 
 
 ABACO_MAX = 10_000_000      # más que eso casi seguro es un error al dictar (Ábaco aplica el mismo tope)
@@ -118,6 +122,10 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
 
     def open_app(name: str) -> str:
         return run({"type": "open_app", "name": name}, f"Abrí {name}.")
+
+    def ajuste_telefono(ajuste: str, valor: str) -> str:
+        """0.32: un ajuste del teléfono por Shizuku (lista cerrada, ver AJUSTES)."""
+        raise NotImplementedError
 
     ABACO_FAIL = {
         "no_instalada": "Ábaco no está instalada en el teléfono.",
@@ -343,4 +351,8 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
               "required": ["ventana"]}, show_window),
         Tool("navigate", "Abre la navegación (Google Maps) hacia un destino o dirección.", _obj(destination=1), navigate),
         Tool("media", "Controla la música del teléfono. action: play, pause, next o previous.", _obj(action=1), media),
+        Tool("ajuste_telefono", "Cambia un ajuste del teléfono (con Shizuku): wifi, bluetooth, datos, avion, no_molestar, rotacion "
+             "(valor on u off) o brillo (valor 0 a 100). Lo que puede dejar al teléfono sin red se le pregunta antes al usuario.",
+             {"type": "object", "properties": {"ajuste": {"type": "string", "enum": list(AJUSTES)}, "valor": {"type": "string"}},
+              "required": ["ajuste", "valor"]}, ajuste_telefono),
     ]

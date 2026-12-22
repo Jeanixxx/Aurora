@@ -47,7 +47,7 @@ def _plain(content) -> list[dict]:
 
 class Agent:
     def __init__(self, client, tools: list[Tool], config: Config, max_steps: int = 6, now: Callable[[], datetime] = datetime.now,
-                 memory: Callable[[], list[str]] | None = None, web: bool = False, history=None):
+                 memory: Callable[[], list[str]] | None = None, web: bool = False, history=None, respaldo=None):
         self._now = now
         self._memory = memory
         self._web = web
@@ -58,6 +58,7 @@ class Agent:
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
         self._outside = False    # el turno trae texto de fuera desde el principio (lo que había en la pantalla)
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
+        self._respaldo = respaldo   # 0.32: reglas y modelo local cuando Claude no contesta (reglas.py)
         self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
