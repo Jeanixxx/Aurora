@@ -71,6 +71,8 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   venga por esa espera o por el timbre, con un solo `CommandLedger.kt` (acuses, sin repetidos).
 - `Timbre.kt` (0.30): el timbre de ntfy por UnifiedPush (`TimbreService` despierta a Aurora; `TimbreElige.kt`, sin Android,
   elige distribuidor y el texto del panel). `docs/timbre.md`.
+- `ShizukuPuente.kt` (0.31): ajustes del teléfono con Shizuku (estado, permiso, correr); `AjustesTelefono.kt`, sin
+  Android, es la lista cerrada de comandos y el texto del panel. `docs/shizuku.md`.
 - `NotificationFilter.kt`, `NotificationText.kt`, `ReadApps.kt`, `AppFilter.kt`: qué avisos se leen y cómo.
 - `Notifier.kt`, `NotificationReply.kt`, `ReminderActionReceiver.kt`, `PhoneAlarms.kt`, `AlarmPlan.kt`, `SoonNotice.kt`, `LiveUpdate.kt`: avisos y alarmas.
 - `PhoneActions.kt` (llamar, música, mapas, abrir apps), `MusicApps.kt`, `ContactMatch.kt`, `ReplyExecutor.kt` (responder un chat ya confirmado).

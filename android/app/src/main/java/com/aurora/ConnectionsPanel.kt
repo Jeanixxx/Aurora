@@ -172,6 +172,24 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         setRow(pushRow, when (tono) { TimbreElige.Tono.ON -> DotState.ON; TimbreElige.Tono.WARN -> DotState.WARN; TimbreElige.Tono.OFF -> DotState.OFF }, texto)
     }
 
+    // ---- 0.31: Shizuku para cambiar ajustes del teléfono (wifi, brillo, no molestar…)
+    private val shizukuRow: Row = row(Glyph.NETWORK, "Ajustes del teléfono (Shizuku)") {
+        when (ShizukuPuente.estado(act)) {
+            AjustesTelefono.Estado.SIN_SHIZUKU -> listOf(Uri.parse("market://details?id=${ShizukuPuente.PAQUETE}"),
+                Uri.parse("https://play.google.com/store/apps/details?id=${ShizukuPuente.PAQUETE}"))
+                .firstOrNull { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, it)) }.isSuccess }
+            AjustesTelefono.Estado.APAGADO -> act.packageManager.getLaunchIntentForPackage(ShizukuPuente.PAQUETE)
+                ?.let { runCatching { act.startActivity(it) } }
+            AjustesTelefono.Estado.SIN_PERMISO -> ShizukuPuente.pedirPermiso { act.runOnUiThread { refreshShizuku() } }
+            AjustesTelefono.Estado.LISTO -> Notice.show(act, "Shizuku ya está listo")
+        }
+    }
+
+    private fun refreshShizuku() {
+        val (tono, texto) = AjustesTelefono.texto(ShizukuPuente.estado(act))
+        setRow(shizukuRow, if (tono == TimbreElige.Tono.ON) DotState.ON else DotState.WARN, texto)
+    }
+
     // ---- «Lo que sé de ti»: lo aprendido, a la vista y borrable
     private val learnedBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private val learnedRow = row(Glyph.VOICE, "Lo que sé de ti") {
@@ -303,7 +321,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         it.status.text = "Solo en este teléfono"
     }
 
-    private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow, pushRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow, pushRow, shizukuRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -374,6 +392,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(abacoRow.root)
         addView(eurekaRow.root)
         addView(pushRow.root)
+        addView(shizukuRow.root)
         addView(learnedRow.root); addView(learnedBox)
         addView(chatRow.root)
         addView(clearChatRow.root)
@@ -455,6 +474,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         refreshAbaco()
         refreshEureka()
         refreshPush()
+        refreshShizuku()
         if (HubClient.token.isNotEmpty()) refreshLearned()
         val overlay = android.provider.Settings.canDrawOverlays(act)
         setRow(overlayRow, if (overlay) DotState.ON else DotState.WARN,

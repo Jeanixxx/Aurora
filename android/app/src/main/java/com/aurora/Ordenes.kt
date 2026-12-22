@@ -62,6 +62,8 @@ object Ordenes {
             "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
             "media" -> PhoneActions.media(ctx, c.getString("action"))
+            // 0.31: un ajuste del teléfono con Shizuku (lista cerrada en AjustesTelefono; lo que corta la red ya se preguntó)
+            "ajuste" -> ShizukuPuente.aplicar(ctx, c.getString("ajuste"), c.optString("valor"))
             // «apaga el modo coche»; si no estaba encendido no hay servicio que detener (y arrancarlo desde aquí fallaría)
             "car_off" -> {
                 val on = CarVoiceService.running

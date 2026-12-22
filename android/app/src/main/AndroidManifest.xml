@@ -31,6 +31,8 @@
         <package android:name="mx.taller.app" />
         <!-- 0.30: la app ntfy, distribuidor de UnifiedPush (el timbre) -->
         <package android:name="io.heckel.ntfy" />
+        <!-- 0.31: Shizuku, para los ajustes del teléfono -->
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
@@ -121,6 +123,15 @@
         <service android:name=".TimbreService" android:exported="false">
             <intent-filter><action android:name="org.unifiedpush.android.connector.PUSH_EVENT" /></intent-filter>
         </service>
+
+        <!-- 0.31: Shizuku le pasa a Aurora su llave por aquí (solo Shizuku puede llamarlo: pide un permiso del sistema) -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- 0.25: botón «Aurora» en los ajustes rápidos -->
         <service

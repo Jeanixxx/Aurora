@@ -18,3 +18,7 @@ android/app/libs/
 
 # 0.31: servidores MCP que conecta Jean (puede traer cabeceras); ver docs/mcp.md
 hub/mcp.json
+
+# 0.32: llama.cpp y sus modelos viven solo en la PC (docs/modelo-local.md)
+hub/llama/
+hub/modelos/
