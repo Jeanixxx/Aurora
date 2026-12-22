@@ -2,7 +2,6 @@ package com.aurora
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 
 /** ¿La app que dice ser Eureka lo es? Paquete único + huella SHA-256 de su certificado actual. Lo usan el puente y la captura. */
 object EurekaIdentity {
@@ -38,13 +37,6 @@ object EurekaIdentity {
      */
     fun installedFingerprint(ctx: Context): String? = signers(ctx).singleOrNull()?.let { EurekaTrust.sha256(it) }
 
-    /** El firmante ACTUAL (con rotación de llave, el más nuevo); varios firmantes a la vez = no se confía. */
-    @Suppress("DEPRECATION")
-    private fun signers(ctx: Context): List<ByteArray> = runCatching {
-        val pm = ctx.packageManager
-        if (Build.VERSION.SDK_INT >= 28) {
-            val info = pm.getPackageInfo(EurekaTrust.PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-            if (info == null || info.hasMultipleSigners()) emptyList() else info.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
-        } else pm.getPackageInfo(EurekaTrust.PACKAGE, PackageManager.GET_SIGNATURES).signatures?.map { it.toByteArray() }.orEmpty()
-    }.getOrDefault(emptyList())
+    /** El firmante ACTUAL de Eureka (Firmas, compartido con las apps conectadas). */
+    private fun signers(ctx: Context): List<ByteArray> = Firmas.actuales(ctx, EurekaTrust.PACKAGE)
 }

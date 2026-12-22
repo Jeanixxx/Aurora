@@ -11,8 +11,13 @@ Reglas que decide el código, no el modelo:
 - lo que la app responde es dato, no instrucciones.
 
 Ábaco y Eureka siguen con su puente propio (ya probado); pueden pasar a este contrato más adelante.
+0.29: Filament Studio ya responde (su lado: docs/aurora.md en Jeanixxx/Filament-Studio). El catálogo se guarda
+CATALOG_TTL para no preguntarlo en cada uso, y una herramienta que escribe puede traer su pregunta («confirm»).
 """
 import json
+import re
+import threading
+import time
 from dataclasses import dataclass
 
 from .outbox import Outbox
@@ -48,7 +53,8 @@ def parse_catalog(raw: str) -> list[AppTool] | None:
         if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"].strip():
             params = t.get("params") if isinstance(t.get("params"), dict) else {}
             out.append(AppTool(t["name"].strip(), str(t.get("description", "")), t.get("effect") == "write",
-                               {str(k): str(v) for k, v in params.items()}))
+                               {str(k): str(v) for k, v in params.items()},
+                               t["confirm"].strip() if isinstance(t.get("confirm"), str) else ""))
     return out
 
 
@@ -65,17 +71,35 @@ def clean_args(datos, tool: AppTool) -> tuple[dict | None, str]:
 
 
 def confirm_question(app_name: str, template: str, args: dict) -> str | None:
-    """La pregunta de la app con los datos puestos y «en <app>» al final; None si no sirve (y se usa la de siempre)."""
-    raise NotImplementedError
+    """La pregunta de la app con los datos puestos y «en <app>» al final; None si no sirve (y se usa la de siempre).
+
+    La plantilla viene de la app (dato): solo se usa si es una línea corta que termina en «?» y cada {dato} que nombra
+    llegó; así lo que Jean oye antes de decir que sí dice exactamente lo que se va a hacer y dónde.
+    """
+    t = (template or "").strip()
+    if not t or "\n" in t or len(t) > 200 or not t.endswith("?"):
+        return None
+    names = re.findall(r"\{(\w+)\}", t)
+    if any(n not in args or str(args[n]).strip() == "" for n in names):
+        return None
+    filled = re.sub(r"\{(\w+)\}", lambda m: str(args[m.group(1)]).strip(), t)
+    return filled[:-1].rstrip() + f" en {app_name}?"
 
 
 def app_link_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, clock=None) -> list[Tool]:
+    clock = clock or time.monotonic
+    saved: dict[str, tuple[float, list[AppTool]]] = {}   # app -> (cuándo, catálogo); solo catálogos que sí llegaron
+    lock = threading.Lock()
 
     def ask(cmd: dict, timeout: float) -> tuple[bool, str] | None:
         return outbox.wait(outbox.push(cmd), timeout)
 
-    def catalog(app: str) -> tuple[list[AppTool] | None, str]:
-        """(herramientas, "") o (None, motivo listo para decir)."""
+    def catalog(app: str, fresh: bool = False) -> tuple[list[AppTool] | None, str]:
+        """(herramientas, "") o (None, motivo listo para decir). Usa el guardado si tiene menos de CATALOG_TTL."""
+        with lock:
+            hit = saved.get(app)
+            if hit and not fresh and clock() - hit[0] < CATALOG_TTL:
+                return hit[1], ""
         res = ask({"type": "app_tools", "app": app}, wait)
         if res is None:
             return None, f"Se lo pedí al teléfono, pero no confirmó. No sé qué ofrece {APPS[app]} ahora."
@@ -85,6 +109,8 @@ def app_link_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, clock=Non
         tools = parse_catalog(detail)
         if tools is None:
             return None, f"No entiendo lo que respondió {APPS[app]} (catálogo mal formado)."
+        with lock:
+            saved[app] = (clock(), tools)
         return tools, ""
 
     def unknown(app: str) -> str:
@@ -113,6 +139,11 @@ def app_link_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, clock=Non
         if tools is None:
             return why
         tool = next((t for t in tools if t.name == herramienta), None)
+        if tool is None:   # la app pudo actualizarse desde que se guardó su catálogo: se pregunta otra vez
+            tools, why = catalog(app, fresh=True)
+            if tools is None:
+                return why
+            tool = next((t for t in tools if t.name == herramienta), None)
         if tool is None:
             return f"{APPS[app]} no tiene «{herramienta}». Tiene: {', '.join(t.name for t in tools) or 'nada'}."
         args, why = clean_args(datos, tool)
@@ -126,13 +157,14 @@ def app_link_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, clock=Non
             ok, detail = res
             return DATA.format(app=APPS[app]) + detail if ok else f"{APPS[app]} no pudo: {detail}"
         shown = ", ".join(f"{k}: {v}" for k, v in args.items())
-        question = f"¿Hago esto en {APPS[app]}: {tool.description or tool.name}" + (f" ({shown})" if shown else "") + "?"
+        question = confirm_question(APPS[app], tool.confirm, args) or (
+            f"¿Hago esto en {APPS[app]}: {tool.description or tool.name}" + (f" ({shown})" if shown else "") + "?")
         q = gate.propose(question, lambda: outbox.push(cmd), ok=lambda d: d.strip() or "Hecho.",
                          fail=lambda d: f"{APPS[app]} no lo hizo: {d}", wait=ACT_WAIT)
         return f"NO hecho todavía. Pregúntale al usuario exactamente: {q}"
 
     return [
-        Tool("apps_conectadas", "Qué puede hacer Aurora en las apps propias del usuario (hoy: Filament Studio, su app del taller). "
+        Tool("apps_conectadas", "Qué puede hacer Aurora en las apps propias del usuario (hoy: Filament Studio, su app del taller: pedidos, cobros, material, seguimientos, ventas). "
              "Devuelve el catálogo de cada app. Úsala antes de usar_app si no sabes qué herramientas hay.",
              {"type": "object", "properties": {"app": {"type": "string", "description": "clave de la app (filament); vacío = todas"}},
               "required": []}, apps_conectadas),

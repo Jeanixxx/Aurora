@@ -274,3 +274,19 @@ Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fas
 
 ## App 0.27.1
 - **Eureka sin variable.** Eureka fallaba porque el APK se compilaba sin `EUREKA_SHA256`. Ahora, si la variable falta o llega vacía, `build.gradle.kts` usa la huella SHA-256 del certificado de las APK publicadas de Eureka (releases apk-58 y apk-60, la misma llave). La variable sigue mandando si se pone. Si la Eureka del teléfono se firmó con otra llave, el panel lo muestra en «Eureka (ideas)».
+
+## Hub 0.29.0 + app 0.28.0: Filament Studio conectada de verdad
+- **Filament Studio responde** (su lado en `Jeanixxx/Filament-Studio`, `docs/aurora.md`, versión 0.8): 6 herramientas que
+  leen (`resumen_de_hoy`, `pedidos_pendientes`, `cobros_pendientes`, `materiales_por_acabarse`, `seguimientos_de_hoy`,
+  `ventas_del_mes`) y 6 que anotan tras el sí (`registrar_pago`, `avanzar_pedido`, `entregar_pedido`, `nuevo_recordatorio`,
+  `registrar_gasto`, `apuntar_idea`). Lo anotado sale en Hoy del Taller con «Deshacer»; nada borra datos.
+- **Más fluido:** el hub guarda el catálogo de cada app `CATALOG_TTL` (10 min) y el prompt ya nombra las herramientas de
+  Filament, así que una consulta es una sola orden al teléfono. Si una herramienta no está en el catálogo guardado, se
+  vuelve a pedir antes de decir que no.
+- **Preguntas claras:** una herramienta que escribe puede traer `confirm` («¿Anoto un pago de {monto} pesos al pedido
+  {pedido}?»); el hub le pone los datos y agrega «en Filament Studio». Si falta un dato o la plantilla es rara, usa la de siempre.
+- **Firma en los dos sentidos:** Aurora solo le habla a `mx.taller.app` firmada con el certificado de sus APK publicadas
+  (`AppLinks.KNOWN`, `Firmas.kt`); el Taller solo responde a `com.aurora` con el de las APK de Aurora.
+- **Sin el SDK de MCP:** el enlace es local por ContentProvider y el hub da sus herramientas a Claude directo; meter un
+  cliente MCP agregaría red y dependencias sin ganar nada. El catálogo sigue la forma de `tools/list` por si un día se cambia.
+

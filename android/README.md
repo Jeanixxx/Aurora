@@ -71,7 +71,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 
 **Apps de Jean**
 - Ábaco: `AbacoReader.kt`, `AbacoWriter.kt`, `AbacoSnapshot.kt`. Eureka: `EurekaBridge.kt`, `EurekaIdentity.kt`, `EurekaTrust.kt`, `EurekaWriter.kt`.
-- Apps conectadas al estilo MCP: `AppLinks.kt` y `AppLinkReply.kt` (contrato en `docs/apps-conectadas.md`).
+- Apps conectadas al estilo MCP: `AppLinks.kt` y `AppLinkReply.kt` (contrato en `docs/apps-conectadas.md`). `Firmas.kt`: firmante actual de una app instalada (lo usan Eureka y las apps conectadas).
 - `AtomicWrite.kt`: escribe archivos todo o nada (modelos de voz).
 
 **Pruebas**

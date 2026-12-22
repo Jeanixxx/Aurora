@@ -31,8 +31,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 42
-        versionName = "0.27.1"
+        versionCode = 43
+        versionName = "0.28.0"
         // huella SHA-256 del certificado de Eureka. 0.27.1: si no llega -PeurekaSha256 (o llega vacía), se usa la del
         // certificado con que se publican las APK de Eureka (releases apk-58 y apk-60); es un dato público del certificado.
         val eurekaPublicada = "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"

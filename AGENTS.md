@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.28.0, app 0.27.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.29.0, app 0.28.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -75,7 +75,8 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Ábaco**: app de finanzas de Jean (`mx.abaco.app`). Aurora lee una copia que Ábaco comparte y anota movimientos tras el sí.
 - **Eureka**: app de mapas de ideas de Jean (`mx.eureka.app`). Aurora guarda ideas en su bandeja y le sugiere cosas.
   Confía en ella solo con su huella: la variable `EUREKA_SHA256` de GitHub o, si no está, la de las APK publicadas de Eureka (`eurekaPublicada` en `android/app/build.gradle.kts`).
-- **Filament-Studio**: app del taller de Jean (`mx.taller.app`), preparada como app conectada.
+- **Filament-Studio**: app del taller de Jean (`mx.taller.app`, repo `Jeanixxx/Filament-Studio`), conectada desde hub 0.29 / app 0.28:
+  Aurora consulta pedidos, cobros y pendientes y anota pagos, entregas, recordatorios, gastos e ideas tras el sí. Su lado: `docs/aurora.md` de ese repo.
 - **Duet**: Claude Duet, el otro asistente de Jean; se pasan recados por Notion (`tunnel.py`).
 - **Modo coche**: escucha manos libres de la palabra «Aurora» (Vosk o Picovoice) en un servicio en primer plano.
 - **Agenda**: ventana con cinco pestañas: Calendario, Recordatorios, Pendientes, Compras y Notas. **Hoy**: lo de hoy de un

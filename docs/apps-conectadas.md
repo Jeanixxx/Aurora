@@ -2,8 +2,8 @@
 
 Aurora usa las apps propias de Jean como si fueran servidores MCP, pero sin red: cada app publica un **catálogo de
 herramientas** y Aurora lo usa con dos herramientas genéricas del hub, `apps_conectadas` (como `tools/list` de MCP) y
-`usar_app` (como `tools/call`). Hoy está preparada **Filament Studio** (`mx.taller.app`). Ábaco y Eureka siguen con su
-puente propio, que ya funciona; pueden pasarse a este contrato más adelante.
+`usar_app` (como `tools/call`). Hoy está conectada **Filament Studio** (`mx.taller.app`, desde hub 0.29 / app 0.28; su lado en
+`Jeanixxx/Filament-Studio`, `docs/aurora.md`). Ábaco y Eureka siguen con su puente propio, que ya funciona; pueden pasarse a este contrato más adelante.
 
 ```
 Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResolver.call--> mx.taller.app.aurora
@@ -19,13 +19,19 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
   o escribir algo, pide el sí (guard.py).
 - Aurora comprueba que el proveedor `<paquete>.aurora` pertenece de verdad al paquete esperado antes de hablarle.
 
-## Lo que tiene que hacer la app (pendiente en Filament Studio)
+- El catálogo se guarda 10 min (`CATALOG_TTL`); si piden una herramienta que no está, se vuelve a pedir antes de decir que no.
+- Aurora solo le habla al proveedor si su dueño es el paquete esperado **y** está firmado con un solo certificado, el de
+  sus APK publicadas (`AppLinks.KNOWN`, huella SHA-256; `Firmas.kt`). Si la llave de la app cambia, hay que cambiar esa huella.
+- No se usa el SDK de MCP: el enlace es local (ContentProvider) y el hub da las herramientas a Claude directo. El
+  catálogo sigue la forma de `tools/list` por si algún día conviene.
 
-1. Un `ContentProvider` exportado con autoridad **`mx.taller.app.aurora`** (paquete + `.aurora`).
-2. En cada llamada, comprobar que quien llama es Aurora: `callingPackage == "com.aurora"` y que su certificado de firma
-   coincide con el que se guardó la primera vez que Jean activó la conexión en Filament (así lo hace Ábaco). Si no, responder
+## Lo que hace la app (Filament Studio ya lo cumple)
+
+1. Un `ContentProvider` exportado con autoridad **`<paquete>.aurora`** (`mx.taller.app.aurora`).
+2. En cada llamada comprueba que quien llama es `com.aurora` con la firma de las APK publicadas de Aurora (huella
+   `5BA73497…385C`, en `app/build.gradle.kts` de Filament). Si no, o si Jean apagó la conexión en la app, responde
    `{"ok": false, "error": "…"}`.
-3. Responder en `call(method, arg, extras)`, con el pedido en `extras.getString("json")` y la respuesta en un `Bundle` con
+3. Responde en `call(method, arg, extras)`, con el pedido en `extras.getString("json")` y la respuesta en un `Bundle` con
    la clave `"result"` (texto JSON):
 
 | method | arg | json de entrada | result |
@@ -36,20 +42,26 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
 Cada herramienta del catálogo:
 
 ```json
-{"name": "pedidos_pendientes",
- "description": "Pedidos sin entregar, con fecha y saldo",
- "effect": "read",
- "params": {"cliente": "nombre del cliente (opcional)"}}
+{"name": "registrar_pago",
+ "description": "Anota un pago (abono o liquidación) de un pedido",
+ "effect": "write",
+ "params": {"pedido": "número del pedido (#12) o nombre del cliente", "monto": "pesos"},
+ "confirm": "¿Anoto un pago de {monto} pesos al pedido {pedido}?"}
 ```
 
 - `effect`: `"read"` (solo consulta) o `"write"` (cambia algo: Aurora pregunta antes).
 - `params`: nombre → para qué sirve. Aurora no manda otros.
+- `confirm` (opcional, desde 0.29): la pregunta exacta, con `{dato}`. El hub pone los datos y agrega «en <app>» al final.
+  Se usa solo si es una línea de hasta 200 caracteres que termina en «?» y llegaron todos sus datos.
 - **Mismo id, misma respuesta:** si `run` llega dos veces con el mismo `arg`, la segunda no repite el cambio (el hub
   reintenta si no recibió el acuse).
 - `message` debe ser corto y en español: Aurora lo dice tal cual (en el coche, en voz alta).
 - La app puede tardar hasta 25 s (se abre en segundo plano si estaba cerrada).
 
-## Herramientas que tendría sentido empezar a ofrecer desde Filament Studio
-Solo como idea, sacada de sus tablas actuales (Pedido, Pago, Gasto, Prospecto, Material, Recordatorio):
-`pedidos_pendientes` (read), `cobros_pendientes` (read), `materiales_por_acabarse` (read), `seguimientos_de_hoy` (read),
-`registrar_pago` (write), `marcar_pedido_entregado` (write).
+## Herramientas de Filament Studio (0.8)
+Leen: `resumen_de_hoy`, `pedidos_pendientes` (cliente), `cobros_pendientes`, `materiales_por_acabarse`,
+`seguimientos_de_hoy`, `ventas_del_mes`.
+Anotan tras el sí: `registrar_pago` (pedido, monto), `avanzar_pedido` (pedido), `entregar_pedido` (pedido),
+`nuevo_recordatorio` (titulo, cuando), `registrar_gasto` (concepto, monto, categoria), `apuntar_idea` (titulo, nota).
+Lo que Aurora anota sale en la pantalla Hoy del Taller, con hora y «Deshacer». Los mensajes de WhatsApp a clientes los
+manda Jean; Aurora solo dice a quién toca escribir.
