@@ -52,11 +52,17 @@ class Outbox:
             if cmd.get("type") == "reply":
                 self.last_reply_id = cid
             self._lock.notify_all()
+        if self.on_push is not None:   # fuera del candado: el timbre vuelve a preguntar por la fila
+            try:
+                self.on_push(cid)
+            except Exception:
+                logging.exception("no pude avisar de la orden nueva")
         return cid
 
     def pendiente(self, cid: str) -> bool:
         """0.31: ¿la orden sigue en la fila, sin que el teléfono la haya recogido?"""
-        raise NotImplementedError
+        with self._lock:
+            return any(c["id"] == cid for c, _ in self._q)
 
     def pop_all(self, wait: float = 0, ack: list[str] | None = None) -> list[dict]:
         """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato.

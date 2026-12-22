@@ -5,7 +5,7 @@ import logging
 import re
 import queue
 import threading
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta
 
 import time
@@ -224,6 +224,10 @@ class Utterance(Incoming):
     screen: str | None = Field(default=None, max_length=4000)   # lo que había en pantalla al llamarla con el botón (asistente)
 
 
+class PushIn(Incoming):
+    endpoint: str = Field(max_length=500)
+
+
 class ResultIn(Incoming):
     id: str
     ok: bool
@@ -248,6 +252,8 @@ class Gate:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if scope.get("path") == MCP_PATH:   # 0.31: /mcp y /mcp/ son lo mismo (un cliente MCP no siempre sigue el 307)
+            scope = {**scope, "path": MCP_PATH + "/", "raw_path": (MCP_PATH + "/").encode()}
         headers = dict(scope.get("headers") or [])
         if self._private_only and not trusted_client(scope["client"][0] if scope.get("client") else None):
             # 0.28: ni siquiera se revisa la contraseña: desde internet abierta el hub no contesta nada
@@ -293,6 +299,7 @@ class Gate:
 
 
 SLOW = 3.0
+MCP_PATH = "/mcp"
 PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/connectors"}
 
 
@@ -321,8 +328,21 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             throttle.failed(who)
             raise HTTPException(status_code=401, detail="token inválido")
 
+    # 0.31: el servidor MCP (mcp_servidor.py) necesita su administrador de sesiones encendido mientras viva el hub
+    @asynccontextmanager
+    async def lifespan(_):
+        if mcp is None:
+            yield
+            return
+        async with mcp.session_manager.run():
+            yield
+
     # sin /docs ni /openapi.json: FastAPI los sirve SIN pasar por la contraseña
-    api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
+    api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
+    if mcp is not None:   # la puerta de abajo (Gate) revisa contraseña y red también aquí
+        from .mcp_servidor import app_http
+        api.mount(MCP_PATH, app_http(mcp))
 
     # FastAPI lee el cuerpo ANTES de revisar la contraseña: la puerta revisa la contraseña y el tamaño primero (ver Gate)
     api.add_middleware(Gate, token=token, throttle=throttle, private_only=private_only)
@@ -443,6 +463,29 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     @api.post("/results")
     def results(r: ResultIn):
         return {"recorded": outbox.report(r.id, r.ok, r.detail)}
+
+    # 0.31: el timbre de ntfy. La app registra aquí la dirección que le dio su distribuidor de UnifiedPush.
+    if timbre is not None:
+        outbox.on_push = lambda cid: timbre.avisar(lambda: outbox.pendiente(cid))
+
+    @api.post("/push")
+    def push_register(p: PushIn):
+        if timbre is None:
+            raise HTTPException(status_code=404, detail="este hub no tiene timbre")
+        problema = timbre.guardar(p.endpoint)
+        if problema:
+            raise HTTPException(status_code=400, detail=problema)
+        return {"ok": True}
+
+    @api.get("/push")
+    def push_state():
+        return {"endpoint": bool(timbre is not None and timbre.direccion())}
+
+    @api.delete("/push")
+    def push_forget():
+        if timbre is not None:
+            timbre.olvidar()
+        return {"ok": True}
 
     shown: list[str] = []   # ventana a enseñar tras esta petición (la fija _answer; solo se toca con el candado)
     stay: list[bool] = []   # esa ventana la pidió el usuario

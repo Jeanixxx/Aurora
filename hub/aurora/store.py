@@ -20,7 +20,7 @@ TASK_ALARM = 1_000_000_000   # id de alarma de un pendiente con hora: no choca c
 # 0.27: desde dónde llegó un cambio, para el historial de cada cosa. La API lo fija por petición; por omisión, la pantalla.
 ORIGEN: ContextVar[str] = ContextVar("origen", default="pantalla")
 ORIGENES = {"voz": "por voz", "pantalla": "en la pantalla", "sin_conexion": "en el teléfono sin conexión", "duet": "desde Duet",
-            "programa": "solo (el programa)"}
+            "programa": "solo (el programa)", "mcp": "desde otra IA (MCP)"}
 HISTORY_DAYS, HISTORY_CAP = 180, 5000
 LISTAS = frozenset({"compras"})
 # columnas de un pendiente, en el orden que lee _task_dict

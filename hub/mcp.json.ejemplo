@@ -1,0 +1,8 @@
+{
+  "servidores": {
+    "archivos": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/Jean/Documents/Aurora"]
+    }
+  }
+}

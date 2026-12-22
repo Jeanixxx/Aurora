@@ -25,7 +25,8 @@ GUARDED = {
 
 def es_de_fuera(name: str) -> bool:
     """0.31: ¿esta herramienta trae texto de terceros? Las de OUTSIDE y todas las de servidores MCP (mcp_…)."""
-    raise NotImplementedError
+    from .mcp_clientes import PREFIJO
+    return name in OUTSIDE or name.startswith(PREFIJO)
 
 
 def guard(tools: list[Tool], agent: Callable[[], object], gate: ReplyGate) -> list[Tool]:

@@ -29,11 +29,14 @@ from .guard import guard
 from .tunnel import Tunnel
 from .inbox import Inbox
 from .journal import Journal
+from .mcp_clientes import herramientas_mcp, leer_archivo
+from .mcp_servidor import crear as crear_mcp
 from .notion import NotionConnector
 from .outbox import Outbox
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 from .store import Store
+from .timbre import Timbre
 
 
 def _require(name: str, hint: str) -> str:
@@ -76,6 +79,9 @@ def build_app(db_path: str = "aurora.db"):
              + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()
+    # 0.31: servidores MCP que Jean conecte en hub/mcp.json (docs/mcp.md); lo que no cambia nada corre, lo demás pregunta
+    mcp_file = os.environ.get("AURORA_MCP_FILE") or os.path.join(os.path.dirname(os.path.abspath(db_path)), "mcp.json")
+    tools += herramientas_mcp(leer_archivo(mcp_file), gate)
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
@@ -107,12 +113,21 @@ def build_app(db_path: str = "aurora.db"):
 
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=summaries, daemon=True).start()
+    # 0.31: Aurora como servidor MCP en /mcp (AURORA_MCP=0 lo apaga). Sus herramientas tienen su propia puerta: lo que pediría
+    # el sí de Jean se queda sin hacer y nunca llega a preguntarse en la voz
+    mcp = None
+    if os.environ.get("AURORA_MCP", "1").strip() != "0":
+        quieta = ReplyGate(lambda chat, text: None)
+        mcp = crear_mcp(build_tools(sched, inbox, PhoneCalendar(outbox), quieta) + task_tools(store, gate=quieta)
+                        + memory_tools(store, quieta), __version__)
+    timbre = Timbre(store)   # 0.31: ntfy despierta al teléfono cuando una orden espera (la dirección la registra la app)
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red,
+                      private_only=solo_red, timbre=timbre, mcp=mcp,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
-                      info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools)})  # obligatorio: el hub escucha en la red local
+                      info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
+                            "mcp": mcp is not None})  # obligatorio: el hub escucha en la red local
     return api["app"]
 
 

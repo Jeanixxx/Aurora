@@ -90,8 +90,8 @@ class Agent:
 
     def read_outside(self) -> bool:
         """En esta respuesta ya entró texto de terceros (correo, Notion, internet, avisos…): ver guard.py."""
-        from .guard import OUTSIDE
-        return self._web_used or self._outside or any(name in OUTSIDE for name in self.used_tools())
+        from .guard import es_de_fuera
+        return self._web_used or self._outside or any(es_de_fuera(name) for name in self.used_tools())
 
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""

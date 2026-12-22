@@ -13,6 +13,8 @@ Reglas que decide el código, no el modelo:
 Ábaco y Eureka siguen con su puente propio (ya probado); pueden pasar a este contrato más adelante.
 0.29: Filament Studio ya responde (su lado: docs/aurora.md en Jeanixxx/Filament-Studio). El catálogo se guarda
 CATALOG_TTL para no preguntarlo en cada uso, y una herramienta que escribe puede traer su pregunta («confirm»).
+0.31: el catálogo también se entiende con los nombres de MCP (inputSchema, annotations.readOnlyHint), así una app puede
+publicar lo mismo que publicaría un servidor MCP. El contrato de 0.26 (effect, params) sigue igual y manda si viene.
 """
 import json
 import re
@@ -51,11 +53,29 @@ def parse_catalog(raw: str) -> list[AppTool] | None:
     out = []
     for t in items:
         if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"].strip():
-            params = t.get("params") if isinstance(t.get("params"), dict) else {}
-            out.append(AppTool(t["name"].strip(), str(t.get("description", "")), t.get("effect") == "write",
-                               {str(k): str(v) for k, v in params.items()},
+            out.append(AppTool(t["name"].strip(), str(t.get("description", "")), _escribe(t), _datos(t),
                                t["confirm"].strip() if isinstance(t.get("confirm"), str) else ""))
     return out
+
+
+def _escribe(t: dict) -> bool:
+    """«effect» manda (el contrato de 0.26). 0.31: con los nombres de MCP, solo lo marcado readOnlyHint corre sin preguntar."""
+    if "effect" in t:
+        return t.get("effect") == "write"
+    if "annotations" in t or "inputSchema" in t:
+        notas = t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
+        return notas.get("readOnlyHint") is not True
+    return False
+
+
+def _datos(t: dict) -> dict:
+    """Los datos que acepta: «params» (nombre → para qué) o, al estilo MCP, las propiedades de «inputSchema»."""
+    if isinstance(t.get("params"), dict):
+        return {str(k): str(v) for k, v in t["params"].items()}
+    props = (t.get("inputSchema") or {}).get("properties") if isinstance(t.get("inputSchema"), dict) else None
+    if not isinstance(props, dict):
+        return {}
+    return {str(k): str((v.get("description") or v.get("type") or "") if isinstance(v, dict) else v) for k, v in props.items()}
 
 
 def clean_args(datos, tool: AppTool) -> tuple[dict | None, str]:

@@ -40,6 +40,7 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `guard.py` | si en el turno se leyó algo de fuera (correo, Notion, internet, avisos), agendar o escribir también pide el sí |
 | `codes.py` | oculta códigos de un solo uso antes de guardar |
 | `outbox.py` | cola de órdenes al teléfono con acuse (`/commands`, `/results`); entiende «ok, <nota>» como hecho a medias |
+| `timbre.py` | 0.31: el timbre de ntfy; si nadie recoge una orden en 1.5 s, avisa al teléfono sin contenido (`docs/timbre.md`) |
 
 **Agenda y datos**
 | Módulo | Qué hace |
@@ -65,6 +66,8 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `finance.py` | resume la copia de Ábaco (totales, categorías, movimientos) para Claude |
 | `eureka.py` | sugerencias sobre un mapa de Eureka; sin herramientas de acción |
 | `app_links.py` | apps de Jean como herramientas al estilo MCP (`apps_conectadas`, `usar_app`); contrato en `docs/apps-conectadas.md` |
+| `mcp_servidor.py` | 0.31: Aurora como servidor MCP en `/mcp` (leer y anotar; nada que borre ni envíe); `docs/mcp.md` |
+| `mcp_clientes.py` | 0.31: servidores MCP de `hub/mcp.json` como herramientas `mcp_<servidor>_<herramienta>`; lo que no es solo lectura pregunta |
 | `calendar.py`, `phone_calendar.py` | interfaz de calendario y la versión que agenda en el teléfono (solo afirma lo que el teléfono confirma) |
 
 **Conectores externos**
@@ -89,10 +92,11 @@ Para encontrar una herramienta por su nombre, busca `Tool("<nombre>"` en estos a
   `gcal_mover`, `gcal_borrar`.
 - `notion.py`: `notion_search`, `notion_read`, `notion_save_summary`. `tunnel.py`: `duet_*` y `para_duet`.
 - `app_links.py`: `apps_conectadas`, `usar_app`. `journal.py`: `que_hice`. `daily.py`: `set_daily_summary`.
+- `mcp_clientes.py`: una `mcp_<servidor>_<herramienta>` por cada herramienta de los servidores de `hub/mcp.json` (0.31).
 - Además, `web_search` (herramienta del servidor de Claude; `AURORA_WEB=0` la apaga).
 
 ## Pruebas (`tests/`)
-`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v028.py`); `test_stress.py`, `test_hardening.py`,
+`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v031.py`); `test_stress.py`, `test_hardening.py`,
 `test_privacy.py` y `test_audit.py` vienen de auditorías. `prompt_text.py` ayuda a revisar los textos del prompt.
 Las pruebas usan un Claude falso: nunca llaman a la API real.
 
