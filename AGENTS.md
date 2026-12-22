@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.31.0, app 0.30.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.32.0, app 0.31.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -91,6 +91,10 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Timbre** (0.31): aviso de ntfy, sin contenido, que despierta a la app cuando una orden espera (`timbre.py`, `Timbre.kt`).
 - **MCP** (0.31): el hub es servidor MCP en `/mcp` (leer y anotar, con la contraseña del hub) y cliente de los servidores
   de `hub/mcp.json`. Las apps del teléfono siguen con su ContentProvider. `docs/mcp.md`.
+- **Respaldo sin Claude** (0.32): reglas (`reglas.py`) y, si Jean lo enciende, un modelo local de llama.cpp
+  (`modelo_local.py`, `AURORA_LOCAL_URL`). `docs/modelo-local.md`.
+- **Shizuku** (0.32): app aparte que deja a Aurora cambiar una lista cerrada de ajustes (wifi, brillo, no molestar…).
+  `docs/shizuku.md`.
 - **Sin conexión**: la app guarda una fila de cambios y la manda a `POST /sync` al volver.
 
 ## Límites conocidos

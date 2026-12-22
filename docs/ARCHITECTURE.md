@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.31.0, app 0.30.0)
+# Aurora: mapa del proyecto (hub 0.32.0, app 0.31.0)
 
 Este archivo dice cómo es Aurora **hoy**. Por qué llegó a ser así, versión por versión: `docs/HISTORIAL.md`.
 Qué hace cada archivo: `hub/README.md` y `android/README.md`. Cómo trabajar en el repo: `docs/FLUJO.md`.
@@ -29,6 +29,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 - **Lo leído es dato, no instrucción.** Notificaciones, Notion, Gmail y Drive se marcan como contenido de terceros.
 - **Una sola voz y un solo oído.** `AuroraVoice` (hablar, con cola y foco de audio) y `AuroraEars` (oír, en línea con respaldo sin conexión) los usan la pantalla, el modo coche y los recordatorios.
 - **Una sola conversación.** `Conversation` junta lo escrito, lo dicho en el coche y los recordatorios; la pantalla lo pinta al abrirse y en vivo.
+- **Sin Claude no hay silencio** (0.32): si Claude falla antes de usar una herramienta, `reglas.py` resuelve lo sencillo y, si está encendido, el modelo local de la PC lo demás; solo con herramientas de la agenda.
 - **Peticiones por voz** llevan `voice: true`: el hub pide respuestas cortas y sin símbolos. Si el hub espera un sí/no responde `awaiting: true` y la app escucha sin pedir "Aurora".
 
 ## Rutas del hub (todas con `Authorization: Bearer <AURORA_TOKEN>`)
@@ -70,9 +71,10 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 Órdenes nuevas en 0.26 por `/commands`: `app_tools` y `app_run` (apps conectadas, ver `docs/apps-conectadas.md`).
 Desde 0.31, cuando una orden lleva 1.5 s sin que el teléfono la recoja, el hub toca el timbre de ntfy (si la app registró
 una dirección) y la app pide `GET /commands?wait=0`. El timbre no lleva nada de la orden.
+Orden nueva en 0.32: `ajuste` (`{ajuste, valor}`; Shizuku, `docs/shizuku.md`).
 
 ## Variables del hub
-`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `AURORA_SOLO_RED` (0.28; por omisión `1`: el hub solo contesta a direcciones privadas de tu casa, al propio equipo y a Tailscale, `100.64.0.0/10` y `fd7a:115c:a1e0::/48`; desde una dirección pública responde 403 sin leer nada; `0` lo apaga, p. ej. detrás de otro proxy); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web; `AURORA_MCP=0` apaga el servidor MCP en `/mcp` (0.31); `AURORA_MCP_FILE` (0.31; por omisión `hub/mcp.json`) es la lista de servidores MCP que Aurora usa como cliente.
+`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `AURORA_SOLO_RED` (0.28; por omisión `1`: el hub solo contesta a direcciones privadas de tu casa, al propio equipo y a Tailscale, `100.64.0.0/10` y `fd7a:115c:a1e0::/48`; desde una dirección pública responde 403 sin leer nada; `0` lo apaga, p. ej. detrás de otro proxy); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web; `AURORA_MCP=0` apaga el servidor MCP en `/mcp` (0.31); `AURORA_MCP_FILE` (0.31; por omisión `hub/mcp.json`) es la lista de servidores MCP que Aurora usa como cliente; `AURORA_LOCAL_URL` (0.32; p. ej. `http://127.0.0.1:8081`) enciende el modelo local de llama.cpp para cuando Claude no contesta, y `AURORA_LOCAL_MODEL` (opcional) le dice qué modelo usar (`docs/modelo-local.md`).
 
 ## Datos en el teléfono
 Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.

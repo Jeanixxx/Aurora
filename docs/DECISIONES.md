@@ -31,6 +31,10 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
 - Aurora solo afirma lo que el teléfono confirmó («Enviado», «Llamando»). Si algo se hizo a medias, lo dice.
 - Fases 3 y 4 del plan (22 dic 2026, «Continúa con las demás fases»): timbre de ntfy y MCP en el hub (0.31). Lo que otra
   IA puede hacer por MCP es leer y anotar; nada que borre, envíe o toque dinero, y nunca deja una pregunta en la voz.
+- Fase 4 (0.32): sin Claude, el respaldo (reglas y modelo local) solo toca la agenda. Shizuku: lista cerrada de ajustes;
+  se pregunta antes solo lo que puede dejar al teléfono sin conexión con Aurora (apagar wifi o datos, encender modo
+  avión); lo demás se hace y se dice, como pidió Jean («no muchas preguntas»). Si prefiere que pregunte todo, se cambia
+  en `SIN_RED` (`phone_tools.py`).
 
 ## Cómo se trabaja
 - Código limpio: primero el esqueleto, luego el cuerpo (20 dic 2026). Ver `docs/FLUJO.md`.

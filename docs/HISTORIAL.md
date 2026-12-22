@@ -345,3 +345,18 @@ nueva Hoy».
 - **Catálogo de las apps con nombres de MCP** (`app_links.parse_catalog`): `inputSchema` y `annotations.readOnlyHint`,
   además de `effect` y `params`, que mandan si vienen. Ábaco, Eureka y Filament Studio no cambiaron.
 - Pruebas: `tests/test_v031.py` (hub) y `V030Test.kt` (app). Sin probar en el teléfono: el timbre con ntfy real.
+
+## Hub 0.32.0 y app 0.31.0: Aurora sin Claude y Shizuku (fase 4 del plan)
+- **Reglas** (`reglas.py`): si Claude falla antes de usar una herramienta o de decir algo, lo sencillo se resuelve con
+  código y las mismas herramientas: agregar a Compras (varias cosas a la vez), leer Compras, pendientes y recordatorios,
+  anotar una nota o un pendiente. Lo parecido a lo ya anotado se pregunta («¿Lo anoto de todos modos?»).
+- **Modelo local** (`modelo_local.py`): con `AURORA_LOCAL_URL`, lo que no cabe en una regla lo contesta llama.cpp
+  (`llama-server --jinja`, API de OpenAI) con siete herramientas de la agenda y hasta 4 vueltas. Sus respuestas empiezan
+  con «Con el modelo de la PC:». `hub/start-llama.ps1` lo enciende (solo en 127.0.0.1). Nada se baja solo.
+- No entra al respaldo: un pedido mal formado (`BadRequestError`), lo que trae texto de otra app y un turno en el que
+  ya corrió una herramienta.
+- **Shizuku** (app `ShizukuPuente.kt`, `AjustesTelefono.kt`; hub `ajuste_telefono`): wifi, bluetooth, datos, modo avión,
+  no molestar, giro de pantalla y brillo. Apagar wifi o datos y encender modo avión se preguntan; lo demás se hace. El
+  comando corre con `newProcess` de Shizuku 13.1.5 (privado en esa versión; si una futura lo quita, falla con un mensaje).
+- Pruebas: `tests/test_v032.py` (hub) y `V031Test.kt` (app). Sin probar en el teléfono ni en la PC: Shizuku de verdad y
+  la velocidad del modelo local.

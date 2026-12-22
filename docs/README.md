@@ -13,6 +13,8 @@ Como el índice de un libro: primero lo que es verdad hoy, después lo que expli
 | `DECISIONES.md` | lo que Jean ya decidió (la esfera, Ábaco, sus apps, cómo borrar…) |
 | `capturas.md` | ver la interfaz sin teléfono (rama `capturas`) |
 | `timbre.md` | el timbre de ntfy: que las órdenes lleguen aunque Android duerma a Aurora (0.31) |
+| `modelo-local.md` | Aurora sin Claude: reglas y el modelo local de llama.cpp (0.32) |
+| `shizuku.md` | cambiar ajustes del teléfono con Shizuku: qué puede y cómo se enciende (0.32) |
 | `mcp.md` | Aurora como servidor MCP (para otra IA tuya) y como cliente de servidores MCP (0.31) |
 | `apps-conectadas.md` | contrato de las apps de Jean como herramientas al estilo MCP (Filament Studio, conectada desde 0.29) |
 | `reviews/2026-12-14-adversarial/eureka-contrato.md` | contrato entre Eureka y Aurora (captura de ideas y conversación) |
