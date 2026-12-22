@@ -58,6 +58,8 @@ tasks.withType<Test>().configureEach {
         filter { includeTestsMatching(if (datos) "capturas.DatosDeMuestra" else "capturas.Capturas") }
         systemProperty("capturas.dir", project.findProperty("capturasDir")?.toString() ?: layout.buildDirectory.dir("capturas").get().asFile.path)
         systemProperty("user.timezone", "America/Mexico_City")
+        // 0.28: hora fija de los datos de muestra (AAAA-MM-DDTHH:MM:SS); vacía = la hora real (android/capturas/reloj.sh)
+        systemProperty("capturas.ahora", project.findProperty("capturasAhora")?.toString() ?: "")
         systemProperty("user.language", "es")
         systemProperty("user.country", "MX")
         maxHeapSize = "3g"

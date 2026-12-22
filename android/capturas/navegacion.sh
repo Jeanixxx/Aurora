@@ -9,10 +9,10 @@ out="$1"; datos="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 adb shell wm density 440
-# los datos de muestra se hacen con la hora de México (build.gradle.kts: user.timezone); el emulador viene en UTC y, según la
-# hora del día, un recordatorio de «hoy» salía vencido en la app y movía la lista (la prueba fallaba por la hora, no por la app)
-adb shell cmd alarm set-timezone America/Mexico_City >/dev/null 2>&1 || { adb root >/dev/null 2>&1; adb wait-for-device; adb shell setprop persist.sys.timezone America/Mexico_City; } || true
-echo "zona del emulador: $(adb shell getprop persist.sys.timezone)"
+# 0.28: el emulador con la misma hora y zona que los datos de muestra (antes la red del emulador regresaba la zona a UTC
+# en algunas corridas, la lista de Recordatorios cambiaba y la escena de la Agenda fallaba sin que la app cambiara)
+source "$here/reloj.sh"
+fijar_reloj
 adb shell settings put global anr_show_background 0   # sin avisos de «no responde» de otras apps (el emulador es lento)
 # el lanzador del emulador se traba y su aviso tapa a Aurora (y se come los toques): se apaga, como en emulador.sh
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
@@ -115,11 +115,54 @@ PY2
 
 shot_note() { adb exec-out screencap -p > "$out/$scene-$1.png"; }
 
-# un paso: hace el gesto y revisa; si adb lo mandó sin movimiento (no mide nada), lo repite una vez
+# la ventana donde está el deslizador ahora (la última línea «reposo» del registro)
+page_now() { adb logcat -d -s AuroraPager:I | grep reposo | tail -n 1 | sed -n 's/.*pagina=\([0-9]*\).*/\1/p'; }
+
+# vuelve a una ventana con deslizamientos sencillos y lentos (para repetir un paso desde donde empezó)
+back_to() {
+  local want="$1" p k
+  for k in 1 2 3 4 5 6; do
+    p=$(page_now); [ -z "$p" ] || [ "$p" = "$want" ] && return 0
+    if [ "$p" -lt "$want" ]; then left 400; else right 400; fi
+    sleep 1.6
+  done
+}
+
+# un paso: hace el gesto y revisa; si adb lo mandó sin movimiento (no mide nada), regresa a la ventana donde empezó el paso
+# y lo repite una vez. 0.28: antes lo repetía desde donde había quedado, y «dos rápidos» repetidos desde Hoy acababan en la
+# última ventana (y el paso siguiente fallaba también, aunque la app hiciera lo correcto)
 go() {
   local want="$1" note="$2"; shift 2
+  local from; from=$(page_now)
   "$@"; check "$want" "$note"
-  if [[ "$last" == nulo* ]]; then "$@"; check "$want" "$note (repetido)"; fi
+  if [[ "$last" == nulo* ]]; then
+    [ -n "$from" ] && back_to "$from"
+    seen=$(adb logcat -d -s AuroraPager:I | grep -vc 'reposo\|beginning of')
+    "$@"; check "$want" "$note (repetido)"
+  fi
+}
+
+# 0.28: la altura de una fila de recordatorio en la pantalla, buscada en la captura (la barrita lila de color de cada fila,
+# a la izquierda). Antes era fija (y=2100) y, según lo que hubiera vencido, caía en un botón y no en una fila.
+reminder_row_y() {
+  adb exec-out screencap -p > /tmp/now.png
+  python3 - <<'PY3'
+from PIL import Image
+im = Image.open("/tmp/now.png").convert("RGB")
+w, h = im.size
+runs, start = [], None
+for y in range(int(h * 0.45), int(h * 0.88)):
+    hit = False
+    for x in range(int(w * 0.16), int(w * 0.21)):
+        r, g, b = im.getpixel((x, y))
+        if b > 170 and r > 100 and g < 150 and b - g > 60 and b >= r:
+            hit = True; break
+    if hit and start is None: start = y
+    if not hit and start is not None:
+        if y - start > 40: runs.append((start, y))
+        start = None
+print((runs[-1][0] + runs[-1][1]) // 2 if runs else 2100)
+PY3
 }
 
 start_scene() {
@@ -239,8 +282,9 @@ end_scene
 start_scene agenda
 go 3 "a la Agenda" two_left
 adb shell input tap 388 2582; sleep 2; shot_note recordatorios
-go 3 "fila de recordatorio, poquito (la fila se queda con el gesto)" adb shell input swipe 450 2100 650 2100 300
-go 2 "desde la orilla izquierda sobre una fila (cambia de ventana)" adb shell input swipe 90 2100 950 2100 600
+row=$(reminder_row_y); echo "fila de recordatorio en y=$row"
+go 3 "fila de recordatorio, poquito (la fila se queda con el gesto)" adb shell input swipe 450 "$row" 650 "$row" 300
+go 2 "desde la orilla izquierda sobre una fila (cambia de ventana)" adb shell input swipe 90 "$row" 950 "$row" 600
 go 3 "de regreso a la Agenda" left
 adb shell input tap 610 2582; sleep 2; shot_note pendientes
 go 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)" adb shell input swipe 1000 1015 200 1015 600
@@ -255,4 +299,5 @@ kill $hub 2>/dev/null
 echo "--- resultados ---"; column -t -s $'\t' "$out/resultados.tsv"
 fails=$(grep -c 'FALLA' "$out/resultados.tsv")
 echo "fallas: $fails"
-exit 0
+# 0.28: el trabajo queda en rojo si algo falló (no frena el APK: en el flujo tiene continue-on-error)
+[ "$fails" -eq 0 ]
