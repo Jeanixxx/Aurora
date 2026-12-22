@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.30.0, app 0.29.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.30.1, app 0.29.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -81,8 +81,8 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Modo coche**: escucha manos libres de la palabra «Aurora» (Vosk o Picovoice) en un servicio en primer plano.
 - **Oído propio** (0.29): Silero VAD + Whisper base con sherpa-onnx, dentro del teléfono (`OwnEar`). Se descarga desde el
   panel («Oído sin internet»); se usa sin internet o cuando Google falla (`EarRoute`).
-- **Supuestos** (0.30, `hub/aurora/supuestos.py`): el hub decide la hora y lo repetido en lugar de preguntar, y Aurora dice
-  qué entendió. Siguen preguntando enviar, llamar, dinero, borrar y un contacto dudoso.
+- **Supuestos** (0.30, `hub/aurora/supuestos.py`): el hub decide la hora y el día en lugar de preguntar, y Aurora dice
+  qué entendió. Siguen preguntando enviar, llamar, dinero, borrar, un contacto dudoso y (0.30.1) algo parecido a lo ya anotado.
 - **Agenda**: ventana con cinco pestañas: Calendario, Recordatorios, Pendientes, Compras y Notas. **Hoy**: lo de hoy de un
   vistazo (anillo, carrusel bajo y mosaicos de dinero, Compras, Mis 3 y Mensajes).
 - **Compras**: un pendiente con `list = compras`, con cantidad, pasillo y tienda (`compras.py`, `Shopping.kt`).

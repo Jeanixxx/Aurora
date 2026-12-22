@@ -319,3 +319,11 @@ nueva Hoy», fase 2.
   `AHORA`) y los datos de muestra usan esa misma hora (`-PcapturasAhora`, `Muestra.kt`); la fila se busca en la captura;
   un deslizamiento que adb mandó sin movimiento se repite desde la ventana donde empezó (antes desde donde había quedado,
   y «dos rápidos» terminaban una ventana más allá). El trabajo `navegacion` queda en rojo si algo falla.
+
+## Hub 0.30.1: lo parecido se vuelve a preguntar
+Jean, el 22 de dic: «Vuelve a preguntarte». En 0.30.0 el hub resolvía solo lo que se parecía a algo abierto (no duplicaba
+lo mismo a la misma hora, le ponía la hora a un pendiente sin fecha, guardaba lo mismo a otra hora). Desde 0.30.1, como
+eligió el 21 de dic, `set_reminder` y `add_task` contestan «NO guardado: ya existe…» y Aurora pregunta si es lo mismo; si
+él dice que es otra cosa, el modelo vuelve a llamar con `es_otra=true`. La pregunta ya trae la hora que el código entendió.
+Lo demás de 0.30 sigue igual: la hora, el día y dónde va una nota se suponen sin preguntar. Los repetidos exactos siguen
+enseñándose en pares en Pendientes. Pruebas: `tests/test_v030.py` y `tests/test_v027.py`. La app no cambió (0.29.0).

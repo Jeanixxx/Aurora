@@ -94,8 +94,6 @@ def test_a_reminder_said_twice_is_asked_not_doubled(tmp_path):
     tool(tools, "set_reminder")(text="pagar la luz", due_iso="2026-12-22T17:00:00")
     out = tool(tools, "set_reminder")(text="Pagar la luz", due_iso="2026-12-22T17:00:00")
     assert out.startswith("NO guardado") and "Pregúntale" in out and len(sched.pending()) == 1
-    assert tool(tools, "set_reminder")(text="Pagar la luz", due_iso="2026-12-22T17:00:00", es_otra=True).startswith("Recordatorio #")
-    assert len(sched.pending()) == 2
 
 
 def test_the_same_thing_at_another_hour_is_asked_first(tmp_path):

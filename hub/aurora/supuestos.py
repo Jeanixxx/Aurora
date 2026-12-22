@@ -1,12 +1,12 @@
 """Suponer en lugar de preguntar (0.30).
 
 Jean pidió que Aurora haga pocas preguntas. Hasta la 0.29 el código frenaba y hacía preguntar al modelo en cuatro casos
-que casi siempre tienen una respuesta obvia: una hora de madrugada que nadie dijo («a las 4»), una hora que ya pasó hoy,
-«mañana» dicho de madrugada y algo parecido a lo que ya estaba apuntado. Aquí el código decide lo razonable, lo guarda y
+que casi siempre tienen una respuesta obvia: una hora de madrugada que nadie dijo («a las 4»), una hora que ya pasó hoy y
+«mañana» dicho de madrugada (0.30.1: algo parecido a lo ya apuntado se vuelve a preguntar, como pidió Jean). Aquí el código decide lo razonable, lo guarda y
 deja una frase corta para que Aurora diga qué entendió; si se equivocó, Jean lo corrige con una frase («no, de madrugada»).
 
-Lo que sigue preguntando, porque un error ahí cuesta: a quién se envía algo, dinero (Ábaco), borrar y un contacto que no
-se sabe cuál es. Sin Android ni base de datos: se prueba sola.
+Lo que sigue preguntando, porque un error ahí cuesta: a quién se envía algo, dinero (Ábaco), borrar, un contacto que no
+se sabe cuál es y algo parecido a lo ya apuntado (tools.py, _twin_ask). Sin Android ni base de datos: se prueba sola.
 """
 from __future__ import annotations
 
