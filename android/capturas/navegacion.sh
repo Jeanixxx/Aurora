@@ -187,7 +187,9 @@ end_scene
 
 # 4. un segundo deslizamiento lento, o un toque, empezado durante la animación del primero
 over_slow() { left 160; swipe 800 450 500; }
-over_tap() { right 160; adb shell input swipe 600 1450 601 1450 60; }
+# 0.27: el toque va arriba (el saludo de Hoy, que no se toca): a media pantalla ahora hay mosaicos que abren la Agenda,
+# y un toque que cae después de la animación los abriría con razón
+over_tap() { right 160; adb shell input swipe 600 470 601 470 60; }
 start_scene encima
 go 3 "lento encima de la animación" over_slow
 go 2 "toque encima de la animación" over_tap
@@ -227,15 +229,16 @@ check 3 "no la regresa al chat" 6
 end_scene
 
 # 7. dentro de la Agenda. El deslizador va de x=55 a x=1165 (márgenes de 20 dp); barra inferior a y≈2582 (emulador con
-# navegación por gestos). Los gestos sobre algo que también se desliza van lentos (600 ms) para que adb mande suficientes
+# navegación por gestos). 0.27: cinco pestañas de 222 px (Calendario, Recordatorios, Pendientes, Compras, Notas): los
+# centros quedan en x = 166, 388, 610, 832 y 1054. Los gestos sobre algo que también se desliza van lentos (600 ms) para que adb mande suficientes
 # movimientos: así es un dedo de verdad.
 start_scene agenda
 go 3 "a la Agenda" two_left
-adb shell input tap 470 2582; sleep 2; shot_note recordatorios
+adb shell input tap 388 2582; sleep 2; shot_note recordatorios
 go 3 "fila de recordatorio, poquito (la fila se queda con el gesto)" adb shell input swipe 450 2100 650 2100 300
 go 2 "desde la orilla izquierda sobre una fila (cambia de ventana)" adb shell input swipe 90 2100 950 2100 600
 go 3 "de regreso a la Agenda" left
-adb shell input tap 745 2582; sleep 2; shot_note pendientes
+adb shell input tap 610 2582; sleep 2; shot_note pendientes
 go 4 "sobre los filtros, que caben en la pantalla (cambia de ventana)" adb shell input swipe 1000 1015 200 1015 600
 go 3 "de regreso" right
 adb shell input tap 880 654; sleep 2; shot_note tablero
