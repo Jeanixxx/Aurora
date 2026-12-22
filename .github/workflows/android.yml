@@ -31,7 +31,7 @@ jobs:
           export AURORA_KEYSTORE="$RUNNER_TEMP/aurora.jks"
           echo "$KEYSTORE_B64" | base64 -d > "$AURORA_KEYSTORE"
           if [ -z "${{ vars.EUREKA_SHA256 }}" ]; then
-            echo "::warning::Sin la variable EUREKA_SHA256: Aurora no confiará en Eureka (ni captura ni conversación)."
+            echo "Sin la variable EUREKA_SHA256: se usa la huella de las APK publicadas de Eureka (android/app/build.gradle.kts)."
           fi
           bash capturas/reintentar.sh testDebugUnitTest assembleRelease --no-daemon -PeurekaSha256="${{ vars.EUREKA_SHA256 }}"
       - uses: actions/upload-artifact@v4
