@@ -35,6 +35,7 @@ class Outbox:
         self._inflight: dict[str, tuple[dict, float]] = {}
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
+        self.on_push = None   # 0.31: se llama con el id de cada orden nueva (el timbre de ntfy, ver timbre.py)
 
     def push(self, cmd: dict, on_delivered=None) -> str:
         cid = uuid.uuid4().hex
@@ -52,6 +53,10 @@ class Outbox:
                 self.last_reply_id = cid
             self._lock.notify_all()
         return cid
+
+    def pendiente(self, cid: str) -> bool:
+        """0.31: ¿la orden sigue en la fila, sin que el teléfono la haya recogido?"""
+        raise NotImplementedError
 
     def pop_all(self, wait: float = 0, ack: list[str] | None = None) -> list[dict]:
         """Con [wait], si no hay nada se queda esperando: la orden sale en cuanto existe, sin que el teléfono pregunte a cada rato.

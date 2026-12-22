@@ -308,7 +308,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):

@@ -2,7 +2,7 @@
 name = "aurora-hub"
 dynamic = ["version"]   # sale de aurora/__init__.py (__version__), una sola fuente
 requires-python = ">=3.11"
-dependencies = ["fastapi", "anthropic", "httpx", "uvicorn"]
+dependencies = ["fastapi", "anthropic", "httpx", "uvicorn", "mcp"]
 
 [tool.setuptools.dynamic]
 version = { attr = "aurora.__version__" }

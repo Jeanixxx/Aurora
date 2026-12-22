@@ -23,6 +23,11 @@ GUARDED = {
 }
 
 
+def es_de_fuera(name: str) -> bool:
+    """0.31: ¿esta herramienta trae texto de terceros? Las de OUTSIDE y todas las de servidores MCP (mcp_…)."""
+    raise NotImplementedError
+
+
 def guard(tools: list[Tool], agent: Callable[[], object], gate: ReplyGate) -> list[Tool]:
     """Las mismas herramientas; las de GUARDED preguntan primero si el turno ya leyó contenido de fuera."""
     def wrap(t: Tool) -> Callable[..., str]:
