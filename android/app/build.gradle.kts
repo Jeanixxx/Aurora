@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -63,12 +66,12 @@ android {
 val sherpaVersion = "2.0.4"
 val sherpaSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
 val sherpaAar = file("libs/sherpa-onnx-$sherpaVersion.aar")
-fun sha256(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { b -> "%02x".format(b) }
 if (!sherpaAar.exists() || sha256(sherpaAar) != sherpaSha256) {
     sherpaAar.parentFile.mkdirs()
     val part = File(sherpaAar.path + ".part")
-    java.net.URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar")
-        .toURL().openStream().use { i -> part.outputStream().use { o -> i.copyTo(o) } }
+    URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar")
+        .toURL().openStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
     check(sha256(part) == sherpaSha256) { "sherpa-onnx-$sherpaVersion.aar no tiene la huella esperada" }
     part.renameTo(sherpaAar)
 }

@@ -20,5 +20,5 @@ fijar_reloj() {
     utc=$(TZ=America/Mexico_City date -d "$AHORA" -u +%m%d%H%M%Y.%S)
     adb shell cmd alarm set-time "$ms" >/dev/null 2>&1 || adb shell date -u "$utc" >/dev/null 2>&1 || true
   fi
-  echo "zona del emulador: $(adb shell getprop persist.sys.timezone | tr -d '\r') · hora del emulador: $(adb shell date '+%Y-%m-%d %H:%M' | tr -d '\r') · AHORA=${AHORA:-(hora real)}"
+  echo "zona del emulador: $(adb shell getprop persist.sys.timezone | tr -d '\r') · hora del emulador: $(adb shell "date '+%Y-%m-%d %H:%M'" | tr -d '\r') · AHORA=${AHORA:-(hora real)}"
 }
