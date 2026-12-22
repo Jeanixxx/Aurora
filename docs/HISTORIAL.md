@@ -290,3 +290,32 @@ Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fas
 - **Sin el SDK de MCP:** el enlace es local por ContentProvider y el hub da sus herramientas a Claude directo; meter un
   cliente MCP agregaría red y dependencias sin ganar nada. El catálogo sigue la forma de `tools/list` por si un día se cambia.
 
+## App 0.28 y hub 0.29: fluida al hablar y escribir (fase 2)
+Pedido de Jean tras probar la 0.27 en su Motorola: que Aurora se sienta fluida al escribir o hablar, que se active fácil,
+que haga pocas preguntas y que lo anotado se vea claro. Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y
+nueva Hoy», fase 2.
+- **Oído propio (app).** `OwnEar` graba a 16 kHz; Silero VAD dice si hay voz cada 32 ms y `UtteranceGate` decide cuándo
+  empezaste (200 ms de voz) y cuándo terminaste (1.2 s de silencio; 25 s como máximo; 7 s sin voz = nada). Whisper base
+  (int8) entiende la frase completa en español; `WhisperText` quita lo que Whisper inventa con ruido («Subtítulos… Amara.org»,
+  «[Música]»). Todo con sherpa-onnx 2.0.4 (AAR de GitHub con huella fija; solo 64 bits; bibliotecas comprimidas). Los
+  modelos (unos 160 MB) se bajan desde el panel, «Oído sin internet» (`OwnEarModel`, todo o nada). `AuroraEars` decide con
+  `EarRoute`: Automático (Google con internet, el propio sin internet o si Google falla por red o idioma), Siempre el propio
+  o Siempre Google. Whisper se suelta de la memoria cuando Aurora queda atrás (`AuroraApp.onTrimMemory`). No se ha medido
+  en el teléfono cuánto tarda una frase: es la primera prueba que toca.
+- **Lo anotado a la vista (app).** Debajo de la respuesta, una tarjeta por cosa que cambió en el turno (`ui.ops`): tipo con
+  su color (recordatorio lila, pendiente o compra menta, nota durazno), texto y día y hora como en la Agenda (`Receipt`). El
+  texto sale de la agenda ya al día, nunca del modelo. Tocarla abre su pestaña.
+- **Activar fácil (app).** Atajos al mantener el ícono (`QuickStart`: Háblale, Escríbele, Compras), tocar la esfera
+  (pequeña o grande) es hablarle, y la tecla Enter del teclado envía.
+- **Pocas preguntas (hub, `supuestos.py`).** Antes el código frenaba y hacía preguntar en cuatro casos; ahora decide y
+  Aurora dice qué entendió: «a las 4» sin «madrugada» es a las 16:00; una hora de una sola vez que ya pasó hoy es la de la
+  tarde si todavía no llega, si no mañana; «mañana» dicho de madrugada es hoy, después de dormir; lo mismo a la misma hora
+  no se duplica («Ya lo tenías»), un pendiente sin fecha toma la hora del recordatorio que se le parece, y lo mismo a otra
+  hora (la pastilla de las 8 y la de las 20) se guarda. Una nota que suena a algo por hacer va a Pendientes, o a Compras si
+  empieza con «comprar». Siguen preguntando: enviar, llamar, dinero (Ábaco), borrar y un contacto dudoso.
+- **Prueba de navegación estable.** La escena de la Agenda fallaba según la hora de la corrida: la red del emulador le
+  regresaba la zona UTC, la app veía otra hora que los datos de muestra y la fila del gesto quedaba en otro lugar (a veces
+  sobre «Pasar todo a mañana»). Ahora `android/capturas/reloj.sh` fija la zona y la hora del emulador (hoy a las 9 en México,
+  `AHORA`) y los datos de muestra usan esa misma hora (`-PcapturasAhora`, `Muestra.kt`); la fila se busca en la captura;
+  un deslizamiento que adb mandó sin movimiento se repite desde la ventana donde empezó (antes desde donde había quedado,
+  y «dos rápidos» terminaban una ventana más allá). El trabajo `navegacion` queda en rojo si algo falla.

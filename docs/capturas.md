@@ -30,6 +30,13 @@ fila), avisos («Deshacer», aviso corto, pregunta de borrar), Lo que sé de ti,
 Las que no caben en la pantalla tienen además una versión `-completa` con la lista entera (desde 0.27, de la ventana que
 está a la vista: antes `hoy-completa` salía con el chat).
 
+## Hora fija en el emulador (0.28)
+
+Lo que sale en Recordatorios y Hoy depende de la hora. Para que cada corrida vea lo mismo, el flujo pone `AHORA` (hoy a
+las 9:00, hora de México) una sola vez: los datos de muestra se hacen con esa hora (`-PcapturasAhora`, `Muestra.kt`) y
+`android/capturas/reloj.sh` pone esa zona y esa hora en el emulador (apaga la hora y la zona automáticas, que la red del
+emulador regresaba a UTC). Lo usan `navegacion.sh` y `maestro.sh`; el registro del trabajo dice la hora que quedó.
+
 ## Pruebas de pantalla con Maestro (0.27)
 
 `android/maestro/*.yaml` son recorridos escritos como una lista de pasos («desliza a Hoy, revisa que diga “De un vistazo”,

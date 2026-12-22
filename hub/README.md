@@ -47,10 +47,11 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `store.py` | la base SQLite: tablas, migraciones que solo agregan, historial de cambios (`changes`, `ORIGEN`) |
 | `scheduler.py` | recordatorios: repetición (`next_due`), cuándo suenan, alarmas ya puestas en el teléfono |
 | `sync.py` | aplica en orden lo que se hizo sin conexión (`POST /sync`), todo o nada |
-| `similar.py` | ¿dos cosas son la misma? (texto sin acentos ni relleno); solo avisa, nunca borra |
+| `similar.py` | ¿dos cosas son la misma? (texto sin acentos ni relleno); nunca borra (0.29: lo mismo no se duplica y no se pregunta) |
 | `repetidos.py` | pares de cosas apuntadas dos veces, para que la persona elija |
 | `compras.py` | lista de compras (0.28): separa la cantidad, adivina y aprende el pasillo, «lo de siempre», texto para compartir |
 | `when.py` | fechas como las dice una persona: «martes 22 de diciembre a las 9:00» |
+| `supuestos.py` | 0.29: la hora que tiene sentido (madrugada que nadie dijo, hora que ya pasó, «mañana» de madrugada) para no preguntar |
 | `journal.py` | bitácora de lo que Aurora sí hizo (30 días) |
 | `learning.py` | lo que Aurora aprende: qué dato se acepta guardar, hábitos, app de música |
 | `backup.py` | copia diaria de la base en `hub/respaldos/` (se guardan 14) |

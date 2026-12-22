@@ -20,6 +20,9 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
 - Borrar por voz pide confirmación; borrar con un gesto en la pantalla se hace y ofrece «Deshacer» (19 dic 2026).
 - Al reconectar tras usarla sin conexión, Aurora puede preguntar por los choques y Jean contesta normal (19 dic 2026).
 - Cosas que parecen repetidas: se enseñan en pares y él elige; nada se borra solo (21 dic 2026).
+- Pocas preguntas (22 dic 2026): si algo tiene una respuesta razonable (la hora, el día, si ya estaba apuntado, si una
+  nota es en realidad un pendiente), Aurora lo decide y dice qué entendió; él corrige si no era. Siguen pidiendo su sí:
+  enviar, llamar, dinero, borrar y un contacto dudoso. Lo que se anota debe verse claro (tarjeta con tipo, día y hora).
 - Los recordatorios siguen en su propia tabla; no se pasaron a la de pendientes (21 dic 2026).
 - Hoy con carrusel más bajo y mosaicos; Compras como pestaña propia en la Agenda; nunca preguntar en Ábaco si una compra
   fue gasto (22 dic 2026).
