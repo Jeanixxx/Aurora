@@ -2,7 +2,7 @@
 import json
 import threading
 
-from aurora.app_links import APPS, app_link_tools
+from aurora.app_links import APPS, CATALOG_TTL, app_link_tools, confirm_question
 from aurora.outbox import Outbox
 from aurora.reply_gate import ReplyGate
 
@@ -95,3 +95,83 @@ def test_un_catalogo_mal_formado_no_rompe_nada():
     o = Outbox()
     phone(o, lambda cmd: (True, "esto no es json"))
     assert "no entiendo" in tools(o)["apps_conectadas"].fn(app="filament").lower()
+
+
+# 0.29: el catálogo se guarda un rato (menos idas y vueltas al teléfono) y la app puede dar la pregunta exacta.
+
+def contar(outbox, replies):
+    """Como phone(), pero cuenta las órdenes por tipo."""
+    cuenta = {}
+
+    def r(cmd):
+        cuenta[cmd["type"]] = cuenta.get(cmd["type"], 0) + 1
+        return replies(cmd)
+    phone(outbox, r)
+    return cuenta
+
+
+def test_el_catalogo_se_pide_una_vez_y_se_reusa():
+    o = Outbox()
+    cuenta = contar(o, filament)
+    t = tools(o)
+    t["usar_app"].fn(app="filament", herramienta="pedidos_pendientes")
+    t["usar_app"].fn(app="filament", herramienta="pedidos_pendientes", datos={"cliente": "Ana"})
+    t["apps_conectadas"].fn(app="filament")
+    assert cuenta == {"app_tools": 1, "app_run": 2}
+
+
+def test_el_catalogo_guardado_caduca():
+    o = Outbox()
+    cuenta = contar(o, filament)
+    ahora = [0.0]
+    t = {x.name: x for x in app_link_tools(o, ReplyGate(lambda c, tt: None), wait=0.5, clock=lambda: ahora[0])}
+    t["usar_app"].fn(app="filament", herramienta="pedidos_pendientes")
+    ahora[0] += CATALOG_TTL + 1
+    t["usar_app"].fn(app="filament", herramienta="pedidos_pendientes")
+    assert cuenta["app_tools"] == 2
+
+
+def test_si_la_herramienta_no_estaba_se_vuelve_a_pedir_el_catalogo():
+    o = Outbox()
+    cuenta = contar(o, filament)
+    t = tools(o)
+    assert "no tiene" in t["usar_app"].fn(app="filament", herramienta="nueva").lower()
+    assert cuenta["app_tools"] == 2   # la app pudo actualizarse: se pregunta otra vez antes de decir que no
+
+
+def test_un_catalogo_que_fallo_no_se_guarda():
+    o = Outbox()
+    respuestas = iter([(False, "Filament Studio no respondió"), (True, json.dumps(CATALOG))])
+    contar(o, lambda cmd: next(respuestas) if cmd["type"] == "app_tools" else (True, "ok"))
+    t = tools(o)
+    assert "no respondió" in t["apps_conectadas"].fn(app="filament")
+    assert "pedidos_pendientes" in t["apps_conectadas"].fn(app="filament")
+
+
+def con_pregunta(cmd):
+    if cmd["type"] == "app_tools":
+        cat = json.loads(json.dumps(CATALOG))
+        cat["tools"][1]["confirm"] = "¿Anoto un pago de {monto} pesos al pedido {pedido}?"
+        return True, json.dumps(cat)
+    return filament(cmd)
+
+
+def test_la_pregunta_usa_la_plantilla_de_la_app_y_dice_en_que_app():
+    o = Outbox()
+    gate = ReplyGate(lambda c, t: None)
+    phone(o, con_pregunta)
+    out = tools(o, gate)["usar_app"].fn(app="filament", herramienta="registrar_pago", datos={"pedido": "12", "monto": 350})
+    assert "¿Anoto un pago de 350 pesos al pedido 12 en Filament Studio?" in out
+
+
+def test_si_falta_un_dato_de_la_plantilla_se_usa_la_pregunta_de_siempre():
+    o = Outbox()
+    phone(o, con_pregunta)
+    out = tools(o)["usar_app"].fn(app="filament", herramienta="registrar_pago", datos={"pedido": "12"})
+    assert "¿Hago esto en Filament Studio" in out and "{monto}" not in out
+
+
+def test_una_plantilla_rara_no_se_usa():
+    assert confirm_question("Filament Studio", "linea uno\nlinea dos {x}?", {"x": "1"}) is None
+    assert confirm_question("Filament Studio", "x" * 300 + "?", {}) is None
+    assert confirm_question("Filament Studio", "", {}) is None
