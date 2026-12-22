@@ -288,7 +288,7 @@ jobs:
             echo
             echo "Fallas: $(grep -c FALLA navegacion-in/resultados.tsv 2>/dev/null || echo ?)"
             echo
-            for g in capturas-out/navegacion/*.gif; do [ -f "$g" ] && echo "<img src=\"navegacion/$(basename "$g")\" width=\"200\">"; done
+            for g in capturas-out/navegacion/*.gif; do if [ -f "$g" ]; then echo "<img src=\"navegacion/$(basename "$g")\" width=\"200\">"; fi; done
           } >> capturas-out/README.md
       - name: Publicar en la rama «capturas»
         env:
