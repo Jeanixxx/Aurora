@@ -27,6 +27,9 @@ data class Item(
     val updatedAt: String? = null,    // para resolver choques al reconectar
     val occurrence: Int = 0,          // >0: otra vez de un recordatorio que se repite (solo se ve en el calendario)
     val list: String? = null,         // 0.26: «compras» = pendiente de la lista de compras
+    val qty: String = "",             // 0.27: compras: «2 kg», «3»
+    val aisle: String = "",           // 0.27: compras: el pasillo (lo pone el hub; vacío = aún sin pasillo)
+    val store: String = "",           // 0.27: compras: la tienda, si se dijo
 ) {
     /** EVENT (0.26): una cita del calendario del teléfono. Solo se ve (Hoy, Calendario); no se mueve ni se marca desde aquí. */
     enum class Kind { REMINDER, TASK, EVENT }
@@ -265,14 +268,17 @@ object Agenda {
 
     // ---------------------------------------------------------------- pendientes
 
-    enum class Filter(val label: String) { ALL("Todos"), TODAY("Hoy"), NEXT("Próximos"), NONE("Sin fecha"), BUY("Compras") }
+    // 0.27: las compras tienen su propia pestaña; en Pendientes ya no hay filtro «Compras» ni aparecen
+    enum class Filter(val label: String) { ALL("Todos"), TODAY("Hoy"), NEXT("Próximos"), NONE("Sin fecha") }
 
     data class TaskView(val tops: List<Item>, val late: List<Item>, val today: List<Item>, val next: List<Item>, val noDate: List<Item>,
-                        val done: List<Item>, val todayTotal: Int, val todayDone: Int, val counts: Map<Filter, Int>,
-                        val shopping: List<Item> = emptyList())
+                        val done: List<Item>, val todayTotal: Int, val todayDone: Int, val counts: Map<Filter, Int>)
+
+    /** Pendientes de verdad: lo que no es de la lista de compras. */
+    fun chores(items: List<Item>) = items.filter { it.isTask && !it.isShopping }
 
     fun taskView(items: List<Item>, today: String): TaskView {
-        val ts = items.filter { it.isTask }
+        val ts = chores(items)
         val open = ts.filter { it.status != Item.Status.DONE }
         val done = ts.filter { it.status == Item.Status.DONE }.sortedByDescending { it.doneAt ?: "" }
         val tops = topList(ts, today)
@@ -290,14 +296,12 @@ object Agenda {
             todayTotal = forToday.size,
             todayDone = forToday.count { it.status == Item.Status.DONE },
             counts = mapOf(Filter.ALL to open.size, Filter.TODAY to open.count { it.day == today },
-                           Filter.NEXT to open.count { dated(it) && it.day!! > today }, Filter.NONE to open.count { !dated(it) },
-                           Filter.BUY to open.count { it.isShopping }),
-            shopping = open.filter { it.isShopping }.sortedBy(::sortKey),
+                           Filter.NEXT to open.count { dated(it) && it.day!! > today }, Filter.NONE to open.count { !dated(it) }),
         )
     }
 
     fun column(items: List<Item>, status: Item.Status): List<Item> {
-        val l = items.filter { it.isTask && it.status == status }
+        val l = chores(items).filter { it.status == status }
         return if (status == Item.Status.DONE) l.sortedByDescending { it.doneAt ?: "" } else l.sortedBy { it.day ?: "9" }
     }
 
@@ -334,7 +338,8 @@ object Agenda {
         val status = when (str(o, "status")) { "doing" -> Item.Status.DOING; "done" -> Item.Status.DONE; "todo" -> Item.Status.TODO; else -> column }
         return Item(o.optInt("id"), Item.Kind.TASK, o.optString("text"), day, if (day == null) null else timeOf(str(o, "time")),
                     dur = o.optInt("dur", 0), note = str(o, "note").orEmpty(), status = status, doneAt = str(o, "done_at"),
-                    top = o.optBoolean("top"), updatedAt = str(o, "updated_at"), list = str(o, "list"))
+                    top = o.optBoolean("top"), updatedAt = str(o, "updated_at"), list = str(o, "list"),
+                    qty = str(o, "qty").orEmpty(), aisle = str(o, "aisle").orEmpty(), store = str(o, "tienda").orEmpty())
     }
 
     /** /board y /notes del hub. Un hub viejo (sin los campos de 0.24) sirve igual: lo que falta queda vacío. */
@@ -377,7 +382,8 @@ object Agenda {
                 .put("day", i.day ?: JSONObject.NULL).put("time", i.time ?: JSONObject.NULL).put("dur", i.dur).put("note", i.note)
                 .put("done", i.done).put("repeat", i.repeat ?: JSONObject.NULL).put("late", i.late).put("status", i.status.name)
                 .put("doneAt", i.doneAt ?: JSONObject.NULL).put("top", i.top).put("updatedAt", i.updatedAt ?: JSONObject.NULL)
-                .put("occ", i.occurrence).put("list", i.list ?: JSONObject.NULL))
+                .put("occ", i.occurrence).put("list", i.list ?: JSONObject.NULL)
+                .put("qty", i.qty).put("aisle", i.aisle).put("store", i.store))
         }
         val notes = JSONArray()
         s.notes.forEach { n ->
@@ -395,7 +401,7 @@ object Agenda {
                 Item(j.getInt("id"), if (j.getString("k") == "r") Item.Kind.REMINDER else Item.Kind.TASK, j.getString("title"),
                      str(j, "day"), str(j, "time"), j.optInt("dur"), j.optString("note"), j.optBoolean("done"), str(j, "repeat"),
                      j.optBoolean("late"), Item.Status.valueOf(j.optString("status", "TODO")), str(j, "doneAt"), j.optBoolean("top"),
-                     str(j, "updatedAt"), j.optInt("occ"), str(j, "list"))
+                     str(j, "updatedAt"), j.optInt("occ"), str(j, "list"), j.optString("qty"), j.optString("aisle"), j.optString("store"))
             }.getOrNull()
         }
         val notes = objects(o.optJSONArray("notes")).mapNotNull { j ->

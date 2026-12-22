@@ -52,6 +52,9 @@ object AgendaStore {
     /** 0.26: cosas que parecen apuntadas dos veces (las encuentra el hub 0.27; con un hub anterior, ninguna). */
     var pairs: List<DupPair> = emptyList()
         private set
+    /** 0.27: «lo de siempre» de la lista de compras (del hub; un hub viejo no las tiene y la lista queda vacía). */
+    var suggestions: List<Suggestion> = emptyList()
+        private set
     /** Falso cuando el último intento no llegó al hub (sin red, Tailscale apagado o PC dormida). */
     var online = true
         private set
@@ -118,6 +121,7 @@ object AgendaStore {
             val b = HubClient.call("GET", "/board?days=120", readTimeout = 20000)
             val n = if (b.ok) HubClient.call("GET", "/notes", readTimeout = 20000) else null
             val d = if (b.ok) HubClient.call("GET", "/duplicates", readTimeout = 20000) else null
+            val g = if (b.ok) HubClient.call("GET", "/compras/sugerencias", readTimeout = 20000) else null
             main.post {
                 if (b.ok && ticket > applied) {
                     applied = ticket
@@ -125,6 +129,7 @@ object AgendaStore {
                     val fresh = Agenda.parse(b.body, if (n?.ok == true) n.body else null)
                     server = if (n?.ok == true) fresh else fresh.copy(notes = server.notes)
                     if (d != null) pairs = if (d.ok) Duplicates.parse(d.body) else emptyList()
+                    if (g != null) suggestions = if (g.ok) Shopping.suggestions(g.body) else emptyList()
                     local.removeAll { it.stage == Pending.Stage.SENT && it.after < ticket }
                     save()
                     render()
@@ -283,6 +288,21 @@ object AgendaStore {
             val r = HubClient.call("POST", "/duplicates/resolve", Duplicates.resolve(pair, keep), readTimeout = 20000)
             main.post {
                 if (r.ok) { pairs = pairs.filter { it.key != pair.key }; render(); syncAlarms(); refresh(); done(null) }
+                else done(if (r.code == 0) "Sin conexión: inténtalo cuando vuelva." else reason(r))
+            }
+        }.start()
+    }
+
+    /**
+     * 0.27: «Limpiar»: lo ya comprado sale de la lista (en el hub no se borra: queda para «lo de siempre» y el historial).
+     * Solo con conexión. [done] recibe el error o null.
+     */
+    fun clearBought(done: (String?) -> Unit) {
+        if (app == null || HubClient.token.isEmpty()) { done("Sin conexión con el hub."); return }
+        Thread {
+            val r = HubClient.call("POST", "/compras/limpiar", "{}", readTimeout = 20000)
+            main.post {
+                if (r.ok) { refresh(); done(null) }
                 else done(if (r.code == 0) "Sin conexión: inténtalo cuando vuelva." else reason(r))
             }
         }.start()

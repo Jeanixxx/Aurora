@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.27.0, app 0.26.0)
+# Aurora: mapa del proyecto (hub 0.28.0, app 0.27.0)
 
 Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) piensa y guarda; la **app** (Android) oye, habla y ejecuta en el teléfono. Se hablan por HTTP dentro de Tailscale.
 
@@ -55,7 +55,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 Órdenes nuevas en 0.26 por `/commands`: `app_tools` y `app_run` (apps conectadas, ver `docs/apps-conectadas.md`).
 
 ## Variables del hub
-`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
+`ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `AURORA_SOLO_RED` (0.28; por omisión `1`: el hub solo contesta a direcciones privadas de tu casa, al propio equipo y a Tailscale, `100.64.0.0/10` y `fd7a:115c:a1e0::/48`; desde una dirección pública responde 403 sin leer nada; `0` lo apaga, p. ej. detrás de otro proxy); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web.
 
 ## Datos en el teléfono
 Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
@@ -324,3 +324,12 @@ Plan e investigación: Claude Doc «Aurora: plan de actualización de interfaz y
 - **Hoy.** Sale de la misma agenda que el Calendario (`TodayCards`): una carta por cosa de hoy en un carrusel (`SideScroller` con `page`), y arriba una tarjeta fija con el disponible de Ábaco. De `/today` solo se usan los mensajes sin leer.
 - **Letra y Eureka.** «Tamaño de letra» en el panel (`TextScale`, toda la app). La fila «Eureka (ideas)» dice si falta la huella y la copia para ponerla en la variable `EUREKA_SHA256` de GitHub.
 
+
+## Hub 0.28 y app 0.27: Compras en su pestaña, Hoy de un vistazo, Maestro y el hub solo en tu red
+Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fases 0 y 1; elecciones de Jean: carrusel más bajo, Compras en pestaña propia, nunca preguntar por el gasto en Ábaco).
+- **Compras (hub, `compras.py`).** Una compra sigue siendo un pendiente con `list = compras`. Columnas nuevas (aditivas) `tasks.qty`, `aisle`, `tienda`, `cleared_at`. Al apuntar se separa la cantidad («2 kg de tortilla» → `2 kg` y `tortilla`) y se pone el pasillo por palabras conocidas; si la persona lo corrige, se aprende para esa cosa (hábito `pasillo`, la última elección gana). «Limpiar el carrito» marca `cleared_at`: sale de la lista pero no se borra (historial y «lo de siempre»). «Lo de siempre» (`/compras/sugerencias`): lo comprado dos veces o más en 120 días que no está en la lista; solo se sugiere. Rutas: `POST /tasks/{id}/shop`, `GET /compras/sugerencias`, `POST /compras/limpiar`, `GET /compras/texto`; `/sync` acepta la operación `shop`. Por voz: `add_task` con `lista=compras` (y `tienda`), `cambiar_compra`, `compras_sugerencias`, `limpiar_comprados`; agregar o ver compras abre la ventana `compras`.
+- **Compras (app, `Shopping` + `ShoppingTab`).** Quinta pestaña de la Agenda: cuánto hay en el carrito, «Compartir» (menú de compartir de Android; lo mandas tú), tiendas como filtro, «Lo de siempre», lo que falta por pasillo en el orden de la tienda y el carrito con «Limpiar». Fila: casilla grande, toque abre Pasillo, Tienda y Borrar. Mientras Compras está a la vista la pantalla no se apaga (`keepScreenOn`, solo con la Agenda en pantalla). Pendientes ya no enseña compras ni tiene el filtro «Compras» (`Agenda.chores`).
+- **Hoy.** Saludo según la hora, fecha y un anillo con lo hecho; carrusel más bajo (cartas de 128 dp, 74 % del ancho, las de los lados asoman) con puntos; cuatro mosaicos: tu dinero (Ábaco), Compras, Mis 3 de hoy y Mensajes (se despliegan); «Día libre» con el degradado de la aurora. La esfera no se tocó.
+- **Hub solo en tu red.** `api.Gate` revisa la dirección antes que la contraseña (`trusted_client`); ver `AURORA_SOLO_RED` arriba.
+- **Maestro.** `android/maestro/*.yaml` (Hoy y Compras; Pendientes sin compras) corre en el job `maestro` de `android.yml` con `android/capturas/maestro.sh`, contra el hub falso; el resultado y las capturas quedan en la rama `capturas`, carpeta `maestro/`. Complementa `navegacion.sh` (que mide el gesto).
+- **Capturas.** `Camara.full` toma solo lo que está a la vista: antes «hoy-completa» salía con el chat.

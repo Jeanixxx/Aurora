@@ -181,9 +181,53 @@ jobs:
           path: navegacion-out
           if-no-files-found: warn
 
+  # 0.27: pruebas de pantalla con Maestro (android/maestro/*.yaml): lo que dice Hoy, Compras y Pendientes en la app de verdad
+  maestro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: APK de prueba y datos de muestra
+        working-directory: android
+        run: |
+          bash capturas/reintentar.sh assembleDebug --no-daemon
+          bash capturas/reintentar.sh testDebugUnitTest -Pcapturas=datos -PcapturasDir="$GITHUB_WORKSPACE/datos" --no-daemon
+      - name: Instalar Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          "$HOME/.maestro/bin/maestro" --version
+      - name: Acelerar el emulador (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Flujos de Maestro en el emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1220x2712
+          script: bash android/capturas/maestro.sh "$GITHUB_WORKSPACE/maestro-out" "$GITHUB_WORKSPACE/datos"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maestro
+          path: maestro-out
+          if-no-files-found: warn
+
   # Deja todo en la rama «capturas»: https://github.com/jeanixxx/aurora/tree/capturas/<rama>
   publicar:
-    needs: [capturas, emulador, navegacion]
+    needs: [capturas, emulador, navegacion, maestro]
     if: always() && needs.capturas.result == 'success'
     runs-on: ubuntu-latest
     concurrency:
@@ -204,6 +248,29 @@ jobs:
         with:
           name: navegacion
           path: navegacion-in
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: maestro
+          path: maestro-in
+      - name: Pruebas de Maestro (resultado y capturas)
+        run: |
+          [ -d maestro-in ] || exit 0
+          mkdir -p capturas-out/maestro
+          cp maestro-in/maestro.xml maestro-in/maestro.log capturas-out/maestro/ 2>/dev/null || true
+          for f in maestro-in/*.png; do [ -f "$f" ] && cp "$f" capturas-out/maestro/; done
+          fails=$(grep -o 'failures="[0-9]*"' maestro-in/maestro.xml 2>/dev/null | head -1 | grep -o '[0-9]*')
+          {
+            echo
+            echo "## Pruebas de pantalla (Maestro)"
+            echo
+            echo "android/maestro/*.yaml en el emulador; resultado en [maestro/maestro.xml](maestro/maestro.xml). Fallas: ${fails:-?}"
+            echo
+            for g in capturas-out/maestro/*.png; do [ -f "$g" ] && echo "<img src=\"maestro/$(basename "$g")\" width=\"200\">"; done
+          } >> capturas-out/README.md
+          for f in capturas-out/maestro/*.png; do
+            [ -f "$f" ] && printf '%s\tMaestro\t%s\n' "${f#capturas-out/}" "Maestro: $(basename "$f" .png)" >> capturas-out/lista.txt
+          done
       - name: Prueba de navegación (resultados, capturas ligeras y GIF)
         run: |
           [ -d navegacion-in ] || exit 0

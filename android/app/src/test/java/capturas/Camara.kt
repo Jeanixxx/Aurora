@@ -206,7 +206,10 @@ open class Camara {
      * sobre el fondo de la app (solo si de verdad no cabe).
      */
     fun full(name: String, title: String, group: String, from: View = root) {
-        val scroll = scrollables(from).filter { it.isShown && it.getChildAt(0) != null && it.getChildAt(0).height > it.height + 4 }
+        // 0.27: solo lo que está a la vista. El deslizador tiene todas las ventanas puestas (isShown es cierto aunque estén fuera
+        // de la pantalla): antes «hoy-completa» salía con el chat, que era el más grande. Si lo visible cabe entero, se toma igual.
+        val visible = scrollables(from).filter { it.isShown && it.getChildAt(0) != null && onScreen(it) }
+        val scroll = (visible.filter { it.getChildAt(0).height > it.height + 4 }.ifEmpty { visible })
             .maxByOrNull { it.width * it.height } ?: return
         val child = scroll.getChildAt(0)
         val pad = (16 * act.resources.displayMetrics.density).toInt()
@@ -220,6 +223,12 @@ open class Camara {
         write(bmp, "$theme/$name.png")
         entries.put(JSONObject().put("file", "$theme/$name.png").put("title", title).put("group", group).put("theme", theme).put("kind", "completa"))
         println("Captura completa: $theme/$name.png")
+    }
+
+    /** ¿Se ve al menos la mitad de su ancho en la pantalla? (una ventana vecina del deslizador no) */
+    private fun onScreen(v: View): Boolean {
+        val r = android.graphics.Rect()
+        return v.getGlobalVisibleRect(r) && r.width() * 2 >= v.width && r.left < root.width && r.right > 0
     }
 
     private fun scrollables(v: View): List<ScrollView> {

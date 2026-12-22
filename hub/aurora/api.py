@@ -1,4 +1,5 @@
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -26,7 +27,7 @@ from .inbox import Inbox, Notification
 from .insights import detect_insight
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, say
-from . import repetidos
+from . import compras, repetidos
 from .store import _fold as fold, Limit, origen
 from .sync import Sync, question as sync_question
 from .tools import EARLY_HOURS, REPEATS
@@ -48,7 +49,21 @@ MAX_ID = 2**62   # más grande no cabe en la base
 # lo único que puede usar un resumen que nadie está oyendo: leer, nunca escribir, borrar, abrir ni mandar
 READ_ONLY = frozenset({"gmail_search", "gmail_read", "drive_search", "drive_read", "gcal_list", "que_hice", "notion_search",
                        "notion_read", "consultar_agenda", "consultar_abaco", "list_reminders", "read_notifications", "list_tasks",
-                       "read_notes", "what_i_know", "archivo_notificaciones", "duet_buzon", "duet_esperan_si", "duet_resultados", "duet_nuevos"})
+                       "read_notes", "what_i_know", "archivo_notificaciones", "duet_buzon", "duet_esperan_si", "duet_resultados", "duet_nuevos",
+                       "compras_sugerencias"})
+# 0.28: redes de las que el hub acepta pedidos: la casa (privadas), el propio equipo y Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48)
+TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+
+
+def trusted_client(host: str | None) -> bool:
+    """¿Viene de tu red o de Tailscale? Una dirección pública (alguien que llegó por un puerto abierto del router) no."""
+    try:
+        ip = ipaddress.ip_address((host or "").split("%")[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_private or ip.is_link_local or any(ip in net for net in TAILSCALE_NETS if ip.version == net.version)
 MAX_REQUEST = 2 * 1024 * 1024   # 2 MB: la sincronización de avisos más grande cabe de sobra
 MAX_SYNC = 16 * 1024 * 1024    # /sync: una fila larga de notas hechas sin conexión
 OFFER_COOLDOWN = 1800.0   # media hora entre ofertas del mismo tipo
@@ -144,6 +159,17 @@ class TaskIn(WhenIn):
     note: str | None = Field(default=None, max_length=1000)
     top: bool = False
     list: str | None = Field(default=None, pattern="^compras$")   # 0.27: lista de compras
+    # 0.28: sin cantidad ni pasillo, el hub los saca del texto («2 kg de tortilla»)
+    qty: str | None = Field(default=None, max_length=40)
+    aisle: str | None = Field(default=None, max_length=40)
+    tienda: str | None = Field(default=None, max_length=40)
+
+
+class ShopIn(Incoming):
+    """0.28: cambiar cantidad, pasillo o tienda de una compra. Sin el campo: se queda; con "": se quita."""
+    qty: str | None = Field(default=None, max_length=40)
+    aisle: str | None = Field(default=None, max_length=40)
+    tienda: str | None = Field(default=None, max_length=40)
 
 
 class MoveIn(Incoming):
@@ -168,7 +194,7 @@ class NoteIn(Incoming):
 class SyncOp(Incoming):
     seq: int = Field(ge=0, le=MAX_ID)
     at: str = Field(default="", max_length=40)   # cuándo se hizo en el teléfono (hora local)
-    op: str = Field(pattern="^(add|reschedule|complete|reopen|delete|schedule|status|top|pin|to_task|move)$")
+    op: str = Field(pattern="^(add|reschedule|complete|reopen|delete|schedule|status|top|pin|to_task|move|shop)$")
     kind: str = Field(pattern="^(reminder|task|note)$")
     id: int = Field(default=0, ge=-(2**31), le=MAX_ID)   # negativo: creado sin conexión
     base: str | None = Field(default=None, max_length=40)   # updated_at que el teléfono vio antes de cambiarlo
@@ -209,8 +235,8 @@ class Gate:
     grande que el límite se corta al pasarlo, venga o no con Content-Length (antes, uno «troceado» sin tamaño se leía
     entero: 200 MB sin contraseña subían la memoria del hub de 114 a 525 MB)."""
 
-    def __init__(self, app, token: str | None, throttle: AuthThrottle):
-        self.app, self._token, self._throttle = app, token, throttle
+    def __init__(self, app, token: str | None, throttle: AuthThrottle, private_only: bool = False):
+        self.app, self._token, self._throttle, self._private_only = app, token, throttle, private_only
 
     @staticmethod
     async def _reply(send, status: int, detail: str) -> None:
@@ -223,6 +249,9 @@ class Gate:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = dict(scope.get("headers") or [])
+        if self._private_only and not trusted_client(scope["client"][0] if scope.get("client") else None):
+            # 0.28: ni siquiera se revisa la contraseña: desde internet abierta el hub no contesta nada
+            return await self._reply(send, 403, "el hub solo atiende tu red y Tailscale")
         if self._token is not None:
             who = scope["client"][0] if scope.get("client") else "?"
             if self._throttle.blocked(who):
@@ -278,7 +307,8 @@ def _held(lock: threading.Lock):
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
-               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, now=datetime.now, tunnel=None) -> FastAPI:
+               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, now=datetime.now, tunnel=None,
+               private_only: bool = False) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -295,7 +325,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     api = FastAPI(title="Aurora hub", dependencies=[Depends(auth)], docs_url=None, redoc_url=None, openapi_url=None)
 
     # FastAPI lee el cuerpo ANTES de revisar la contraseña: la puerta revisa la contraseña y el tamaño primero (ver Gate)
-    api.add_middleware(Gate, token=token, throttle=throttle)
+    api.add_middleware(Gate, token=token, throttle=throttle, private_only=private_only)
 
     @api.exception_handler(RequestValidationError)
     def bad_request(request: Request, exc: RequestValidationError):
@@ -675,7 +705,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 _early(datetime.fromisoformat(f"{day}T{t.time}"), None, t.confirm_early)
             if t.top and store.top_count(datetime.now()) >= 3:
                 raise HTTPException(status_code=409, detail={"why": "limite", "message": "Ya tienes 3 prioridades. Quita una para elegir otra."})
-            tid = store.add_task(t.text.strip(), day, t.time, t.dur, t.note, list=t.list)
+            text, qty, aisle = t.text.strip(), t.qty, t.aisle
+            if t.list == "compras":
+                text, qty, aisle = compras.alta(store, text, qty, aisle)
+            tid = store.add_task(text, day, t.time, t.dur, t.note, list=t.list, qty=qty, aisle=aisle, tienda=compras.tienda(t.tienda))
             if t.top:
                 _limit(lambda: store.set_task_top(tid, True, datetime.now()))
             return {"id": tid}
@@ -690,6 +723,28 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 before = datetime.fromisoformat(f"{old['day']}T{old['time']}") if old["day"] and old["time"] else None
                 _early(datetime.fromisoformat(f"{day}T{w.time}"), before, w.confirm_early)
             return {"ok": store.schedule_task(item_id, day, w.time, w.dur)}
+
+        @api.post("/tasks/{item_id}/shop")
+        def task_shop(s: ShopIn, item_id: int = Path(ge=0, le=MAX_ID)):
+            """0.28: cantidad, pasillo o tienda de una compra. Elegir el pasillo lo aprende para esa cosa."""
+            if store.task_item(item_id) is None:
+                raise HTTPException(status_code=404, detail="no existe")
+            if s.aisle and compras.valido(s.aisle) is None:
+                raise HTTPException(status_code=422, detail="pasillo desconocido")
+            return {"ok": compras.cambiar(store, item_id, datetime.now(), s.qty, s.aisle, s.tienda)}
+
+        @api.get("/compras/sugerencias")
+        def shopping_suggestions():
+            """«Lo de siempre»: lo comprado al menos dos veces que no está en la lista. Solo se sugiere."""
+            return {"items": compras.sugerencias(store, datetime.now()), "aisles": list(compras.PASILLOS)}
+
+        @api.post("/compras/limpiar")
+        def shopping_clear():
+            return {"cleared": store.clear_bought(datetime.now())}
+
+        @api.get("/compras/texto")
+        def shopping_text(tienda: str | None = None):
+            return {"text": compras.texto(store.open_shopping(), compras.tienda(tienda))}
 
         @api.post("/tasks/{item_id}/top")
         def task_top(f: FlagIn, item_id: int = Path(ge=0, le=MAX_ID)):

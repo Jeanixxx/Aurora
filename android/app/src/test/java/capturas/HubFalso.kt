@@ -99,6 +99,7 @@ class HubFalso {
         method == "GET" && path == "/learned" -> 200 to Muestra.learned()
         method == "GET" && path == "/connectors" -> 200 to Muestra.connectors()
         method == "GET" && path == "/contacts/priority" -> 200 to Muestra.priority()
+        method == "GET" && path == "/compras/sugerencias" -> 200 to Muestra.suggestions()
         method == "GET" && path == "/reminders/upcoming" -> 200 to """{"items": []}"""
         method == "GET" && path == "/commands" -> 200 to """{"items": []}"""
         method == "POST" && path == "/utterance" -> {

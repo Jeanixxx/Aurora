@@ -20,7 +20,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * La agenda (0.24): Calendario, Recordatorios, Pendientes y Notas en una sola ventana del deslizador, con barra inferior.
+ * La agenda (0.24): Calendario, Recordatorios, Pendientes, Compras (0.27) y Notas en una sola ventana del deslizador, con
+ * barra inferior.
  *
  * Por qué así: el deslizador de ventanas se queda con los gestos de lado, y la agenda los necesita (deslizar una fila,
  * columnas del tablero, arrastrar). Con la barra, las cuatro vistas se eligen con el pulgar, abajo, y los gestos de lado
@@ -30,7 +31,7 @@ import android.widget.TextView
 class AgendaPage(private val act: Activity, private val ui: Ui, private val overlay: FrameLayout) {
     enum class Tab(val label: String, val add: String) {
         CALENDAR("Calendario", "Nuevo pendiente para el día que ves"), REMINDERS("Recordatorios", "Nuevo recordatorio"),
-        TASKS("Pendientes", "Nuevo pendiente"), NOTES("Notas", "Nueva nota")
+        TASKS("Pendientes", "Nuevo pendiente"), SHOPPING("Compras", "Agregar a compras"), NOTES("Notas", "Nueva nota")
     }
 
     val kit = Kit(act, ui)
@@ -56,8 +57,15 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     private val calendar = CalendarTab(this)
     private val reminders = RemindersTab(this)
     private val tasks = TasksTab(this)
+    private val shopping = ShoppingTab(this)
     private val notes = NotesTab(this)
-    private fun current(): AgendaTab = when (tab) { Tab.CALENDAR -> calendar; Tab.REMINDERS -> reminders; Tab.TASKS -> tasks; Tab.NOTES -> notes }
+    private fun current(): AgendaTab = when (tab) {
+        Tab.CALENDAR -> calendar; Tab.REMINDERS -> reminders; Tab.TASKS -> tasks; Tab.SHOPPING -> shopping; Tab.NOTES -> notes
+    }
+
+    /** 0.27: la Agenda está (o deja de estar) a la vista en el deslizador. En Compras la pantalla no se apaga mientras compras. */
+    fun visible(on: Boolean) { shopping.awake(on && tab == Tab.SHOPPING) }
+    private var onScreen = false
 
     /** Cuándo la tocó la persona por última vez (para no moverla sola mientras la usa). */
     var lastTouch = 0L
@@ -130,7 +138,10 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
         Tab.values().forEachIndexed { i, t ->
             val icon = TabIcon(act, kit, i).also { icons.add(it) }
-            val label = kit.text(t.label, 12f, Palette.mist).apply { gravity = Gravity.CENTER; maxLines = 1 }.also { labels.add(it) }
+            // 0.27: cinco pestañas: letra de 11 para que «Recordatorios» quepa en un quinto del ancho
+            val label = kit.text(t.label, 11f, Palette.mist).apply {
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }.also { labels.add(it) }
             row.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 minimumHeight = kit.dp(60)
@@ -152,7 +163,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
 
     private fun placeIndicator(width: Int, animate: Boolean) {
         if (width <= 0) return
-        val slot = width / 4
+        val slot = width / Tab.values().size
         val lp = indicator.layoutParams as FrameLayout.LayoutParams
         val w = slot - kit.dp(16)
         if (lp.width != w) { lp.width = w; indicator.layoutParams = lp }
@@ -176,7 +187,13 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         fab.elevation = kit.dp(4).toFloat()
         kit.press(fab)
         // desde el calendario, el pendiente nuevo va al día que estás viendo (como el «+» del prototipo)
-        fab.setOnClickListener { if (tab == Tab.CALENDAR) create("task", calendar.currentDay(), byHand = false) else create() }
+        fab.setOnClickListener {
+            when (tab) {
+                Tab.CALENDAR -> create("task", calendar.currentDay(), byHand = false)
+                Tab.SHOPPING -> shopping.add()   // 0.27: su propia hoja (cantidad y tienda, sin «para cuándo»)
+                else -> create()
+            }
+        }
         fab.contentDescription = tab.add
     }
 
@@ -188,6 +205,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         tab = t
         content.removeAllViews()
         content.addView(current().view)
+        shopping.awake(onScreen && t == Tab.SHOPPING)
         placeIndicator((bar.getChildAt(0) as FrameLayout).width, animate)
         paintBar()
         fab.contentDescription = t.add
@@ -198,6 +216,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
 
     fun calendarTab() = calendar
     fun tasksTab() = tasks
+    fun shoppingTab() = shopping
 
     private fun renderNow(enterDir: Int? = null) {
         stale = false
@@ -222,7 +241,8 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
         when (window) {
             "calendar" -> select(Tab.CALENDAR, animate = false)
             "reminders" -> select(Tab.REMINDERS, animate = false)
-            "tasks", "board" -> select(Tab.TASKS, animate = false)
+            "tasks", "board" -> select(if (v?.filter == "compras") Tab.SHOPPING else Tab.TASKS, animate = false)   // hub viejo: filtro «compras»
+            "compras" -> select(Tab.SHOPPING, animate = false)
             "notes" -> select(Tab.NOTES, animate = false)
         }
         if (window == "board") tasks.setMode(board = true)
@@ -392,7 +412,7 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
     /** El botón +: Recordatorio, Pendiente o Nota. Si escribes una hora en un pendiente, cambia solo a Recordatorio. */
     fun create(kind: String? = null, day: String? = null, byHand: Boolean = kind != null) {
         lastTouch = System.currentTimeMillis()
-        var k = kind ?: when (tab) { Tab.CALENDAR, Tab.REMINDERS -> "rem"; Tab.TASKS -> "task"; Tab.NOTES -> "note" }
+        var k = kind ?: when (tab) { Tab.CALENDAR, Tab.REMINDERS -> "rem"; Tab.TASKS, Tab.SHOPPING -> "task"; Tab.NOTES -> "note" }
         var chosenByHand = byHand
         var autoRem = false
         var whenRem = "tm9"; var whenTask = if (day != null) "cur" else "today"
@@ -516,10 +536,8 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
             }
             "task" -> {
                 val d = when (whenTask) { "today" -> today; "tom" -> Agenda.add(today, 1); "cur" -> day; else -> null }
-                // 0.26: con el filtro «Compras» a la vista, lo nuevo va a la lista de compras
-                val shop = tab == Tab.TASKS && tasks.shopping
-                change(Change("add", Change.TASK, tmp, mapOf("text" to text, "day" to d, "list" to (if (shop) "compras" else null))),
-                       if (shop) "Quedó en tu lista de compras" else if (d == null) "Quedó en tus pendientes" else "Pendiente para ${Agenda.dayLabel(d, today).lowercase()}",
+                change(Change("add", Change.TASK, tmp, mapOf("text" to text, "day" to d)),
+                       if (d == null) "Quedó en tus pendientes" else "Pendiente para ${Agenda.dayLabel(d, today).lowercase()}",
                        undoable = false)
             }
             else -> change(Change("add", Change.NOTE, tmp, mapOf("text" to text)), "Nota guardada", undoable = false)
@@ -724,7 +742,10 @@ class AgendaPage(private val act: Activity, private val ui: Ui, private val over
 
     fun unfloat() { floating?.let { overlay.removeView(it) }; floating = null }
 
-    fun onLeave() { AgendaStore.sendDelayed(); closeSheet(animate = false); unfloat() }
+    fun onLeave() { AgendaStore.sendDelayed(); closeSheet(animate = false); unfloat(); shopping.awake(false) }
+
+    /** 0.27: el deslizador dice si la Agenda quedó a la vista (para la pantalla encendida de Compras). */
+    fun onShown(on: Boolean) { onScreen = on; visible(on) }
 
     companion object { const val UNDO_MS = 4500L }
 }

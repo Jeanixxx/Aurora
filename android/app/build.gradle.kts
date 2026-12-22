@@ -31,8 +31,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 40
-        versionName = "0.26.0"
+        versionCode = 41
+        versionName = "0.27.0"
         // huella SHA-256 del certificado de Eureka (-PeurekaSha256=...); sin ella el puente rechaza a todos
         manifestPlaceholders["eurekaSha256"] = providers.gradleProperty("eurekaSha256").orElse("").get()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // teléfonos reales; deja fuera x86 y ahorra ~20 MB

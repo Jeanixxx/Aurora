@@ -22,7 +22,9 @@ ORIGEN: ContextVar[str] = ContextVar("origen", default="pantalla")
 ORIGENES = {"voz": "por voz", "pantalla": "en la pantalla", "sin_conexion": "en el teléfono sin conexión", "duet": "desde Duet",
             "programa": "solo (el programa)"}
 HISTORY_DAYS, HISTORY_CAP = 180, 5000
-LISTAS = frozenset({"compras"})   # listas con su propio filtro dentro de Pendientes
+LISTAS = frozenset({"compras"})
+# columnas de un pendiente, en el orden que lee _task_dict
+TASK_COLS = "id, text, day, time, dur, note, top, status, done_at, updated_at, list, qty, aisle, tienda"   # listas con su propio filtro dentro de Pendientes
 
 
 @contextmanager
@@ -121,6 +123,11 @@ class Store:
         for table, column, kind in (("tasks", "list", "TEXT"), ("notes", "pos", "REAL")):
             if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        # 0.28: lista de compras completa: cantidad, pasillo, tienda y cuándo se limpió de «comprados» (no se borra: queda
+        # para «lo de siempre» y el historial). Aditivo: una base vieja se abre igual y un hub anterior la sigue leyendo.
+        for column in ("qty", "aisle", "tienda", "cleared_at"):
+            if column not in [r[1] for r in self._db.execute("PRAGMA table_info(tasks)")]:
+                self._db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
         self._db.execute("CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, "
                          "item INTEGER NOT NULL, what TEXT NOT NULL, origin TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS dup_distinct (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
@@ -530,12 +537,14 @@ class Store:
     # ---- pendientes (cosas por hacer, sin hora)
 
     def add_task(self, text: str, day: str | None = None, time: str | None = None, dur: int | None = None, note: str | None = None,
-                 list: str | None = None) -> int:
+                 list: str | None = None, qty: str | None = None, aisle: str | None = None, tienda: str | None = None) -> int:
         lst = list if list in LISTAS else None
         with self._lock:
-            cur = self._db.execute("INSERT INTO tasks (text, day, time, dur, note, updated_at, list) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                   (text, day or None, (time or None) if day else None, dur, note, self._stamp(), lst))
-            where = " en compras" if lst == "compras" else ""
+            cur = self._db.execute("INSERT INTO tasks (text, day, time, dur, note, updated_at, list, qty, aisle, tienda) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (text, day or None, (time or None) if day else None, dur, note, self._stamp(), lst,
+                                    qty or None, aisle or None, tienda or None))
+            where = " en compras" + (f" ({qty})" if qty else "") if lst == "compras" else ""
             self._log("task", cur.lastrowid, f"creado «{text[:120]}»{where}, {self._cuando(day, time if day else None)}")
             self._commit()
         self.ops.add("added", "task", cur.lastrowid)
@@ -544,16 +553,15 @@ class Store:
     def task_item(self, id: int) -> dict | None:
         """Un pendiente con todos sus datos (hecho o no)."""
         with self._lock:
-            row = self._db.execute("SELECT id, text, day, time, dur, note, top, status, done_at, updated_at, list FROM tasks WHERE id = ?",
-                                   (id,)).fetchone()
+            row = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE id = ?", (id,)).fetchone()
         return None if row is None else self._task_dict(row)
 
     @staticmethod
     def _task_dict(row) -> dict:
-        i, t, d, tm, du, n, top, st, done_at, u, lst = row
+        i, t, d, tm, du, n, top, st, done_at, u, lst, qty, aisle, tienda = row
         return {"id": i, "text": t, "day": d, "time": tm, "dur": du, "note": n or "", "top": bool(top),
                 "status": "done" if done_at else ("doing" if st == "doing" else "todo"), "done_at": done_at, "updated_at": u,
-                "list": lst}
+                "list": lst, "qty": qty or "", "aisle": aisle or "", "tienda": tienda or ""}
 
     @staticmethod
     def _cuando(day: str | None, time: str | None) -> str:
@@ -612,16 +620,67 @@ class Store:
         """El tablero: por hacer, en curso y lo hecho en los últimos [done_days] días. Cada uno con todos sus datos (0.24):
         una app vieja solo lee id, text y day, así que los campos nuevos no le estorban."""
         since = (now - timedelta(days=done_days)).isoformat()
-        cols = "id, text, day, time, dur, note, top, status, done_at, updated_at, list"
         with self._lock:
-            open_ = self._db.execute(f"SELECT {cols} FROM tasks WHERE done_at IS NULL ORDER BY id").fetchall()
-            done = self._db.execute(f"SELECT {cols} FROM tasks WHERE done_at >= ? ORDER BY done_at DESC", (since,)).fetchall()
+            open_ = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE done_at IS NULL ORDER BY id").fetchall()
+            # 0.28: lo comprado que la persona ya limpió de la lista no vuelve a la pantalla
+            done = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE done_at >= ? AND cleared_at IS NULL ORDER BY done_at DESC",
+                                    (since,)).fetchall()
         out: dict[str, list[dict]] = {"todo": [], "doing": [], "done": []}
         for row in open_:
             item = self._task_dict(row)
             out[item["status"]].append(item)
         out["done"] = [self._task_dict(r) for r in done]
         return out
+
+    # ---- 0.28: lista de compras
+
+    def set_task_shop(self, id: int, qty: str | None = None, aisle: str | None = None, tienda: str | None = None) -> bool:
+        """Cambia cantidad, pasillo o tienda de una compra. None = se queda como está; "" = se quita."""
+        sets, args, said = [], [], []
+        for col, value, name in (("qty", qty, "cantidad"), ("aisle", aisle, "pasillo"), ("tienda", tienda, "tienda")):
+            if value is not None:
+                sets.append(f"{col} = ?"); args.append(value or None); said.append(f"{name} «{value}»" if value else f"sin {name}")
+        if not sets:
+            return False
+        with self._lock:
+            n = self._db.execute(f"UPDATE tasks SET {', '.join(sets)}, updated_at = ? WHERE id = ?", (*args, self._stamp(), id)).rowcount
+            if n:
+                self._log("task", id, "compra: " + ", ".join(said))
+            self._commit()
+        if n:
+            self.ops.add("changed", "task", id)
+        return n > 0
+
+    def open_shopping(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE done_at IS NULL AND list = 'compras' ORDER BY id").fetchall()
+        return [self._task_dict(r) for r in rows]
+
+    def bought(self, since: datetime) -> list[dict]:
+        """Lo comprado desde [since] (también lo ya limpiado de la lista), del más nuevo al más viejo."""
+        with self._lock:
+            rows = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE done_at >= ? AND list = 'compras' ORDER BY done_at DESC",
+                                    (since.isoformat(),)).fetchall()
+        return [self._task_dict(r) for r in rows]
+
+    def clear_bought(self, now: datetime) -> int:
+        """«Limpiar comprados»: lo ya comprado sale de la lista, pero no se borra (historial y «lo de siempre»)."""
+        with self._lock:
+            rows = self._db.execute("SELECT id, text FROM tasks WHERE done_at IS NOT NULL AND list = 'compras' AND cleared_at IS NULL").fetchall()
+            ids = [i for i, _ in rows]
+            for i, text in rows:
+                self._db.execute("UPDATE tasks SET cleared_at = ?, updated_at = ? WHERE id = ?", (now.isoformat(), self._stamp(), i))
+                self._log("task", i, f"limpiado de comprados «{text[:120]}»")
+            self._commit()
+        for i in ids:
+            self.ops.add("deleted", "task", i)
+        return len(ids)
+
+    def set_habit(self, kind: str, key: str, value: str, now: datetime) -> None:
+        """Como bump_habit, pero la última elección gana (se olvidan los otros valores de esa clave)."""
+        with self._lock:
+            self._db.execute("DELETE FROM habits WHERE kind = ? AND key = ? AND value <> ?", (kind, key, value))
+        self.bump_habit(kind, key, value, now)
 
     def set_task_status(self, id: int, status: str, now: datetime) -> str | None:
         """Mueve un pendiente en el tablero: todo, doing o done (done lo palomea). Devuelve su texto o None.

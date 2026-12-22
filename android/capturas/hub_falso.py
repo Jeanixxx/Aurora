@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 folder, port = sys.argv[1], int(sys.argv[2])
 FILES = {"/board": "board", "/notes": "notes", "/today": "today", "/learned": "learned", "/connectors": "connectors",
-         "/contacts/priority": "priority"}
+         "/contacts/priority": "priority", "/compras/sugerencias": "sugerencias"}
 REPLIES = {
     "¿Qué me escribieron?": "Mamá pregunta si viene a comer el domingo.\nAna le mandó las fotos.\nY del trabajo: mañana llega el técnico a las 9.",
     "Hola Aurora": "Hola, señor.\nHoy tiene tres cosas en la agenda.\nLa primera es la junta de las 12:30.\n¿Quiere que le lea las demás?",

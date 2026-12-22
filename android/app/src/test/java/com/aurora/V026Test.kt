@@ -84,9 +84,9 @@ class V026Test {
 
     // ---- compras
 
-    @Test fun shoppingIsAFilterOfTasks() {
-        val v = Agenda.taskView(state.items, today)
-        assertEquals(1, v.counts[Agenda.Filter.BUY]); assertEquals(listOf(6), v.shopping.map { it.id })
+    @Test fun shoppingTravelsAsATaskWithItsList() {
+        // 0.27: ya no es un filtro de Pendientes (tiene su pestaña, ver V027Test), pero sigue siendo un pendiente con lista
+        assertFalse(Agenda.taskView(state.items, today).let { v -> (v.noDate + v.today + v.next + v.late).any { it.id == 6 } })
         val added = AgendaEdit.apply(state, Change("add", "task", -3, mapOf("text" to "jabón", "list" to "compras")), "2026-12-21T10:30:00")
         assertTrue(added.find(Item.Kind.TASK, -3)!!.isShopping)
         val (_, path, body) = AgendaEdit.request(Change("add", "task", -3, mapOf("text" to "jabón", "list" to "compras")))

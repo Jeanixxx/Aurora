@@ -331,6 +331,10 @@ class TabIcon(ctx: Context, private val kit: Kit, private val kind: Int) : View(
                    path.cubicTo(18 * u, 15 * u, 21 * u, 17 * u, 21 * u, 17 * u); path.lineTo(3 * u, 17 * u); path.cubicTo(3 * u, 17 * u, 6 * u, 15 * u, 6 * u, 9 * u)
                    c.drawPath(path, p); c.drawArc(RectF(10 * u, 19 * u, 14 * u, 23 * u), 0f, 180f, false, p) }
             2 -> { c.drawCircle(12 * u, 12 * u, 9 * u, p); val path = Path(); path.moveTo(8 * u, 12.5f * u); path.lineTo(10.7f * u, 15.2f * u); path.lineTo(16 * u, 9.5f * u); c.drawPath(path, p) }
+            // 0.27: carrito (Compras)
+            3 -> { val path = Path(); path.moveTo(2.5f * u, 4 * u); path.lineTo(5.5f * u, 4 * u); path.lineTo(8 * u, 15 * u); path.lineTo(18.5f * u, 15 * u)
+                   path.lineTo(20.5f * u, 7.5f * u); path.lineTo(6.3f * u, 7.5f * u); c.drawPath(path, p)
+                   c.drawCircle(9.5f * u, 19 * u, 1.4f * u, p); c.drawCircle(17 * u, 19 * u, 1.4f * u, p) }
             else -> { val path = Path(); path.moveTo(5 * u, 4 * u); path.lineTo(19 * u, 4 * u); path.lineTo(19 * u, 15 * u); path.lineTo(14 * u, 20 * u); path.lineTo(5 * u, 20 * u); path.close()
                       c.drawPath(path, p); c.drawLine(8.5f * u, 9 * u, 15.5f * u, 9 * u, p); c.drawLine(8.5f * u, 12.5f * u, 12.5f * u, 12.5f * u, p) }
         }

@@ -24,10 +24,19 @@ Las capturas tardan unos minutos más que el APK; el commit dibujado viene en el
 
 `noche/` es la apariencia «Aurora boreal» (la de siempre) y `dia/` es «Como el teléfono» con el teléfono en modo claro.
 Hay capturas de: Chat (al abrir, pensando, conversación con Sí/Cambiar/No, escuchando), Modo coche (apagado y encendido),
-Hoy, Agenda (Calendario día, semana y mes, Recordatorios, Pendientes lista y tablero, Notas), hojas y tarjetas (nuevo
-recordatorio, pendiente y nota, nota abierta, «Mover a…», tarjeta de detalle, acciones de una fila), avisos («Deshacer»,
-aviso corto, pregunta de borrar), Lo que sé de ti, el panel de conexiones y la app sin conexión. Las que no caben en la
-pantalla tienen además una versión `-completa` con la lista entera.
+Hoy, Agenda (Calendario día, semana y mes, Recordatorios, Pendientes lista y tablero, Compras, Notas), hojas y tarjetas
+(nuevo recordatorio, pendiente y nota, agregar a compras, nota abierta, «Mover a…», tarjeta de detalle, acciones de una
+fila), avisos («Deshacer», aviso corto, pregunta de borrar), Lo que sé de ti, el panel de conexiones y la app sin conexión.
+Las que no caben en la pantalla tienen además una versión `-completa` con la lista entera (desde 0.27, de la ventana que
+está a la vista: antes `hoy-completa` salía con el chat).
+
+## Pruebas de pantalla con Maestro (0.27)
+
+`android/maestro/*.yaml` son recorridos escritos como una lista de pasos («desliza a Hoy, revisa que diga “De un vistazo”,
+toca Compras…»). El job `maestro` de «Android APK» los corre en el emulador contra el hub falso con
+`android/capturas/maestro.sh` y deja en `capturas/<rama>/maestro/` el resultado (`maestro.xml`, formato JUnit) y una captura
+por paso con `takeScreenshot`. Para agregar una revisión, agrega pasos a un `.yaml` (los textos son expresiones regulares:
+`?` y `+` van con `\\`). No reemplaza probar en el teléfono: atrapa antes lo que una pantalla deja de decir.
 
 `animaciones/` tiene GIF (y una tira de 8 cuadros) de: enviar un mensaje y la respuesta línea por línea, los
 estados de la esfera, deslizar entre ventanas, cambiar de pestaña en la Agenda, abrir y cerrar una hoja, y el aviso.

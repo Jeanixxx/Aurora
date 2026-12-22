@@ -1,0 +1,32 @@
+# Desde 0.27 las compras viven en su pestaña: Pendientes ya no las enseña ni tiene el filtro «Compras».
+appId: com.aurora
+name: Pendientes sin compras
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chat"
+    timeout: 30000
+- waitForAnimationToEnd
+- swipe:
+    start: 85%, 55%
+    end: 12%, 55%
+    duration: 260
+- extendedWaitUntil:
+    visible: "DE UN VISTAZO"
+    timeout: 15000
+- tapOn: "Mis 3 de hoy"
+- extendedWaitUntil:
+    visible: "MIS 3 DE HOY · 2/3"
+    timeout: 15000
+- assertVisible: "Revisar la tarjeta del variador"
+- assertNotVisible: "Tortilla"
+- assertNotVisible: "Compras [0-9]+"
+- takeScreenshot: pendientes
+# la barra de abajo tiene cinco pestañas
+- tapOn: "Compras"
+- extendedWaitUntil:
+    visible: ".*por comprar"
+    timeout: 10000
+- tapOn: "Notas"
+- assertVisible: "Garrafón: pedir 2 el jueves"

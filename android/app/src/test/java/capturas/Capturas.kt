@@ -146,6 +146,9 @@ class Capturas : Camara() {
             full("agenda-pendientes-lista-completa", "Agenda › Pendientes, lista completa", ag)
             agenda.apply(UiView(tasks = "board"), "tasks"); advance(900)
             shot("agenda-pendientes-tablero", "Agenda › Pendientes, tablero (Por hacer, En curso, Hecho)", ag)
+            agenda.apply(null, "compras"); advance(900)
+            shot("agenda-compras", "Agenda › Compras (por pasillo, lo de siempre y el carrito)", ag)
+            full("agenda-compras-completa", "Agenda › Compras, completa", ag)
             agenda.apply(null, "notes"); advance(900)
             shot("agenda-notas", "Agenda › Notas", ag)
             full("agenda-notas-completa", "Agenda › Notas, completo", ag)
@@ -164,6 +167,10 @@ class Capturas : Camara() {
             agenda.apply(null, "notes"); advance(600)
             agenda.create(); advance(800)
             shot("hoja-nueva-nota", "Hoja «Nueva nota»", hojas)
+            agenda.back(); advance(600)
+            agenda.apply(null, "compras"); advance(600)
+            agenda.shoppingTab().add(); advance(800)
+            shot("hoja-agregar-compra", "Hoja «Agregar a compras» (botón + en Compras)", hojas)
             agenda.back(); advance(600)
         }
         step("nota abierta") {

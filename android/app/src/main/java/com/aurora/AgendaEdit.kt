@@ -37,7 +37,8 @@ object AgendaEdit {
         return when (c.op) {
             "add" -> s.copy(items = s.items + Item(
                 c.id, k, c.str("text").orEmpty(), c.str("day"), if (c.str("day") == null) null else c.str("time"), c.int("dur") ?: 0,
-                c.str("note").orEmpty(), repeat = c.str("repeat"), top = c.flag("top"), updatedAt = now, list = c.str("list")))
+                c.str("note").orEmpty(), repeat = c.str("repeat"), top = c.flag("top"), updatedAt = now, list = c.str("list"),
+                qty = c.str("qty").orEmpty(), aisle = c.str("aisle").orEmpty(), store = c.str("tienda").orEmpty()))
             "reschedule", "schedule" -> s.copy(items = s.items.filter { !(mine(it) && it.occurrence > 0) }.map {
                 if (!mine(it)) it else {
                     val day = c.str("day")
@@ -56,6 +57,8 @@ object AgendaEdit {
                 }
             }
             "top" -> edit { it.copy(top = c.flag("on"), updatedAt = now) }
+            // 0.27: compras: cantidad, pasillo o tienda (sin la llave: se queda; "": se quita)
+            "shop" -> edit { it.copy(qty = c.str("qty") ?: it.qty, aisle = c.str("aisle") ?: it.aisle, store = c.str("tienda") ?: it.store, updatedAt = now) }
             "delete" -> s.copy(items = s.items.filter { !mine(it) })
             else -> s
         }
@@ -91,7 +94,8 @@ object AgendaEdit {
             Change.REMINDER to "complete" -> Triple("POST", "/reminders/${c.id}/complete", "{}")
             Change.REMINDER to "reopen" -> Triple("POST", "/reminders/${c.id}/reopen", "{}")
             Change.REMINDER to "delete" -> Triple("DELETE", "/reminders/${c.id}", null)
-            Change.TASK to "add" -> { put("text", "day", "time", "dur", "note", "top", "confirm_early", "list"); Triple("POST", "/tasks", body.toString()) }
+            Change.TASK to "add" -> { put("text", "day", "time", "dur", "note", "top", "confirm_early", "list", "qty", "aisle", "tienda"); Triple("POST", "/tasks", body.toString()) }
+            Change.TASK to "shop" -> { put("qty", "aisle", "tienda"); Triple("POST", "/tasks/${c.id}/shop", body.toString()) }
             Change.TASK to "schedule" -> { put("day", "time", "dur", "confirm_early"); if (!body.has("day")) body.put("day", JSONObject.NULL); Triple("POST", "/tasks/${c.id}/schedule", body.toString()) }
             Change.TASK to "status" -> { put("status"); Triple("POST", "/tasks/${c.id}/status", body.toString()) }
             Change.TASK to "top" -> { put("on"); Triple("POST", "/tasks/${c.id}/top", body.toString()) }
@@ -125,6 +129,8 @@ object AgendaEdit {
             "reopen" -> listOf(Change("complete", c.kind, c.id))
             "status" -> listOf(c.with("status", when (i.status) { Item.Status.DOING -> "doing"; Item.Status.DONE -> "done"; else -> "todo" }))
             "top" -> listOf(c.with("on", i.top))
+            "shop" -> listOf(Change("shop", c.kind, c.id, c.data.keys.associateWith { k ->
+                when (k) { "qty" -> i.qty; "aisle" -> i.aisle; "tienda" -> i.store; else -> null } }))
             else -> emptyList()
         }
     }

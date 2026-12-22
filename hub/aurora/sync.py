@@ -11,6 +11,7 @@ import logging
 import re
 from datetime import date, datetime
 
+from . import compras
 from .store import Limit
 from .tools import REPEATS
 
@@ -43,6 +44,9 @@ def _clean(data: dict) -> dict:
         out["status"] = None
     if out.get("list") != "compras":   # 0.27: la única lista que hay
         out["list"] = None
+    for key in ("qty", "aisle", "tienda"):   # 0.28: compras (None = no vino; "" = quitarlo)
+        if out.get(key) is not None:
+            out[key] = str(out[key])[:40]
     before = out.get("before")
     out["before"] = before if isinstance(before, int) and not isinstance(before, bool) else None   # negativo: creada sin conexión
     return out
@@ -86,6 +90,8 @@ class Sync:
             return "en tus 3 de hoy" if data.get("on") else "fuera de tus 3"
         if op == "pin":
             return "fijada" if data.get("on") else "sin fijar"
+        if op == "shop":
+            return "compra cambiada"
         if op in ("reschedule", "schedule"):
             return _when(data.get("day"), data.get("time"))
         if state is None:
@@ -190,7 +196,11 @@ class Sync:
             if data.get("dur") or data.get("note"):
                 self._store.set_reminder_details(real, data.get("dur"), data.get("note"))
         elif kind == "task":
-            real = self._store.add_task(text[:300], day, time, data.get("dur"), data.get("note"), list=data.get("list"))
+            name, qty, aisle = text[:300], data.get("qty"), data.get("aisle")
+            if data.get("list") == "compras":   # 0.28: cantidad y pasillo como si se hubiera apuntado con conexión
+                name, qty, aisle = compras.alta(self._store, name, qty, aisle)
+            real = self._store.add_task(name, day, time, data.get("dur"), data.get("note"), list=data.get("list"), qty=qty, aisle=aisle,
+                                        tienda=compras.tienda(data.get("tienda")))
             if data.get("top"):
                 try:
                     self._store.set_task_top(real, True, now)
@@ -233,6 +243,8 @@ class Sync:
                 return store.set_task_top(id, bool(data.get("on")), now) is not None
             if op == "delete":
                 return store.delete_tasks([id]) > 0
+            if op == "shop":   # 0.28: cantidad, pasillo o tienda de una compra
+                return compras.cambiar(store, id, now, data.get("qty"), data.get("aisle"), data.get("tienda"))
         if kind == "note":
             if op == "pin":
                 return store.pin_note(id, bool(data.get("on")))

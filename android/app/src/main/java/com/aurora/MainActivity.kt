@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         private const val AGENDA = 3
         private val WINDOWS = mapOf(
             "car" to CAR, "chat" to CHAT, "today" to 2,
-            "calendar" to AGENDA, "board" to AGENDA, "reminders" to AGENDA, "tasks" to AGENDA, "notes" to AGENDA,
+            "calendar" to AGENDA, "board" to AGENDA, "reminders" to AGENDA, "tasks" to AGENDA, "notes" to AGENDA, "compras" to AGENDA,
             "learned" to 4,
         )
 
@@ -324,6 +324,11 @@ class MainActivity : Activity() {
         agenda = AgendaPage(this, ui, root)
         AgendaStore.onError = { msg -> if (!isDestroyed) agenda.say(msg) }
         AgendaStore.onQuestion = { q -> if (!isDestroyed) askAfterReconnect(q) }
+        // 0.27: los mosaicos de Hoy abren su lugar en la Agenda
+        todayPage.onOpen = { what ->
+            agenda.apply(null, if (what == "compras") "compras" else "tasks")
+            pager.goTo(AGENDA)
+        }
         // lo que cambies en una (marcar hecho, mover) se refleja en todas
         // 0.26: Hoy sale de la misma agenda; lo que marques ahí ya se ve en las demás sin pedir nada más
         carPage = CarPage(this, ui) { connections.toggleCar() }
@@ -346,6 +351,7 @@ class MainActivity : Activity() {
         pager = Pager(this, listOf(carPage.view, chatPage, todayPage.view, agenda.view, learned.view)) { i ->
             indicator.select(i)
             carPage.wake()
+            agenda.onShown(i == AGENDA)   // 0.27: con Compras a la vista, la pantalla no se apaga
             if (i == CHAT) caption.visibility = View.GONE
             else (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(pager.windowToken, 0)
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
@@ -509,6 +515,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         visible = true
+        if (::pager.isInitialized) agenda.onShown(pager.index == AGENDA)   // de vuelta en Compras: la pantalla otra vez no se apaga
         Conversation.onAdd = { chat.column.post { syncConversation() } } // diferido: send() actualiza `rendered` justo después de añadir
         syncConversation()
         refreshOrb()

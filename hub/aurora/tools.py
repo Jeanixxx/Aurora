@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Callable
 
+from . import compras
 from .calendar import Calendar
 from .inbox import Inbox
 from .learning import check_fact
@@ -310,7 +311,7 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         return f"para el {momento(datetime.fromisoformat(f'{day}T{time}'))} (sonará)" if time else f"para el {fecha(datetime.fromisoformat(day).date())}"
 
     def add_task(text: str, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False,
-                 es_otra: bool = False, lista: str = "") -> str:
+                 es_otra: bool = False, lista: str = "", tienda: str = "") -> str:
         if not text.strip():
             return "No entendí el pendiente; pregúntale cuál es."
         day, time, problem = _when(dia, hora, bool(confirmado_madrugada), bool(confirmado_dia))
@@ -320,9 +321,15 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         if twin is not None:
             return _twin_ask(twin)
         lst = "compras" if (lista or "").strip().lower() == "compras" else None
-        tid = store.add_task(text.strip()[:300], day, time, list=lst)
-        where = "tu lista de compras" if lst else "tus pendientes"
-        return f"Lo puse en {where} (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual."
+        if lst:
+            # 0.28: la cantidad se separa del nombre y el pasillo se pone solo (lo decide el código)
+            name, qty, aisle = compras.alta(store, text.strip()[:300])
+            tid = store.add_task(name, day, time, list=lst, qty=qty, aisle=aisle, tienda=compras.tienda(tienda))
+            extra = f" ({qty})" if qty else ""
+            return (f"Lo puse en tu lista de compras (#{tid}): {name}{extra}, en {aisle}" + (f", para {tienda.strip()}" if tienda.strip() else "")
+                    + (f", {_said(day, time)}" if day else "") + ".")
+        tid = store.add_task(text.strip()[:300], day, time)
+        return f"Lo puse en tus pendientes (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual."
 
     def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False) -> str:
         if store.task_item(int(id)) is None:
@@ -353,11 +360,37 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
             return (f"#{t['id']} {t['text']}" + (" [en curso]" if t["status"] == "doing" else "")
                     + (" [compras]" if t.get("list") == "compras" and not only else "") + when)
         open_ = [t for t in sorted(board["todo"] + board["doing"], key=lambda t: t["id"]) if only is None or t.get("list") == only]
-        out = _first([line(t) for t in open_], NOTIFICATIONS_BUDGET) or ("No hay nada en compras." if only else "No hay pendientes.")
+        if only:   # 0.28: por pasillo, con cantidad y tienda, en el orden en que se recorre la tienda
+            lines = [f"{aisle}: " + "; ".join(f"#{t['id']} {compras.linea(t)}" + (f" ({t['tienda']})" if t.get("tienda") else "") for t in group)
+                     for aisle, group in compras.ordenar(open_)]
+            out = _first(lines, NOTIFICATIONS_BUDGET) or "No hay nada en compras."
+        else:
+            out = _first([line(t) for t in open_], NOTIFICATIONS_BUDGET) or "No hay pendientes."
         if incluir_hechos:
             done = [t for t in board["done"] if only is None or t.get("list") == only]
             out += ("\nHechos (últimos 7 días):\n" + "\n".join(f"#{t['id']} {t['text']}" for t in done[:30])) if done else "\nNo hay hechos recientes."
         return out
+
+    def shopping_suggestions() -> str:
+        found = compras.sugerencias(store, now())
+        if not found:
+            return "No hay nada que compre seguido (hace falta haberlo comprado al menos dos veces)."
+        return "Lo de siempre (solo sugerencias; agrega solo lo que el usuario elija): " + "; ".join(
+            f"{s['text']} ({s['times']} veces, la última el {s['last']})" for s in found)
+
+    def clear_bought() -> str:
+        n = store.clear_bought(now())
+        return f"Quité {n} cosas ya compradas de la lista (siguen en el historial)." if n else "No había nada comprado en la lista."
+
+    def change_purchase(id: int, cantidad: str | None = None, pasillo: str | None = None, tienda: str | None = None) -> str:
+        item = store.task_item(int(id))
+        if item is None or item.get("list") != "compras":
+            return f"No hay una compra #{id}. Usa list_tasks con lista=compras para ver los números."
+        if pasillo is not None and pasillo and compras.valido(pasillo) is None:
+            return "Ese pasillo no existe. Los pasillos son: " + ", ".join(compras.PASILLOS) + "."
+        compras.cambiar(store, int(id), now(), cantidad, pasillo or None, tienda)
+        return f"Listo: #{id} {item['text']} quedó" + "".join(
+            [f", cantidad {cantidad}" if cantidad else "", f", en {pasillo}" if pasillo else "", f", para {tienda}" if tienda else ""]) + "."
 
     def move_task(id: int, estado: str) -> str:
         status = {"por hacer": "todo", "todo": "todo", "en curso": "doing", "doing": "doing", "hecho": "done", "done": "done"}.get((estado or "").strip().lower())
@@ -442,10 +475,11 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
         Tool("historial", "Lo que le pasó a una cosa (pendiente, recordatorio o nota, también ya borrada): cuándo se creó, se movió, se "
              "tachó o se borró y desde dónde. buscar: unas palabras de su texto.", obj(buscar=1), historial),
         Tool("add_task", "Agrega un pendiente: algo que el usuario tiene que hacer. dia (AAAA-MM-DD) solo si dijo para qué día; "
-             "hora (HH:MM) solo si pidió el pendiente a una hora (entonces suena). lista=compras si es algo que comprar. "
+             "hora (HH:MM) solo si pidió el pendiente a una hora (entonces suena). lista=compras si es algo que comprar: pon la cantidad "
+             "en el texto como la dijo («2 kg de tortilla»); el pasillo se pone solo. tienda solo si la nombró («en Soriana»). "
              "Si dice que ya existe algo parecido, pregunta antes; es_otra=true solo si el usuario dijo que es otra cosa.",
              {"type": "object", "properties": {"text": {"type": "string"}, "dia": {"type": "string"}, "hora": {"type": "string"},
-                                               "lista": {"type": "string", "enum": ["compras"]},
+                                               "lista": {"type": "string", "enum": ["compras"]}, "tienda": {"type": "string"},
                                                "confirmado_madrugada": {"type": "boolean"}, "confirmado_dia": {"type": "boolean"},
                                                "es_otra": {"type": "boolean"}}, "required": ["text"]}, add_task),
         Tool("reprogramar_pendiente", "Cambia el día (AAAA-MM-DD) y la hora (HH:MM) de un pendiente por su número. Sin dia queda sin fecha.",
@@ -458,7 +492,17 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
              "Con incluir_hechos también los hechos de la semana, con número (para borrar uno ya hecho).",
              {"type": "object", "properties": {"incluir_hechos": {"type": "boolean"}, "lista": {"type": "string", "enum": ["compras"]}}},
              list_tasks),
-        Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks): «ya lo hice», «tacha», «palomea».", by_id, complete_task),
+        Tool("complete_task", "Marca como hecho un pendiente por su número (de list_tasks): «ya lo hice», «tacha», «palomea». "
+             "En compras, «ya lo compré».", by_id, complete_task),
+        Tool("compras_sugerencias", "Lo que el usuario compra seguido y no está en la lista («¿qué me falta de lo de siempre?»). "
+             "Solo se sugiere: agrega a compras solo lo que él elija.", {"type": "object", "properties": {}}, shopping_suggestions),
+        Tool("limpiar_comprados", "Quita de la lista de compras lo ya comprado (no lo borra: queda en el historial). Solo si lo pidió.",
+             {"type": "object", "properties": {}}, clear_bought),
+        Tool("cambiar_compra", "Cambia la cantidad, el pasillo o la tienda de una compra por su número. pasillo: uno de "
+             + ", ".join(compras.PASILLOS) + " (se aprende para la próxima). Texto vacío quita la cantidad o la tienda.",
+             {"type": "object", "properties": {"id": {"type": "integer"}, "cantidad": {"type": "string"},
+                                               "pasillo": {"type": "string", "enum": list(compras.PASILLOS)},
+                                               "tienda": {"type": "string"}}, "required": ["id"]}, change_purchase),
         Tool("move_task", "Mueve un pendiente en el tablero (kanban) por su número: estado «por hacer», «en curso» o «hecho».",
              {"type": "object", "properties": {"id": {"type": "integer"}, "estado": {"type": "string", "enum": ["por hacer", "en curso", "hecho"]}},
               "required": ["id", "estado"]}, move_task),

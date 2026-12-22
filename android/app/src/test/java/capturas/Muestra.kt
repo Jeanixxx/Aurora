@@ -73,13 +73,22 @@ object Muestra {
                 .put(task(33, "Ordenar la bodega", day(3)))
                 .put(task(34, "Actualizar el inventario de refacciones", null, top = true))
                 .put(task(35, "Arreglar la llave del baño", day(-2)))
-                .put(task(36, "Probar Aurora en el teléfono", day(0), "18:00", 30)))
+                .put(task(36, "Probar Aurora en el teléfono", day(0), "18:00", 30))
+                // 0.27: la lista de compras (su pestaña en la Agenda)
+                .put(buy(71, "tortilla", "Panadería y tortillería", "2 kg", "Soriana"))
+                .put(buy(72, "jitomate", "Frutas y verduras", "1 kg", "Soriana"))
+                .put(buy(73, "aguacates", "Frutas y verduras", "4"))
+                .put(buy(74, "leche deslactosada", "Lácteos y huevo", "2 litros"))
+                .put(buy(75, "garrafones", "Bebidas", "3"))
+                .put(buy(76, "espuma para colchón", "Hogar y ferretería", "", "Home Depot"))
+                .put(buy(77, "jabón para trastes", "Limpieza")))
             .put("doing", JSONArray()
                 .put(task(41, "App de bodega: pantalla de entradas", day(1), status = "doing"))
                 .put(task(42, "Reporte mensual", null, status = "doing")))
             .put("done", JSONArray()
                 .put(task(51, "Instalar Aurora 0.24.1", day(0), status = "done", doneAt = iso(now.minusHours(1))))
-                .put(task(52, "Cambiar la batería del control", day(-1), status = "done", doneAt = iso(now.minusDays(1)))))
+                .put(task(52, "Cambiar la batería del control", day(-1), status = "done", doneAt = iso(now.minusDays(1))))
+                .put(buy(78, "café", "Despensa", "1 bolsa", status = "done", doneAt = iso(now.minusMinutes(20)))))
         return JSONObject().put("overdue", overdue).put("reminders", rs).put("done_reminders", done).put("version", 2)
             .put("tasks", tasks).put("today", today.toString()).put("now", iso(now)).toString()
     }
@@ -89,6 +98,16 @@ object Muestra {
         JSONObject().put("id", id).put("text", text).put("day", day ?: JSONObject.NULL).put("time", time ?: JSONObject.NULL)
             .put("dur", dur ?: JSONObject.NULL).put("note", note).put("top", top).put("status", status)
             .put("done_at", doneAt ?: JSONObject.NULL).put("updated_at", stamp)
+
+    private fun buy(id: Int, text: String, aisle: String, qty: String = "", store: String = "", status: String = "todo", doneAt: String? = null) =
+        task(id, text, null, status = status, doneAt = doneAt).put("list", "compras").put("qty", qty).put("aisle", aisle).put("tienda", store)
+
+    /** 0.27: «lo de siempre» (hub: GET /compras/sugerencias). */
+    fun suggestions(): String = JSONObject().put("items", JSONArray()
+        .put(JSONObject().put("text", "huevo").put("qty", "1 kg").put("aisle", "Lácteos y huevo").put("tienda", "").put("times", 4).put("last", day(-6)))
+        .put(JSONObject().put("text", "pan de caja").put("qty", "").put("aisle", "Panadería y tortillería").put("tienda", "").put("times", 3).put("last", day(-9)))
+        .put(JSONObject().put("text", "croquetas").put("qty", "2 bolsas").put("aisle", "Mascotas").put("tienda", "").put("times", 2).put("last", day(-15))))
+        .toString()
 
     private val noteList = listOf(
         Triple(61, "Garrafón: pedir 2 el jueves", true),

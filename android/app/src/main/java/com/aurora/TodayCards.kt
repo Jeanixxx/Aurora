@@ -60,4 +60,29 @@ object TodayCards {
     }
 
     fun cash(v: Double): String = (if (v < 0) "-$" else "$") + String.format(Locale.US, "%,.2f", kotlin.math.abs(v))
+
+    /** 0.27: el mosaico del dinero: («$3,258.00», «Efectivo $2,160.00 · Débito $1,098.15») o null sin copia de Ábaco. */
+    fun moneyTile(json: String?): Pair<String, String>? = money(json)?.let { (main, detail) -> main.removePrefix("Disponible ").trim() to detail }
+
+    /** 0.27: los otros mosaicos de Hoy, de la misma agenda: compras que faltan y tus 3 de hoy. */
+    data class Tiles(val shopping: Int, val shoppingNames: List<String>, val tops: Int, val topNames: List<String>)
+
+    fun tiles(s: AgendaState, today: String): Tiles {
+        val shop = Shopping.view(s.items, null)
+        val names = shop.groups.flatMap { it.second }.map { it.title }
+        val tops = Agenda.topList(Agenda.chores(s.items), today).filter { it.status != Item.Status.DONE }
+        return Tiles(shop.open, names.take(3), tops.size, tops.map { it.title }.take(2))
+    }
+
+    /** «Buenas tardes» y la fecha con lo hecho: «Martes 22 de diciembre · 3 de 8 hechas». */
+    fun header(hour: Int, today: String, gone: Int, total: Int, online: Boolean): Pair<String, String> {
+        val date = Agenda.longDate(today)
+        val sub = when {
+            !online -> "$date · sin conexión, lo último que guardé"
+            total == 0 -> date
+            gone == total -> "$date · todo listo"
+            else -> "$date · $gone de $total"
+        }
+        return Greeting.forHour(hour) to sub
+    }
 }

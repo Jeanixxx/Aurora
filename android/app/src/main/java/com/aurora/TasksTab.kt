@@ -22,14 +22,11 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
     private var lanes: android.widget.HorizontalScrollView? = null
     private var doneColOpen = false   // 0.26: la columna «Hecho» del tablero empieza plegada (una tarjeta tachada no parece pendiente)
 
-    /** El filtro «Compras» está a la vista: lo que se cree con + va a la lista de compras. */
-    val shopping get() = !board && filter == Agenda.Filter.BUY
-
     fun setMode(board: Boolean) { if (this.board != board) { this.board = board; expanded = null } }
-    fun setFilter(f: String) { filter = when (f) { "today" -> Agenda.Filter.TODAY; "next" -> Agenda.Filter.NEXT; "none" -> Agenda.Filter.NONE; "compras" -> Agenda.Filter.BUY; else -> Agenda.Filter.ALL } }
+    fun setFilter(f: String) { filter = when (f) { "today" -> Agenda.Filter.TODAY; "next" -> Agenda.Filter.NEXT; "none" -> Agenda.Filter.NONE; else -> Agenda.Filter.ALL } }
 
     override fun subtitle(): String {
-        val open = AgendaStore.state.tasks().count { it.status != Item.Status.DONE }
+        val open = Agenda.chores(AgendaStore.state.items).count { it.status != Item.Status.DONE }
         return (if (board) "Tus pendientes por columna · " else "Lo que falta por hacer · ") + open
     }
 
@@ -139,13 +136,9 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.TODAY) { sec("Atrasados", v.late, Palette.badText); sec("Para hoy", v.today) }
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.NEXT) sec("Próximos", v.next)
         if (filter == Agenda.Filter.ALL || filter == Agenda.Filter.NONE) sec("Sin fecha", v.noDate)
-        if (filter == Agenda.Filter.BUY) {
-            sec("Compras", v.shopping)
-            if (v.shopping.isEmpty()) column.addView(empty("Tu lista de compras está vacía. Dime «agrega espuma para colchón a compras» o toca + con este filtro."))
-        }
         if (filter == Agenda.Filter.NEXT && v.next.isEmpty()) column.addView(empty("No hay pendientes con fecha próxima."))
         if (filter == Agenda.Filter.NONE && v.noDate.isEmpty()) column.addView(empty("Todo tiene fecha."))
-        if (s.tasks().isEmpty()) column.addView(empty(if (s.loaded) "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí." else "Aún no llegan tus pendientes del hub."))
+        if (Agenda.chores(s.items).isEmpty()) column.addView(empty(if (s.loaded) "No hay pendientes. Dime «agrega a mis pendientes…» y aparecerá aquí." else "Aún no llegan tus pendientes del hub."))
         if (v.done.isNotEmpty()) {
             val chevron = kit.text(if (doneOpen) "⌄" else "›", 18f, Palette.mist).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             val head = kit.row().apply {
@@ -262,7 +255,7 @@ class TasksTab(page: AgendaPage) : AgendaTab(page) {
 
     /** «Elige una prioridad»: los pendientes abiertos que aún no están en tus 3. */
     private fun pick() {
-        val open = AgendaStore.state.tasks().filter { it.status != Item.Status.DONE && !it.top }.take(8)
+        val open = Agenda.chores(AgendaStore.state.items).filter { it.status != Item.Status.DONE && !it.top }.take(8)
         val body = kit.column()
         if (open.isEmpty()) body.addView(kit.text("No hay más pendientes abiertos.", 14f, Palette.mist))
         open.forEach { t -> body.addView(kit.action(t.title) { page.closeSheet(); top(t) }, kit.lp(top = 8)) }

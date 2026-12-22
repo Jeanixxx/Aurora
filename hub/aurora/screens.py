@@ -9,6 +9,7 @@ SCREEN_OF = {
     "list_reminders": "reminders", "set_reminder": "reminders", "edit_reminder": "reminders", "delete_reminders": "reminders",
     "read_notes": "notes", "add_note": "notes", "delete_note": "notes", "fijar_nota": "notes",
     "ver_repetidos": "tasks", "resolver_repetido": "tasks",
+    "compras_sugerencias": "compras", "limpiar_comprados": "compras", "cambiar_compra": "compras",
     "what_i_know": "learned", "remember": "learned", "forget": "learned",
 }
 
@@ -17,7 +18,7 @@ SCREEN_OF = {
 # «tablero» sigue existiendo (desde 0.24 es Pendientes en vista Tablero; una app vieja lo abre como ventana aparte)
 ASKED = {"chat": "chat", "hoy": "today", "recordatorios": "reminders", "pendientes": "tasks", "notas": "notes",
          "lo que sé de ti": "learned", "coche": "car",
-         "calendario": "calendar", "tablero": "board"}
+         "calendario": "calendar", "tablero": "board", "compras": "compras"}
 
 # vistas dentro de una ventana (0.24): valores cerrados, nunca texto libre del modelo
 VISTAS = {"dia": ("calendar", "day"), "semana": ("calendar", "week"), "mes": ("calendar", "month"),
@@ -39,6 +40,9 @@ def screen_for(calls: list[tuple[str, dict]]) -> str | None:
     for name, args in reversed(calls):
         if name == "mostrar_ventana" and args.get("ventana") in ASKED:
             return ASKED[args["ventana"]]
+        # 0.28: agregar o ver compras abre la pestaña Compras, no Pendientes
+        if name in ("add_task", "list_tasks") and str(args.get("lista") or "").strip().lower() == "compras":
+            return "compras"
         if name in SCREEN_OF:
             return SCREEN_OF[name]
     return None
