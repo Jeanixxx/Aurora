@@ -29,6 +29,8 @@
         <!-- 0.26: Filament Studio (app del taller) como herramienta de Aurora; ver docs/apps-conectadas.md -->
         <provider android:authorities="mx.taller.app.aurora" />
         <package android:name="mx.taller.app" />
+        <!-- 0.30: la app ntfy, distribuidor de UnifiedPush (el timbre) -->
+        <package android:name="io.heckel.ntfy" />
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
@@ -114,6 +116,11 @@
             <intent-filter><action android:name="com.aurora.EUREKA_BRIDGE" /></intent-filter>
         </service>
         <meta-data android:name="eureka_sha256" android:value="${eurekaSha256}" />
+
+        <!-- 0.30: el timbre de ntfy (UnifiedPush). Solo la librería le habla, desde la propia app -->
+        <service android:name=".TimbreService" android:exported="false">
+            <intent-filter><action android:name="org.unifiedpush.android.connector.PUSH_EVENT" /></intent-filter>
+        </service>
 
         <!-- 0.25: botón «Aurora» en los ajustes rápidos -->
         <service

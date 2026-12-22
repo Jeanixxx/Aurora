@@ -15,3 +15,6 @@ hub/.env
 
 # 0.29: el AAR de sherpa-onnx lo baja Gradle (android/app/build.gradle.kts)
 android/app/libs/
+
+# 0.31: servidores MCP que conecta Jean (puede traer cabeceras); ver docs/mcp.md
+hub/mcp.json

@@ -1,0 +1,96 @@
+package com.aurora
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 0.30: las órdenes del hub, venga de donde venga la vuelta: la espera abierta de [AuroraListener] o el timbre de ntfy
+ * ([TimbreService]). El acuse ([CommandLedger]) es uno solo para las dos: si una orden llega por los dos caminos, se hace
+ * una sola vez. Lo de adentro es lo mismo que hacía AuroraListener hasta la 0.29.
+ */
+object Ordenes {
+    private val ledger = CommandLedger()   // acuse de órdenes: lo perdido se reenvía y lo repetido no se hace dos veces
+    @Volatile private var pidiendo = false
+
+    /** Los ids de la última vuelta recibida, para mandarlos en la siguiente. */
+    val ack: String get() = synchronized(ledger) { ledger.ack }
+
+    /** El timbre sonó: una vuelta corta a GET /commands, sin esperar. Si ya hay una en camino, no se pide otra. */
+    fun ahora(ctx: Context) {
+        if (pidiendo) return
+        pidiendo = true
+        Thread {
+            try {
+                HubClient.load(ctx)
+                if (HubClient.token.isNotEmpty()) {
+                    val r = HubClient.call("GET", "/commands?wait=0&ack=$ack", readTimeout = 15_000)
+                    if (r.ok) handle(ctx, r.body)
+                }
+            } catch (e: Exception) {
+                // la espera abierta de siempre la recoge después
+            } finally {
+                pidiendo = false
+            }
+        }.start()
+    }
+
+    fun handle(ctx: Context, body: String) {
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: return
+        val orders = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        val fresh = synchronized(ledger) { ledger.receive(orders.map { it.optString("id") }) }
+        for (c in orders) {
+            val id = c.optString("id")
+            if (id.isNotEmpty() && id !in fresh) continue   // reenviada por el hub: ya se hizo
+            try { execute(ctx, c) } catch (e: Exception) {
+                val id = c.optString("id")
+                if (id.isNotEmpty()) report(id, false, "la orden llegó incompleta: ${e.message}")
+            }
+        }
+    }
+
+    private fun report(id: String, ok: Boolean, detail: String) {
+        HubClient.post("/results", JSONObject().put("id", id).put("ok", ok).put("detail", detail).toString())
+    }
+
+    private fun execute(ctx: Context, c: JSONObject) {
+        val result: Pair<Boolean, String> = when (c.optString("type")) {
+            "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"))
+            "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
+            "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
+            "call" -> PhoneActions.call(ctx, c.getString("contact"))
+            "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
+            "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
+            "media" -> PhoneActions.media(ctx, c.getString("action"))
+            // «apaga el modo coche»; si no estaba encendido no hay servicio que detener (y arrancarlo desde aquí fallaría)
+            "car_off" -> {
+                val on = CarVoiceService.running
+                if (on) CarVoiceService.stop(ctx)
+                true to (if (on) "ok" else "ok, el modo coche ya estaba apagado")
+            }
+            "idea" -> EurekaWriter.capture(ctx, c.getString("id"), c.getString("text"))   // ya confirmada por el usuario en el hub
+            "agenda" -> CalendarReader.read(ctx, c.optInt("days", 1))
+            "abaco" -> AbacoReader.read(ctx)   // solo lectura de la copia que Ábaco comparte
+            // ya confirmadas por el usuario en el hub; Ábaco vuelve a validar y responde qué pasó
+            "abaco_add" -> AbacoWriter.add(ctx, c.getString("id"), c.getJSONObject("request"))
+            "abaco_undo" -> AbacoWriter.undo(ctx, c.getString("id"))
+            // 0.26: apps propias como herramientas (Filament Studio); lo que cambia algo ya lo confirmó el usuario en el hub
+            "app_tools" -> AppLinks.tools(ctx, c.getString("app"))
+            "app_run" -> AppLinks.run(ctx, c.getString("app"), c.getString("id"), c.getString("tool"), c.optJSONObject("args") ?: org.json.JSONObject())
+            "speak" -> {
+                val text = c.optString("text")
+                Notifier.reminder(ctx, text)
+                Conversation.add(Conversation.Msg(false, text)) // queda también en el chat
+                // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
+                if (CarVoiceService.running || MainActivity.visible) {
+                    AuroraVoice.init(ctx)
+                    AuroraVoice.say(text)
+                }
+                return   // un recordatorio no espera acuse
+            }
+            // hub más nuevo que la app: se dice en vez de callar, para que el hub no espere en vano
+            else -> false to "esta versión de Aurora no sabe hacer «${c.optString("type")}»; actualiza la app"
+        }
+        report(c.getString("id"), result.first, result.second)
+    }
+}

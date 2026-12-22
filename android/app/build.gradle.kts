@@ -34,8 +34,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 44
-        versionName = "0.29.0"
+        versionCode = 45
+        versionName = "0.30.0"
         // huella SHA-256 del certificado de Eureka. 0.27.1: si no llega -PeurekaSha256 (o llega vacía), se usa la del
         // certificado con que se publican las APK de Eureka (releases apk-58 y apk-60); es un dato público del certificado.
         val eurekaPublicada = "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"
@@ -102,6 +102,8 @@ dependencies {
     implementation("ai.picovoice:porcupine-android:4.0.2")
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation(files(sherpaAar))   // 0.29: oído propio (ver arriba)
+    // 0.30: el timbre de ntfy (UnifiedPush, Apache 2.0). La 3.0.10 es la última hecha con Kotlin 2.0, el de este proyecto
+    implementation("org.unifiedpush.android:connector:3.0.10")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")   // solo para las capturas (-Pcapturas)   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real

@@ -152,6 +152,26 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
     private val abacoRow = row(Glyph.NETWORK, "Ábaco (finanzas)") {
         act.packageManager.getLaunchIntentForPackage("mx.abaco.app")?.let { runCatching { act.startActivity(it) } }
     }
+    // ---- 0.30: el timbre de ntfy (las órdenes llegan aunque Android duerma a Aurora)
+    private val pushRow: Row = row(Glyph.BELL, "Avisos al instante (ntfy)") {
+        if (!Timbre.hayDistribuidor(act)) {
+            // la app ntfy es gratis y libre; Aurora solo abre su página en la tienda
+            val tienda = listOf(Uri.parse("market://details?id=${TimbreElige.NTFY}"),
+                Uri.parse("https://play.google.com/store/apps/details?id=${TimbreElige.NTFY}"))
+            tienda.firstOrNull { runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, it)) }.isSuccess }
+        } else {
+            Timbre.asegurar(act)
+            Timbre.reintentar(act)
+            Notice.show(act, "Le pedí a ntfy la dirección del timbre")
+        }
+        pushRow.root.postDelayed({ refreshPush() }, 1500)
+    }
+
+    private fun refreshPush() {
+        val (tono, texto) = Timbre.estado(act)
+        setRow(pushRow, when (tono) { TimbreElige.Tono.ON -> DotState.ON; TimbreElige.Tono.WARN -> DotState.WARN; TimbreElige.Tono.OFF -> DotState.OFF }, texto)
+    }
+
     // ---- «Lo que sé de ti»: lo aprendido, a la vista y borrable
     private val learnedBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private val learnedRow = row(Glyph.VOICE, "Lo que sé de ti") {
@@ -283,7 +303,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         it.status.text = "Solo en este teléfono"
     }
 
-    private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow) + extraRows
+    private fun allRows() = listOf(hubRow, notifRow, appsRow, calRow, micRow, voiceRow, wakeRow, overlayRow, abacoRow, learnedRow, pushRow) + extraRows
 
     private fun row(glyph: Glyph, name: String, onClick: () -> Unit): Row {
         val tile = GlyphView(act).apply {
@@ -353,6 +373,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         addView(overlayRow.root)
         addView(abacoRow.root)
         addView(eurekaRow.root)
+        addView(pushRow.root)
         addView(learnedRow.root); addView(learnedBox)
         addView(chatRow.root)
         addView(clearChatRow.root)
@@ -433,6 +454,7 @@ class ConnectionsPanel(private val act: Activity, private val ui: Ui, private va
         refreshVoice()
         refreshAbaco()
         refreshEureka()
+        refreshPush()
         if (HubClient.token.isNotEmpty()) refreshLearned()
         val overlay = android.provider.Settings.canDrawOverlays(act)
         setRow(overlayRow, if (overlay) DotState.ON else DotState.WARN,
