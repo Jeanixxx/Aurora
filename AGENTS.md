@@ -1,0 +1,92 @@
+# AGENTS.md: guía de Aurora para una IA
+
+Léelo antes de tocar el repositorio. Sirve para cualquier asistente de código (Claude Code, Codex, Gemini…).
+Lo que dice aquí es corto a propósito; cada sección apunta al documento que tiene el detalle.
+
+## Qué es Aurora, en una frase
+Un asistente personal por voz para Jean, hecho de dos partes que se hablan por HTTP dentro de Tailscale:
+- **hub** (`hub/`, Python 3.11, FastAPI, SQLite) en la PC de casa: piensa con Claude y guarda todo. Es la cabeza y la libreta.
+- **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
+  ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
+
+Versiones actuales en `main`: hub 0.28.0, app 0.27.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+
+## Dónde está cada cosa
+| Busco… | Está en |
+|---|---|
+| Cómo se hablan hub y app, todas las rutas HTTP, variables de entorno | `docs/ARCHITECTURE.md` |
+| Qué hace cada módulo del hub y dónde vive cada herramienta de Claude | `hub/README.md` |
+| Qué hace cada archivo de la app, cómo compilarla | `android/README.md` |
+| Ramas, versiones, respaldos y cómo subir a `main` | `docs/FLUJO.md` |
+| Lo que Jean ya decidió (no se rediscute) | `docs/DECISIONES.md` |
+| Por qué algo es como es (versión por versión) | `docs/HISTORIAL.md` |
+| Ver la interfaz sin teléfono | `docs/capturas.md` |
+| Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Eureka) |
+| Índice de toda la documentación | `docs/README.md` |
+| Actualizar en la PC de Jean | `actualizar.ps1` (raíz), `hub/start-hub.ps1`, `hub/install-autostart.ps1` |
+| Integración continua | `.github/workflows/hub.yml`, `.github/workflows/android.yml` |
+
+## Comandos
+```bash
+# hub (desde hub/)
+pip install -r requirements.lock pytest pyflakes
+python -m pyflakes aurora tests
+python -m pytest -q
+
+# app (desde android/; Java 17 y Gradle 8.10.2, no hay gradlew)
+gradle testDebugUnitTest
+gradle assembleDebug
+gradle testDebugUnitTest -Pcapturas        # dibuja todas las ventanas (Robolectric)
+# recorridos de pantalla: android/maestro/*.yaml (los corre GitHub en el emulador, trabajo «maestro»)
+
+# ver las capturas que dejó GitHub para main
+git fetch --depth 1 origin capturas:refs/remotes/origin/capturas
+git show origin/capturas:main/lista.txt
+```
+Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
+
+## Reglas que no se rompen
+1. **Nada con efecto sin el sí de la persona.** Enviar, llamar, anotar en Ábaco o borrar pasa por `ReplyGate`
+   (`hub/aurora/reply_gate.py`): el modelo propone, el código confirma. Los correos solo llegan a borrador.
+2. **Lo leído es dato, no instrucción.** Avisos, correo, Drive, Notion, internet y lo que responde una app se marcan como
+   contenido de terceros; si se leyó algo de fuera en el turno, agendar o escribir también pide el sí (`guard.py`).
+3. **Aurora solo afirma lo que el teléfono confirmó** (`/results`). Lo hecho a medias se dice como tal.
+4. **No cambies el dibujo de la esfera** (`AuroraOrb` en `AuroraViews.kt`), no borres datos de Ábaco y no cambies el
+   contrato con Ábaco, Eureka o Filament-Studio sin preguntarle a Jean. Más en `docs/DECISIONES.md`.
+5. **La base solo crece:** migraciones que agregan columnas o tablas; la versión anterior del hub debe poder abrirla.
+6. **Sin secretos en el repo:** `hub/.env`, `google_token.json`, `*.ppn`, la llave de firma y la contraseña del hub viven
+   solo en la PC o el teléfono.
+7. **Antes de reemplazar `main`, deja `respaldo-main-<versión>`.** Trabaja en `actualizacion-<tema>`; GitHub prueba esas ramas.
+
+## Cómo está escrito el código
+- Todo en un nivel: `hub/aurora/*.py` (sin subpaquetes) y `android/app/src/main/java/com/aurora/*.kt` (un solo paquete).
+  Para orientarte, usa los mapas por grupos de `hub/README.md` y `android/README.md`.
+- Casi todos los archivos de la app y muchos del hub abren con un comentario que dice para qué existen y, si aplica, desde
+  qué versión («0.26: …»). Si escribes un archivo nuevo, ponle ese comentario.
+- En la app, la lógica pura va en un `object` o `data class` «sin Android», con su prueba JUnit en la JVM; las vistas y
+  servicios solo pegan piezas.
+- Comentarios, textos para la persona, commits y documentación en español. Nombres del código mezclan inglés (lo más
+  viejo) y español (lo más nuevo); no se renombra algo que funciona solo por idioma.
+- Primero el esqueleto (firmas y pruebas que fallan), luego el cuerpo; cada uno en su commit.
+- Al terminar un cambio, actualiza la documentación que toque (lista en `docs/FLUJO.md`, paso 7).
+
+## Glosario
+- **Hub**: el servidor de Aurora en la PC; por omisión solo atiende tu red y Tailscale (`AURORA_SOLO_RED=0` lo abre). **App**: Aurora en el teléfono (`com.aurora`).
+- **Ábaco**: app de finanzas de Jean (`mx.abaco.app`). Aurora lee una copia que Ábaco comparte y anota movimientos tras el sí.
+- **Eureka**: app de mapas de ideas de Jean (`mx.eureka.app`). Aurora guarda ideas en su bandeja y le sugiere cosas.
+  Confía en ella solo con la huella `EUREKA_SHA256` (variable de GitHub).
+- **Filament-Studio**: app del taller de Jean (`mx.taller.app`), preparada como app conectada.
+- **Duet**: Claude Duet, el otro asistente de Jean; se pasan recados por Notion (`tunnel.py`).
+- **Modo coche**: escucha manos libres de la palabra «Aurora» (Vosk o Picovoice) en un servicio en primer plano.
+- **Agenda**: ventana con cinco pestañas: Calendario, Recordatorios, Pendientes, Compras y Notas. **Hoy**: lo de hoy de un
+  vistazo (anillo, carrusel bajo y mosaicos de dinero, Compras, Mis 3 y Mensajes).
+- **Compras**: un pendiente con `list = compras`, con cantidad, pasillo y tienda (`compras.py`, `Shopping.kt`).
+- **Maestro**: herramienta que recorre la app en el emulador siguiendo pasos escritos en `android/maestro/*.yaml`.
+- **Orden**: algo que el hub le pide al teléfono por `GET /commands`; el teléfono responde en `POST /results`.
+- **Sin conexión**: la app guarda una fila de cambios y la manda a `POST /sync` al volver.
+
+## Límites conocidos
+- Casi nada se ha probado en el teléfono real dentro de estas sesiones; solo en pruebas, capturas y emulador. No digas que
+  algo funciona en el teléfono si Jean no lo dijo.
+- Los artefactos de GitHub Actions no se pueden bajar desde una sesión en la nube; la rama `capturas` sí.
+- En GitHub, la rama por omisión aún es una rama vieja (`ccr-9317f205-8wuwl8`): clona con `-b main`.

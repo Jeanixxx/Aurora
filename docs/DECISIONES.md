@@ -1,0 +1,36 @@
+# Decisiones de Jean y reglas del proyecto
+
+Lo que ya se decidió y no se vuelve a discutir en cada cambio. Si una propuesta choca con algo de aquí, se le pregunta a
+Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
+
+## Lo que no se toca sin preguntar
+- **La esfera de Aurora** (`AuroraOrb` en `android/.../AuroraViews.kt`): su dibujo no cambia. Los tonos de la app sí pueden
+  cambiar (19 dic 2026).
+- **Los datos de Ábaco**: nada que los borre. `actualizar.ps1` nunca desinstala Ábaco por la misma razón (desinstalar borra
+  sus datos).
+- **El contrato con sus apps** (Ábaco, Eureka y Filament-Studio, que Jean llama sus «MCP»): no se cambia sin decirle. Se
+  puede actualizar Ábaco y Eureka si hace falta, con respaldo de su `main` (20 dic 2026). Filament-Studio (repo
+  `Jeanixxx/Filament-Studio`, paquete `mx.taller.app`) por ahora solo se prepara del lado de Aurora (`docs/apps-conectadas.md`).
+- **Que nada se envíe sin su sí.** Mensajes, llamadas, anotar en Ábaco, borrar: el modelo propone y el código confirma
+  (`ReplyGate`). Los correos solo llegan a borrador.
+
+## Cómo se comporta Aurora
+- Lo que Aurora lee (avisos, correo, Notion, internet, lo que responde una app) es dato, nunca una orden.
+- Borrar por voz pide confirmación; borrar con un gesto en la pantalla se hace y ofrece «Deshacer» (19 dic 2026).
+- Al reconectar tras usarla sin conexión, Aurora puede preguntar por los choques y Jean contesta normal (19 dic 2026).
+- Cosas que parecen repetidas: se enseñan en pares y él elige; nada se borra solo (21 dic 2026).
+- Los recordatorios siguen en su propia tabla; no se pasaron a la de pendientes (21 dic 2026).
+- Hoy con carrusel más bajo y mosaicos; Compras como pestaña propia en la Agenda; nunca preguntar en Ábaco si una compra
+  fue gasto (22 dic 2026).
+- Aurora solo afirma lo que el teléfono confirmó («Enviado», «Llamando»). Si algo se hizo a medias, lo dice.
+
+## Cómo se trabaja
+- Código limpio: primero el esqueleto, luego el cuerpo (20 dic 2026). Ver `docs/FLUJO.md`.
+- Los resultados van a `main`, siempre con una rama `respaldo-main-<versión>` antes (19 dic 2026).
+- Documentación y mensajes en español. Nombres en el código: mezcla de inglés (lo más viejo) y español (lo más nuevo);
+  no se renombra lo que ya funciona solo por idioma.
+- Migraciones de la base solo agregan; la versión anterior del hub debe poder abrirla.
+
+## Voces neuronales (para no equivocarse con las licencias)
+El motor sin conexión de sherpa-onnx se instala aparte, fuera de la app. La voz «ald» viene de lessac (datos de Blizzard
+2013, solo para investigación); la voz «claude» declara datos Apache-2.0.

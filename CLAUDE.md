@@ -1,7 +1,8 @@
 # Aurora
 
-Asistente personal de Jean: hub en Python (`hub/`) en su PC y app Android en Kotlin (`android/`, vistas hechas en código,
-sin XML ni Compose). Ábaco y Eureka son apps aparte con las que Aurora habla.
+La guía para cualquier IA está en `AGENTS.md` (se carga aquí abajo). Este archivo solo agrega lo propio de Claude Code.
+
+@AGENTS.md
 
 ## Ver la interfaz sin teléfono
 

@@ -1,7 +1,8 @@
 # Aurora
 
 Asistente personal por voz con Claude. Hub en Python (`hub/`) y app Android (`android/`).
-Empieza por `docs/ARCHITECTURE.md`; los diseños y planes están en `docs/superpowers/`, y la última auditoría en `docs/superpowers/audits/`.
+Empieza por `AGENTS.md` (resumen, reglas y comandos) y `docs/README.md` (índice de toda la documentación).
+El mapa técnico está en `docs/ARCHITECTURE.md` y lo que trajo cada versión en `docs/HISTORIAL.md`.
 
 
 ## Actualizar todo (un comando)

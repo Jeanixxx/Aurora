@@ -1,8 +1,11 @@
 [project]
 name = "aurora-hub"
-version = "0.1.0"
+dynamic = ["version"]   # sale de aurora/__init__.py (__version__), una sola fuente
 requires-python = ">=3.11"
 dependencies = ["fastapi", "anthropic", "httpx", "uvicorn"]
+
+[tool.setuptools.dynamic]
+version = { attr = "aurora.__version__" }
 
 [project.optional-dependencies]
 dev = ["pytest", "pyflakes"]

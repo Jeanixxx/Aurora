@@ -1,0 +1,273 @@
+# Aurora: historial de versiones
+
+Qué cambió en cada versión y por qué, de la más vieja (arriba) a la más nueva (abajo). Antes vivía al final de
+`docs/ARCHITECTURE.md`; se pasó aquí tal cual (22 dic 2026) para que el mapa quede solo con lo que es verdad hoy.
+
+Cómo leerlo: una sección puede describir algo que una versión posterior reemplazó (por ejemplo, la música de 0.9.6 la
+cambió 0.15). Para saber cómo funciona algo **hoy**, manda `docs/ARCHITECTURE.md` y el código; este archivo sirve para
+entender por qué se decidió así. Cada versión nueva agrega su sección al final.
+
+## 0.9.4: conversación, memoria, internet y acciones del teléfono
+- **Esperar respuesta:** `/utterance` devuelve `awaiting` si hay borrador o si Aurora terminó con una pregunta (`Agent.asked`). `CarSession` reabre el micrófono con tono (hasta `MAX_FOLLOW_UPS`), repregunta una vez tras silencio y luego se despide. `hush()` la calla (toque en la pantalla); `greet()` dice el resumen.
+- **Internet:** herramienta de servidor `web_search` de Claude (`AURORA_WEB=0` la apaga); lo que trae es dato no confiable. Si la cuenta no la permite, se desactiva sola.
+- **Memoria:** tabla `memories` en SQLite, herramientas `remember`/`forget`, inyectadas en el prompt como datos del usuario.
+- **Resumen al subir:** `POST /briefing` → `Agent.brief()`; la app lo habla al encender el modo coche (ajuste «Resumen al subir»).
+- **Teléfono:** herramientas `navigate` y `media` (cola `Outbox` con acuse; solo se afirma lo que el teléfono confirma).
+
+## 0.9.6
+- **Voz robusta:** `AuroraVoice` reintenta arrancar el motor de voz (3 veces, luego «reintentar» al tocar la fila o al pedirle hablar), no se queda esperando si `speak` falla y avisa «terminé» si no hay motor, para no colgar el modo coche. La fila de voz distingue «preparando», «voz del sistema» y «el motor no arrancó».
+- **Llamadas:** herramienta `call` (el prompt exige un sí explícito a «¿Llamo a …?» y prohíbe llamar por texto de terceros). El teléfono busca el contacto (`ContactMatch`, sin acentos; ante varios no adivina) y usa `ACTION_CALL` si hay permiso, si no abre el marcador. Permiso desde el panel («Permitir llamadas y contactos»).
+- **Música:** `play_music` usa `MEDIA_PLAY_FROM_SEARCH` (Spotify, YouTube Music…). *Reemplazado en 0.15: paquete exacto, Spotify por defecto, YouTube con su búsqueda.*
+- **Notas:** `add_note`/`read_notes` (SQLite) para pensar en voz alta.
+- Android no deja abrir otras apps desde el fondo: llamadas, música y mapas solo se inician con la pantalla de Aurora a la vista; si no, Aurora lo dice y no finge. *Desde 0.14 también con el permiso «Mostrar sobre otras apps».*
+
+## Endurecimiento (fase 1 de la auditoría total)
+- **Confirmación en código:** `ReplyGate` ahora guarda cualquier acción con efecto (`propose`): mensajes y llamadas solo ocurren tras un sí explícito. El modelo solo la propone.
+- **Módulos del hub:** `prompts.py` (textos), `tools.py` (herramientas de agenda/mensajes/memoria), `phone_tools.py` (acciones del teléfono), `agent.py` (bucle y memoria de la conversación), `api.py` (HTTP), `throttle.py`, `env.py`.
+- **Defensas:** límites de entrada, freno a contraseñas equivocadas (429), contraseña mínima, candado en SQLite, poda de `Outbox`, `GET /status`.
+
+## 0.11.0: fase 3 (noche, llave y red)
+- **Tema oscuro automático** (`Palette.kt`): la app sigue el modo del teléfono. Las dos paletas cumplen contraste AA (≥ 4.5) y una prueba lo verifica (`PaletteTest`, con `Contrast.ratio`). Los colores de la aurora no cambian; cambian papel, tinta y superficies. El naranja de estado en texto pasó a #975800 (el anterior no llegaba a 4.5).
+- **Contraseña cifrada** (`TokenCipher.kt`): AES-GCM con una llave del Keystore de Android. Se migra sola desde el guardado anterior. Si el Keystore falla, no se pierde (cae al guardado simple); si la llave desaparece, la app vuelve a pedir la contraseña.
+- **Red** (`HubUrlPolicy.kt`): `http` solo hacia redes privadas o Tailscale; hacia internet pública exige `https`. La app lo explica en vez de fallar callada.
+- **Arranque del hub**: `hub/install-autostart.ps1` crea una tarea programada al iniciar sesión (`-Remove` la quita).
+- Pendiente a propósito: respuestas en streaming (cambia la máquina de estados de `CarSession`, merece fase propia), cacheo de prompt, alertas proactivas de agenda, fijar Actions por SHA y checksum del modelo Vosk.
+
+## 0.12.0: respuestas en vivo (streaming)
+Aurora empieza a hablar con la primera frase mientras Claude sigue escribiendo, en vez de esperar la respuesta entera.
+- **Hub**: `POST /utterance/stream` devuelve una línea JSON por frase (`{"s": "..."}`) y un cierre `{"done": true, "reply", "awaiting"}`. `Agent.handle(..., on_text=)` pide la respuesta con `messages.stream` y `SentenceSplitter` (`sentences.py`) corta en frases completas (une las muy cortas). `/utterance` sigue igual (el chat escrito no cambia). Las confirmaciones (sí/no) y los errores llegan solo en el cierre.
+- **App**: `HubPort.askStreaming` (con respaldo a `ask`, así los ddobles de prueba no cambian). `CarSession` encola las frases y las lee una a una; vuelve a esperar solo cuando se leyó la última **y** el hub cerró; si el cierre pide contestar, escucha. Un toque (`hush`) descarta el resto. Si el hub es anterior y responde 404, la app usa `/utterance` como antes.
+- Limitaciones: si la red se corta a media respuesta, Aurora lo dice con voz; el texto completo queda en el chat al cierre.
+
+## 0.13.0: Ábaco (finanzas) en solo lectura
+Aurora puede responder «¿cuánto gasté en comida este mes?» con los datos reales de la app Ábaco.
+- **Cómo viaja**: Ábaco (rama `feature/aurora-share` de su repo) deja una copia resumida en su almacenamiento privado cuando la persona activa *Ajustes → Compartir con Aurora* (apagado por defecto; al apagarlo se borra). `AuroraProvider` (`content://mx.abaco.app.aurora/snapshot`) solo responde a `com.aurora`. Aurora la lee con `AbacoReader` cuando el hub lo pide.
+- **Hub**: herramienta `consultar_abaco(periodo, categoria, buscar)` → orden `abaco` al teléfono → el acuse trae la copia → `finance.describe` la resume (totales, categorías, últimos 15 movimientos, deudas, presupuestos; avisa si la copia tiene más de 24 h). Si falta algo (Ábaco no instalada, apagada, sin copia) lo dice tal cual en vez de inventar.
+- **Solo lectura**: no hay ninguna herramienta que escriba en Ábaco. Anotar gastos desde Aurora sería otra fase y pasaría por la confirmación obligatoria.
+- **Privacidad**: la copia no incluye PIN ni identificadores; los movimientos solo llegan a Claude cuando preguntas por ellos.
+
+## 0.14.0: comprender mejor (feedback del uso real)
+Salió de leer una conversación real larga. Fallos encontrados y su arreglo:
+- **Dijo «ya queda la llamada en marcha» sin haberla iniciado.** «Sí así es» no se reconocía como sí, el borrador se descartaba y el modelo, sin contexto, inventó que se había hecho. Ahora: más formas naturales de decir sí (`así es`, `correcto`, `órale`, `por supuesto`…); una respuesta corta y confusa («café») **repite la pregunta una vez** en vez de adivinar; y si se descarta una acción, el historial anota que **NO se hizo nada**.
+- **La palabra «Aurora» se colaba en la frase** («Aurora quién es amorcito»): el hub la quita al inicio (`strip_wake`).
+- **No abría Spotify/Maps/llamadas con la pantalla apagada.** Android solo lo permite en primer plano o con «Mostrar sobre otras apps»; hay una fila nueva en el panel para darlo (`PhoneActions.canLaunch`).
+- **Resumen con ruido** (Opera sin texto, la canción que suena). `NotificationFilter` descarta música, descargas, servicios y apps sin texto visible que no sean de mensajes; el resumen pide solo hoy y mañana, tres frases.
+- **Recordatorios con la hora dentro del texto** («Salir a las 6 con 36» sonando a las 6:40): el prompt exige texto limpio y la hora en `due_iso`.
+- **«Reproduce la música de mis notificaciones» buscó «notificaciones» en Spotify**: ahora se usa `media play`.
+- **Clima con «las fuentes no coinciden»**: una respuesta clara con mejor estimación. Palabras sueltas dudosas → pide repetirlas. Aurora sabe con qué modelo funciona.
+Límite honesto: el nombre mal reconocido por voz («Trébol de Nada» vs el título real) depende del reconocimiento de Android; Aurora ya lo dice cuando no puede confirmar qué suena.
+
+## 0.15.0: Aurora aprende de ti
+Auditoría y decisiones: `docs/superpowers/audits/2026-12-10-learning-audit.md`.
+- **Música por app exacta.** `play_music(query, app)` → el hub decide la app por lo que nombraste (`learning.music_app`: Spotify por defecto y fijo; «YouTube» es YouTube; «YouTube Music» solo si la nombras; otra app no se adivina). El teléfono pide la búsqueda a **ese paquete** (`MusicApps`), así Android no muestra selector. Si no está instalada, lo dice; nunca abre otra.
+- **Alias de contactos.** Tras 2 llamadas confirmadas con el mismo contacto, «amorcito» → «Rosa Pérez». Solo cambia a quién se *propone*: la pregunta nombra al contacto real y el sí sigue siendo obligatorio. Se aprende únicamente del acuse del teléfono (`ok|nombre=…`).
+- **Memoria con guardia.** `learning.check_fact` rechaza datos sensibles, órdenes disfrazadas y textos largos; los datos llevan fecha; el prompt lleva un presupuesto de 1 500 caracteres (lo más reciente).
+- **«Lo que sé de ti»** (panel de conexiones): `GET /learned`, `DELETE /learned/facts|habits/{id}`, `DELETE /learned`. «Olvidar todo» confirma con la cantidad. Por voz: `what_i_know` y `forget`.
+- **`open_app(nombre)`**: abre una app instalada por nombre; con dos parecidas, las nombra y pregunta.
+- Migración aditiva de la base (`created_at`, tabla `habits`): la versión anterior sigue leyéndola.
+Límites: el filtro de datos sensibles es por palabras (la defensa de fondo es que todo es visible y borrable); que YouTube acepte la búsqueda directa depende de su versión (si no, se abre la app); nada de esto se ha probado en un teléfono real.
+
+## 0.15.1: pruebas a fondo (fallos encontrados y corregidos)
+Tres revisiones independientes (casos límite del hub, casos límite de la app, código muerto) y una prueba de 3 000 secuencias al azar de la máquina de turnos.
+- **Órdenes tardías:** una orden que el hub ya dio por «no confirmó» se retira de la cola; toda orden salvo los recordatorios caduca a los 30 s. Antes, una llamada confirmada con el teléfono sin red podía marcarse horas después.
+- **Sin repetir acciones:** si Claude falla a medio turno, el hub ya no repite el turno entero (duplicaba recordatorios, eventos o música). Solo se reintenta sin búsqueda web si la cuenta la rechaza y aún no se hizo nada; un corte pasajero no la apaga para siempre.
+- **Hecho a medias se dice:** el teléfono responde `ok, <nota>` (solo abrí el marcador; Spotify no aceptó la búsqueda; no había nada sonando) y Aurora dice eso, no «Llamando…»; tampoco aprende de ello.
+- **Confirmaciones más estrictas:** cada acción solo se confirma con sus verbos («llámala» no envía un mensaje; «mándalo» no llama), «¿sí?» no es un sí, y una segunda propuesta en el mismo turno se rechaza en vez de reemplazar a la primera. `/briefing` avisa si dejó una pregunta pendiente.
+- **Chat correcto o nada:** responder por WhatsApp y llamar buscan por palabra completa (`ContactMatch`): «Ana» ya no es «Mariana», y ante varios no se envía nada. Con varios números gana el predeterminado, luego el celular.
+- **Red:** un nombre corto (`desktop-kjg0e0q`) solo recibe la contraseña sin cifrar si resuelve a direcciones privadas o de Tailscale. Una respuesta cortada a media ya no se reporta como «no llego al hub».
+- **Voz que no se cuelga:** si el servicio de voz muere a media frase, un vigilante la corta, rehace el motor y el modo coche sigue; los avisos de fin se validan por id.
+- **Modo coche:** si el detector falla antes de abrir la pantalla, ésta dice por qué y se cierra (antes mostraba «Di Aurora» sin escuchar); la pantalla muestra la respuesta que se está diciendo, no la anterior.
+- **Archivos todo o nada:** modelo de Vosk, modelo y palabra de Picovoice se escriben aparte y se mueven al terminar (`AtomicWrite`).
+- **Otros:** candado con espera máxima (20 s, «sigo con lo anterior») y cliente de Claude con tiempo límite; frase cortada por longitud ya no se parte en dos; se recuerda lo que de verdad se dijo; «olvida lo de mamá» encuentra «mama»; resumen de Ábaco tolerante a datos raros; pantalla rehecha (giro, modo oscuro) ya no abre el micrófono; contraseña nueva no la tapa una cifrada vieja; datos raros del hub no cierran la app.
+- **Código muerto quitado:** `ReplyGate.confirm`, parámetro `habits` sin uso, `onMain`, `withAlpha` duplicado, iconos sin uso, imports sobrantes; `AuroraListener` usa un solo `report()` y responde ante una orden que no conoce.
+- **A propósito se queda:** la ruta `/utterance` sin streaming en el modo coche (tu hub actual aún no tiene `/utterance/stream` hasta que lo actualices) y Picovoice como detector opcional.
+
+## 0.16.0: anotar en Ábaco y notificaciones completas
+- **Anotar en Ábaco sin abrirla.** Herramienta `anotar_en_abaco(tipo, monto, descripcion, categoria, cuenta)`:
+  lee la copia de Ábaco, y si falta o es ambigua la cuenta (o la categoría de un gasto) devuelve **qué preguntar** sin proponer nada.
+  Completa, deja en `ReplyGate` «¿Anoto gasto de $50.00 en Comida (Tacos) desde Nómina?» con verbos propios
+  (`note`: anótalo, regístralo…). Con el sí sale la orden `abaco_add`; el teléfono llama a
+  `content://mx.abaco.app.aurora` (`call("add")`) y Aurora dice lo que respondió Ábaco (con el saldo).
+  `deshacer_abaco` (`abaco_undo`, verbos `undo`) quita solo lo último que anotó Aurora.
+  - En Ábaco: un solo escritor (pantalla abierta, o página invisible `aurora-in.html` si está cerrada), sin duplicados
+    por id de orden, y solo responde a `com.aurora` con la firma que había al activar «Compartir con Aurora».
+  - `ReplyGate`: `ok`/`fail` pueden ser funciones del detalle que confirmó el teléfono; `wait` alarga la espera del acuse (Ábaco cerrada tarda más).
+- **Notificaciones completas.** El teléfono manda todos los mensajes de una conversación (no solo el último),
+  sincroniza lo que hay en la barra al conectarse y cada minuto (`/notifications/sync`) y avisa al quitarse una
+  (`/notifications/seen`). El hub las guarda en SQLite: las pendientes y las «ya vistas» de hoy (`read_notifications(incluir_vistas)`).
+- **Actualizar sin pasos manuales.** `actualizar.ps1` (raíz) baja cambios, reinicia el hub y, con el teléfono por USB, instala los APK
+  del enlace fijo (`releases/download/ultima/aurora.apk`, y `abaco.apk` en el repo de Ábaco con firma fija).
+
+## 0.16.1: auditoría de backend y front end
+Detalle y pendientes en `docs/superpowers/audits/2026-12-10-full-audit-0.16.1.md`.
+- Los recordatorios quedan hechos solo cuando el teléfono los recoge; reiniciar el hub no los pierde.
+- El hub ya no sirve `/docs`, protege la bandeja con candado, recorta campos largos y deja bitácora en `hub/hub.log`.
+- App: la conversación larga se sigue pintando, contraseña oculta, dirección autocompletada, respuestas a lo que ya estaba en la barra, mejoras de TalkBack.
+- Pruebas del hub: `pip install -e .[dev]` y `python -m pytest` desde `hub/`.
+
+## 0.17.0: recordatorios y pendientes
+Repetición (`scheduler.next_due`), `edit_reminder`, `delete_reminders` (con confirmación local, sin acuse del teléfono) y pendientes (`add_task`, `list_tasks`, `complete_task`). Diseño en `docs/superpowers/specs/2026-12-11-recordatorios-pendientes-design.md`.
+
+## 0.18.0: avisos en el teléfono, resumen diario, Ábaco y «Hoy»
+
+- **Alarmas en el teléfono:** `GET /reminders/upcoming` da lo de los próximos 7 días; `PhoneAlarms` las programa con `AlarmManager` (suenan con la PC apagada y tras reiniciar) y confirma con `POST /reminders/scheduled`, así el hub no las manda dos veces. Un recordatorio borrado con el hub apagado todavía puede sonar hasta la siguiente sincronización.
+- **Resumen diario:** `set_daily_summary` guarda la hora; el hub lo arma y lo manda como aviso. Si la PC estuvo apagada más de 3 horas pasada la hora, ese día se salta. No deja acciones pendientes de «sí».
+- **Espera larga:** `GET /commands?wait=` entrega la orden en cuanto existe; solo la petición más nueva espera.
+- **Ábaco:** compras con tarjeta de crédito, pago de tarjeta (sin contar las compras a meses), traspasos, próximos pagos a meses en la copia y causa real cuando cambia la firma.
+- **Avisos del banco:** `bank.py` reconoce cargos solo de apps de banco y ofrece anotarlos; nunca prepara la acción por su cuenta.
+- **App:** tarjeta «Hoy» (`GET /today`; el saldo se lee de Ábaco en el propio teléfono) y botones Sí / Cambiar / No cuando hay una pregunta pendiente (`confirm`).
+
+## 0.19.0: privacidad y comodidad
+
+- **Códigos de verificación:** `codes.py` oculta el texto y el título antes de guardar (también limpia lo ya guardado). Un código no genera ofrecimiento de cargo.
+- **Apps que Aurora lee:** se eligen en Conexiones. Lo de una app apagada no sale del teléfono; la lista viaja en `POST /notifications/sync` (`muted`) y el hub borra lo que tenía.
+- **Respaldos:** el hub copia `aurora.db` a `hub/respaldos/` cada 7 días (conserva 8). Ábaco guarda su copia en Descargas/Abaco cada 7 días, al abrirla (conserva 4, sin cifrar).
+- **Recordatorios:** botones «Hecho» y «En 10 minutos»; posponer pone la alarma en el propio teléfono.
+
+## 0.19.1: fallos vistos en uso real
+
+- Lo que escribe el programa (acuses, errores) se guarda marcado como hecho; sin la marca el modelo lo «desmentía».
+- Los errores de Claude se registran en `hub.log`; el aviso ya no culpa al saldo si no es la causa, y nunca entra texto vacío en la conversación.
+- «Sí, regístrate/anótame» confirman; «lo descarté» solo se dice si no hay otra pregunta que lo reemplace.
+- Notas con fecha y búsqueda; no se duplica un recordatorio idéntico; el resumen de trayecto no se repite en 30 minutos.
+
+## 0.19.2: robustez y trato
+
+- `clean.py`: horas siempre locales sin zona y textos sin caracteres rotos; un pedido mal formado responde 422 sin repetir lo recibido.
+- Importes de banco completos, cola de órdenes a prueba de fallos y listas recortadas antes de ir a Claude.
+- Un «no» que trae corrección («no, son 2200») se atiende; tras hacer algo no cierra con otra pregunta.
+
+## 0.20.0: lo que Aurora pidió para ayudar mejor
+
+- Agenda: `consultar_agenda` → orden `agenda` → `CalendarReader.kt` (solo lectura del calendario del teléfono).
+- Bitácora (`journal.py`, tabla `activity`, 30 días): registra solo lo que sí se hizo; `que_hice` la lee. «Olvida todo» también la borra.
+- La conversación se guarda en la base (`settings.conversation`) y sobrevive al reinicio; caduca a las 12 horas.
+- Dictado: `Vocabulary.kt` pasa nombres de contactos y apps al reconocedor de voz de Android (13 o más).
+- «Hoy»: `GET /today` trae sin leer, notas y lo hecho; la app añade agenda y saldo localmente. «Ver todo» lo muestra en bloques.
+
+## 0.20.1: auditoría
+
+- Los errores internos del servidor ahora sí quedan en `hub.log`.
+- «Olvida todo» borra también la conversación en curso.
+- «Hoy» se pliega al enviar un mensaje; el dictado reintenta leer contactos si aún no había permiso.
+
+## 0.21.0: ventanas, letra, entrada, Eureka
+
+- La app es un deslizador de ventanas (`Pager`): Modo coche · Chat · Hoy · Recordatorios · Pendientes · Notas · Lo que sé de ti. `Hoy` ya no ocupa el chat.
+- `/utterance` devuelve `show` (tasks, reminders, notes, learned) según las herramientas usadas (`screens.py`) o la acción confirmada; la app abre esa ventana, anima lo agregado/quitado (`ListDiff`) y vuelve al chat si no se toca.
+- Las respuestas de Aurora se muestran como letra (`LyricsText`); la línea actual sale como subtítulo en las demás ventanas.
+- `ChatArchive`: todo el chat se guarda solo en el teléfono; «Copiar todo el chat» (panel de Conexiones) lo copia o, si es enorme, lo deja en Descargas/Aurora.
+- Ofertas proactivas (`insights.py`): además de cargos del banco, entregas, rendimiento y trabajo. Solo ofrecen; hacerlo pide «sí». Nunca con una pregunta pendiente (su «anótalo» la confirmaría), nunca de correo o chats (los escribe un tercero), nunca con códigos o señales de phishing. Se apagan por voz (`avisos_proactivos`).
+- Eureka: `guardar_idea` (con `ReplyGate`) → orden `idea` → `EurekaWriter`; `EurekaBridge` (Messenger) verifica paquete + huella (`-PeurekaSha256`, sin ella rechaza a todos) y consulta `POST /eureka/propose` (`eureka.py`: sin herramientas de acción, mapa como dato, propuesta validada).
+
+## 0.21.1: revisión adversarial
+
+- Detalle y tabla de hallazgos: `docs/reviews/2026-12-14-adversarial/README.md`.
+- El resumen automático solo usa herramientas de lectura (`READ_ONLY` en `api.py`, impuesto por `Agent.handle(only=…)`).
+- El hub rechaza pedidos de más de 2 MB antes de leerlos (la contraseña se revisa después de leer el cuerpo).
+- La app se publica como `release` (no depurable), firmada con la misma llave para instalarse encima.
+- `EurekaIdentity` verifica a Eureka igual para el puente y para la captura; sin `EUREKA_SHA256` no se le confía nada.
+
+## 0.22.0: arreglos del chat del 14-15 de diciembre y túnel con Duet
+
+Lo que falló en la conversación real y cómo se arregló:
+
+| Falla vista | Causa | Arreglo |
+|---|---|---|
+| «sí gordo», «sí elimina el de Mariano», «elimina los recordatorios» no confirmaban | el sí solo aceptaba palabras de relleno | en acciones locales (anotar, guardar, borrar) cuenta un sí con palabras de más; «sí pero…», «sí, mejor…» o un número siguen sin confirmar; enviar y llamar siguen estrictos |
+| «Antes te dije… me equivoqué» cuando no se había equivocado | el modelo revisaba turnos anteriores por su cuenta | ya no corrige nada si el usuario no lo pide; lo que dice una nota del programa es un hecho |
+| El resumen del coche salía a las 23:13, a las 8:01, a las 17:08 y a las 22:50, con clases que ya habían pasado; «Aquí estoy» suelto | se daba cada 30 min al encender el modo coche | una vez al día, de 5 a. m. a 8 p. m., nunca si ya llegó el de la mañana; solo lo que falta; respuesta vacía = la app calla |
+| La idea para Eureka se cortaba en «por máquin» | se recortaba a 200 | hasta 500 (lo que guarda Eureka); si es más larga, Aurora la resume y vuelve a preguntar |
+| «Quita el pendiente» lo marcaba hecho; las notas no se podían borrar | no había herramienta | `delete_task` y `delete_note`, con confirmación |
+| «Lo que tengo para hoy y no hice» decía que no había recordatorios | los que ya sonaron desaparecían | `list_reminders` incluye los que sonaron hoy y si se tocó «Hecho» (el botón ahora avisa al hub) |
+| Pendientes «para hoy» sin fecha | sin columna | `add_task(dia)`, migración aditiva |
+| «Muéstrame las ventanas», «apaga el modo Auto» | no había forma | `mostrar_ventana` (la ventana se queda abierta) y `modo_coche` (orden `car_off`) |
+| «No llego al hub» y el mensaje se perdía | sin reintento | la app reintenta una vez si el pedido no alcanzó a salir del teléfono (nunca si ya salió) |
+| Mencionó «read_notes» | nombre interno | prohibido nombrar herramientas |
+
+Nuevo: responder a Aurora desde la notificación («Responder»), letras de «Jean Environment» más grandes, y el túnel con
+Duet (ver `docs/superpowers/specs/2026-12-16-tunel-duet.md`).
+
+Lo aprendido se conserva: las migraciones solo agregan columnas y tablas, y al arrancar una versión nueva el hub copia la
+base a `hub/respaldos/aurora-antes-de-<versión>.db` antes de tocarla.
+
+## 0.24.0: agenda nueva (calendario, recordatorios, pendientes y notas)
+
+Diseño y decisiones: `docs/superpowers/specs/2026-12-19-agenda-nueva-design.md`.
+
+- La app es un deslizador de 5 ventanas (Modo coche · Chat · Hoy · Agenda · Lo que sé de ti). Agenda tiene barra
+  inferior con Calendario (día, semana, mes), Recordatorios, Pendientes (lista y tablero) y Notas.
+- Paleta del documento: `mist` más legible, `lilacInk` y `onAccent`; la esfera no cambió.
+- `/utterance` suma `ui` (`view` y `ops`) para que la app abra la vista pedida y anime lo que cambió.
+- Pendientes con hora suenan como recordatorios. Reglas en el hub: 3 en curso, 3 prioridades, madrugada.
+- Sin conexión: copia en el teléfono, fila de cambios, alarmas locales y `POST /sync` con preguntas si algo choca.
+- Nada de esto se ha probado en un teléfono real.
+
+
+## 0.24.1: arreglos de la auditoría de interfaz (solo la app)
+
+Informe: «Auditoría de interfaz de Aurora 0.24» (19 dic 2026). El hub no cambia.
+
+- Atrás cierra primero lo abierto encima (pregunta, hoja, tarjeta, arrastre). Si Aurora pregunta sí o no, la app no
+  cambia de ventana (los botones Sí/Cambiar/No están en el chat).
+- Preguntas y avisos con el estilo de la app (`Sheets.kt`: `Ask` y `Notice`) en vez del cuadro y el aviso del sistema.
+  «Olvidar» en Conexiones ahora pregunta. Los botones dentro de una fila miden su palabra (`Ui.button(inRow = true)`).
+- Movimiento: curvas compartidas (`Motion`), sin retrasos heredados del escalonado, desplegar interrumpible, la vista se
+  desplaza sola al arrastrar cerca del borde, la papelera reacciona. La entrada larga solo la primera vez del día; la
+  esfera se pausa cuando no se ve (su dibujo no cambia).
+- Crear: «a las 5», «18:30» o «en 10 min» se ofrecen ya elegidos (`Agenda.timeIn`). «Mover a…» tiene «Elegir día» y
+  «Elegir hora». «Hecho» en Hoy va por la fila de la Agenda (sirve sin conexión) y se puede deshacer.
+- Estilo y acceso: una sola tarjeta (radios 16/12, anillo de tinta al 7 %), títulos de 26 sp, letra mínima 12 sp, zonas
+  táctiles de 48 dp, contraste revisado fuera de la Agenda (`AppContrastTest`).
+- Nada de esto se ha probado en un teléfono real.
+
+
+## 0.25.0 (hub) y 0.24.3 (app): auditoría del back end, corriéndolo
+Se levantó el hub real con un Claude falso y se le hicieron las peticiones de la app (incluido /sync con choques, una fila
+larga y el hub apagado a media sincronización). Informe completo: Claude Doc «Auditoría del back end de Aurora 0.25».
+- **Sincronización todo o nada:** `Sync.apply` corre dentro de `Store.batch()` (una transacción) y cada cambio en su propio
+  `Store.step()` (punto de guardado). Apagar el hub a la mitad ya no deja cambios a medias ni duplica al reenviar; un cambio
+  que truena por algo inesperado se contesta `why: "error"` y la fila sigue.
+- **Fila larga:** el hub acepta hasta 5000 cambios y aplica 500 por envío (`sync.PER_CALL`); `/sync` admite 16 MB. La app manda
+  200 por envío (`SyncQueue.PER_BATCH`) y sigue con la siguiente parte enseguida.
+- **Órdenes con acuse:** `GET /commands?ack=` (app 0.24.3). Lo que salió y el teléfono no confirmó se reenvía; `CommandLedger`
+  en la app ignora repetidos. Sin `ack` (app vieja) todo funciona como antes. Lo que ya se le dijo al usuario que «no confirmó»
+  no se reenvía.
+- **Puerta (`api.Gate`, ASGI):** la contraseña se revisa antes de leer el cuerpo y el tamaño se cuenta aunque no venga
+  Content-Length.
+- **Base de datos:** WAL + `synchronous=NORMAL`, índices (`reminders(done, due)`, `tasks(done_at)`, `notif_archive(ts)`,
+  `activity(at)`), recorte del archivo de avisos cada 50 altas, revisión `PRAGMA quick_check` al arrancar y antes de respaldar.
+  Respaldo diario (se guardan 14). Todo aditivo: el hub 0.24 abre la base igual.
+- **Avisos:** tope `inbox.KEEP` 400 (la app manda hasta 300; con 200 se reescribían 100 cada minuto); una transacción por vuelta.
+- **Claude:** el system va en dos bloques; el fijo (instrucciones) lleva `cache_control` y las herramientas quedan antes que él,
+  así que ambos se reutilizan de la caché de prompt. Lo que cambia (voz, datos, hora) va después. Texto idéntico al de antes.
+- **Registro:** `hub.log` lleva una línea por llamada a Claude (tiempo, tokens, caché) y las peticiones de más de 3 s.
+- **Turnos:** lo que se toca en la pantalla mientras Aurora contesta ya no llega en `ui.ops` de esa respuesta (`Ops.capture`).
+
+## App 0.25.0 y hub 0.26.0: actualización de interfaz y conectividad
+Plan e investigación: Claude Doc «Aurora: plan de actualización de interfaz y conectividad».
+- **Chat en vivo:** `ChatTurn` pide `/utterance/stream`; `ChatLog.beginLive/appendLive/endLive` muestra cada frase al llegar (`LiveText`). Con un hub viejo (404) usa `/utterance`. La voz sigue leyendo la respuesta completa al cierre.
+- **Botón en ajustes rápidos:** `AuroraTile` abre el chat escuchando (como el botón de encendido); fila «Botón en ajustes rápidos» en Conexiones para agregarlo.
+- **Live Updates (Android 16):** `LiveUpdate` pide la promoción (por nombre de método: la app compila con la API 35). Modo coche con chip Aurora/Oigo/Pienso/Habla; 10 min antes de un recordatorio, aviso en curso con cuenta atrás (`SoonNotice`, `AlarmPlan.soonAt`).
+- **Motor de voz:** «Voz de Aurora» > «Cambiar motor de voz» (`EnginePick`). Pensado para el motor sin conexión de sherpa-onnx con una voz Piper en español de México, que se instala aparte.
+- **Apps conectadas:** `hub/aurora/app_links.py` + `AppLinks` en la app; Filament Studio preparada (`docs/apps-conectadas.md`).
+- **Hub:** `start-hub.ps1` lo vuelve a arrancar si se cierra por error (máx. 5 en una hora, `hub\reinicios.log`); `hub/requirements.lock` fija las versiones (CI y `actualizar.ps1`).
+
+## Hub 0.27 y app 0.26: una sola lista y Hoy como carrusel
+- **Una cosa, un registro.** Antes de crear un pendiente o un recordatorio (por voz o en la pantalla) se busca algo abierto que se parezca (`similar.py`, y `Similar` en la app con la misma regla). Si lo hay, se pregunta. Los pares que ya existían se ven en Pendientes («N cosas parecen apuntadas dos veces») y la persona elige; al quedarse con un pendiente sin fecha, toma el día y la hora del recordatorio. Nada se borra solo (`repetidos.py`, tabla `dup_distinct`).
+- **Lo guardado se dice con su día.** Las herramientas devuelven «martes 22 de diciembre a las 9:00» (`when.py`) y Aurora lo repite. El código no guarda una hora de una sola vez que ya pasó, ni «mañana» dicho de madrugada sin preguntar cuál día. «Tacha» ya no confirma un borrado; borrar algo ya hecho se puede por voz; «Listo, borrado» solo si se borró algo.
+- **Historial.** Tabla `changes`: cada cambio con su origen (`store.ORIGEN`: voz, pantalla, sin conexión, Duet, programa). 180 días, 5000 líneas.
+- **Compras.** Columna `tasks.list` (`compras`): filtro «Compras» en Pendientes y `lista=compras` por voz.
+- **Notas.** Columna `notes.pos`: el orden que eligió la persona (mantener presionada → Mover → tocar dónde).
+- **Citas.** `gcal_list` da el número de cada cita; `gcal_mover` y `gcal_borrar` piden el sí. La app dibuja las citas del calendario del teléfono en Hoy y en el Calendario (Día y Semana), solo para verlas (`Item.Kind.EVENT`).
+- **Hoy.** Sale de la misma agenda que el Calendario (`TodayCards`): una carta por cosa de hoy en un carrusel (`SideScroller` con `page`), y arriba una tarjeta fija con el disponible de Ábaco. De `/today` solo se usan los mensajes sin leer.
+- **Letra y Eureka.** «Tamaño de letra» en el panel (`TextScale`, toda la app). La fila «Eureka (ideas)» dice si falta la huella y la copia para ponerla en la variable `EUREKA_SHA256` de GitHub.
+
+## Hub 0.28 y app 0.27: Compras en su pestaña, Hoy de un vistazo, Maestro y el hub solo en tu red
+Plan: Claude Doc «Plan para Aurora: 10 herramientas, Compras y nueva Hoy» (fases 0 y 1; elecciones de Jean: carrusel más bajo, Compras en pestaña propia, nunca preguntar por el gasto en Ábaco).
+- **Compras (hub, `compras.py`).** Una compra sigue siendo un pendiente con `list = compras`. Columnas nuevas (aditivas) `tasks.qty`, `aisle`, `tienda`, `cleared_at`. Al apuntar se separa la cantidad («2 kg de tortilla» → `2 kg` y `tortilla`) y se pone el pasillo por palabras conocidas; si la persona lo corrige, se aprende para esa cosa (hábito `pasillo`, la última elección gana). «Limpiar el carrito» marca `cleared_at`: sale de la lista pero no se borra (historial y «lo de siempre»). «Lo de siempre» (`/compras/sugerencias`): lo comprado dos veces o más en 120 días que no está en la lista; solo se sugiere. Rutas: `POST /tasks/{id}/shop`, `GET /compras/sugerencias`, `POST /compras/limpiar`, `GET /compras/texto`; `/sync` acepta la operación `shop`. Por voz: `add_task` con `lista=compras` (y `tienda`), `cambiar_compra`, `compras_sugerencias`, `limpiar_comprados`; agregar o ver compras abre la ventana `compras`.
+- **Compras (app, `Shopping` + `ShoppingTab`).** Quinta pestaña de la Agenda: cuánto hay en el carrito, «Compartir» (menú de compartir de Android; lo mandas tú), tiendas como filtro, «Lo de siempre», lo que falta por pasillo en el orden de la tienda y el carrito con «Limpiar». Fila: casilla grande, toque abre Pasillo, Tienda y Borrar. Mientras Compras está a la vista la pantalla no se apaga (`keepScreenOn`, solo con la Agenda en pantalla). Pendientes ya no enseña compras ni tiene el filtro «Compras» (`Agenda.chores`).
+- **Hoy.** Saludo según la hora, fecha y un anillo con lo hecho; carrusel más bajo (cartas de 128 dp, 74 % del ancho, las de los lados asoman) con puntos; cuatro mosaicos: tu dinero (Ábaco), Compras, Mis 3 de hoy y Mensajes (se despliegan); «Día libre» con el degradado de la aurora. La esfera no se tocó.
+- **Hub solo en tu red.** `api.Gate` revisa la dirección antes que la contraseña (`trusted_client`); ver `AURORA_SOLO_RED` arriba.
+- **Maestro.** `android/maestro/*.yaml` (Hoy y Compras; Pendientes sin compras) corre en el job `maestro` de `android.yml` con `android/capturas/maestro.sh`, contra el hub falso; el resultado y las capturas quedan en la rama `capturas`, carpeta `maestro/`. Complementa `navegacion.sh` (que mide el gesto).
+- **Capturas.** `Camara.full` toma solo lo que está a la vista: antes «hoy-completa» salía con el chat.
