@@ -33,7 +33,7 @@ Para agregar una ventana: una línea `toma(...)` en `capturas.py` y, si necesita
 
 ## 2. La app en un teléfono virtual (trabajo «telefono», 0.32)
 
-`android/capturas/recorrido.py` instala el APK de prueba (debug) en Android 14 a 1220 × 2712 y 440 dpi, contra **el hub de verdad**
+`android/capturas/recorrido.py` instala el APK de prueba (debug) en Android 14 con una pantalla de 443 × 986 puntos (la del Motorola), contra **el hub de verdad**
 (`hub/`) con una base inventada y un modelo de mentira (`hub_de_prueba.py`: nada llama a Claude). Encuentra las cosas por dentro
 del WebView y las toca por fuera con `adb` (`telefono.py`). Revisa, preguntándole al hub:
 

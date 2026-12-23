@@ -14,7 +14,10 @@ class Telefono:
 
     # ----- adb
     def adb(s, *a, ok=True, bin=False):
-        r = subprocess.run(["adb", *a], capture_output=True)
+        for _ in range(15):
+            r = subprocess.run(["adb", *a], capture_output=True)
+            if not r.returncode or not re.search(rb"device offline|no devices|device '.*' not found", r.stderr): break
+            print("   (el emulador se desconectó un momento)"); time.sleep(2)
         if ok and r.returncode: raise SystemExit(f"adb {' '.join(a)}: {r.stderr.decode()} {r.stdout.decode()}")
         return r.stdout if bin else r.stdout.decode("utf-8", "replace")
 
