@@ -137,6 +137,7 @@ object AgendaStore {
                 } else if (!b.ok && b.code == 0) {
                     online = false
                     render()
+                    scheduleFlush()   // 0.32: antes, abrirla sin conexión no volvía a intentar hasta abrirla otra vez
                 }
                 then?.invoke()
             }
@@ -254,11 +255,12 @@ object AgendaStore {
         scheduleFlush(soon = true)
     }
 
-    private val retry = Runnable { flush() }
+    /** Sin conexión: manda la fila o, si no hay nada que mandar, pregunta otra vez (solo con la pantalla abierta). */
+    private val retry = Runnable { if (!queue.isEmpty()) flush() else if (MainActivity.visible) refresh() }
 
     private fun scheduleFlush(soon: Boolean = false) {
         main.removeCallbacks(retry)
-        if (!queue.isEmpty()) main.postDelayed(retry, if (!online) RETRY_MS else if (soon) 800L else 5_000L)
+        if (!queue.isEmpty() || !online) main.postDelayed(retry, if (!online) RETRY_MS else if (soon) 800L else 5_000L)
     }
 
     /** Manda la fila de cambios hechos sin conexión. */

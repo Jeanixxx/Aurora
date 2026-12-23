@@ -377,6 +377,10 @@ lleva **el mismo código del prototipo** en `assets/interfaz/` y lo dibuja un We
   bloqueada, y `base.js` la dibuja igual.
 - **Deshacer lo recién creado** (`AgendaStore.unwanted`): antes solo se podía sacar de la fila; ahora, si ya salió, se borra en cuanto
   el hub dice qué número le tocó.
+- **Arranque sin hueco:** el ícono con que abre Android se queda encima hasta que la esfera ya está pintada en el mismo lugar
+  (`MainActivity.destapa`, `quieta()` en `aurora.js`); de ahí sigue la película.
+- **Sin conexión:** si se abre sin llegar al hub, vuelve a intentar cada 20 s y manda lo que esperaba. Antes no lo intentaba hasta
+  abrirla otra vez (lo encontró la prueba del teléfono virtual).
 - **Corregir una nota** la escribe de nuevo en su lugar y borra la anterior, porque el hub no tiene cómo editarla.
 - **Probado por GitHub:** cada botón en Chrome y la app en un teléfono virtual contra el hub de verdad (`docs/capturas.md`). Ahí salió que
   con un WebView viejo (113) las ventanas se encimaban: su ancho ahora va escrito. Sin probar en el teléfono de Jean.

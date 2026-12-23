@@ -49,16 +49,14 @@ donde = lambda: js("PAGES[cur]+' '+AG.tab+' '+Math.round(pager.scrollLeft/pager.
 def en(que, e, seg=8): revisa(que, T.espera(e, seg), donde())
 
 
-# lo que siente la página durante un deslizamiento: sirve para saber por qué uno no avanzó
-SONDA = """if(!window.__ev){window.__ev=[];const n=(k,e)=>__ev.push([k,Math.round(performance.now()),e&&e.touches&&e.touches[0]?Math.round(e.touches[0].clientX):'',e&&e.defaultPrevented?'frenado':'',Math.round(pager.scrollLeft)]);
-['pointerdown','pointercancel','pointerup','touchstart','touchmove','touchend','touchcancel'].forEach(k=>addEventListener(k,e=>n(k,e),{passive:true}));pager.addEventListener('scroll',()=>n('scroll'))};__ev.length=0;0"""
-
-
 def desliza(hacia, que, e, y=.62):
-    """Un deslizamiento con el dedo y lo que debe quedar a la vista."""
-    js(SONDA); w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); a, b = (w * .85, w * .15) if hacia == "izq" else (w * .15, w * .85)
-    sh(f"input swipe {int(a)} {int(h * y)} {int(b)} {int(h * y)} 180"); si = T.espera(e, 5); revisa(que, si, donde()); time.sleep(.6)
-    if not si: print("   sintió:", js("(()=>{const o=[];__ev.forEach(x=>{const u=o[o.length-1];u&&u[0]===x[0]?(u[5]=(u[5]||1)+1,u[4]=x[4],u[6]=x[1]):o.push([...x])});return JSON.stringify(o)})()")[:900])
+    """Un deslizamiento con el dedo y lo que debe quedar a la vista. El emulador a veces pierde casi todo el movimiento (1 de cada 7): se vale repetir una vez."""
+    w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); a, b = (w * .9, w * .1) if hacia == "izq" else (w * .1, w * .9)
+    for vez in range(3):
+        de = js("pager.scrollLeft"); sh(f"input swipe {int(a)} {int(h * y)} {int(b)} {int(h * y)} 260"); time.sleep(1.6)
+        if abs(js("pager.scrollLeft") - de) > 5: break
+        print("   (el emulador perdió el movimiento; otra vez)")
+    revisa(que, js(f"!!({e})"), donde())
 
 
 def escribe(t):
@@ -85,15 +83,6 @@ toca('[data-a="tab:rem"]', 1.6); foto("08-recordatorios"); en("pestaña Recordat
 EN = "PAGES[cur]==='agenda'&&AG.tab==='%s'"
 for k, n in [("pen", "09-pendientes"), ("com", "10-compras"), ("not", "11-notas")]: desliza("izq", f"deslizar en Agenda llega a {n[3:]}", EN % k); foto(n)
 for k in ("com", "pen", "rem", "cal"): desliza("der", f"de regreso a {k}", EN % k)
-# --- averiguación temporal: por qué no pasa de Compras a Notas
-js("window.__arr=arrive.toString();0")
-for nombre, quita in [("normal", ""), ("sin despierta", r"N\.despierta\([^)]*\);?"), ("sin hint", r"hint\(\);"), ("sin tabMark", r"tabMark\(\);"), ("sin hap", r"if \(!quiet\) hap\('tac'\);"), ("sin awake", r"if \(!pager\.inert\) awake\(\);"), ("normal otra vez", "")]:
-    js("eval('arrive='+__arr" + (f".replace(/{quita}/,'')" if quita else "") + "+';0')"); r = []
-    for v in range(3):
-        for de, a, lado in ((3, "not", "izq"), (4, "com", "der")):
-            js(f"go('agenda',{{instant:true,sub:{de}}})"); time.sleep(.8); js(SONDA); w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); x, y = (w * .85, w * .15) if lado == "izq" else (w * .15, w * .85)
-            sh(f"input swipe {int(x)} {int(h * .62)} {int(y)} {int(h * .62)} 180"); time.sleep(1.6); r.append(a + (" sí" if js("AG.tab") == a else " NO"))
-    print("deslizar", nombre, r)
 T.regresa(1.8); en("regresar lleva a Hoy", "PAGES[cur]==='hoy'"); desliza("der", "deslizar en Hoy va a Aurora", "PAGES[cur]==='aurora'"); desliza("izq", "y de vuelta a Hoy", "PAGES[cur]==='hoy'")
 desliza("izq", "de Hoy a la Agenda", EN % "cal"); js("go('hoy')"); time.sleep(1)
 print("cuadros en 3 s, en reposo:", js("new Promise(r=>{let n=0;const t=performance.now(),f=()=>{n++;performance.now()-t<3000?requestAnimationFrame(f):r(n)};f()})"))
@@ -117,6 +106,6 @@ sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&
 toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:pen"]', 1.6); js("openItem('t1')"); time.sleep(1.5); foto("18-abierta"); T.regresa(1.2); en("regresar cierra la hoja", "!$('#sheet').classList.contains('on')")
 toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia"); en("tema de día", "app.dataset.themeApp==='dia'"); toca('#nav [data-a="go:hoy"]', 1.6); foto("20-hoy-dia"); js("A.tema('noche',document.body)"); time.sleep(1.5)
 toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta")
-T.pelicula("enter()"); sh(f"am force-stop {PAQ}"); sh(f"am start -n {PAQ}/.CarActivity"); time.sleep(8); foto("22-modo-coche")
+T.pelicula("enter()")
 
 T.fin(); apaga(); sys.exit(T.resumen())
