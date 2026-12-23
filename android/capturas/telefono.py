@@ -1,0 +1,96 @@
+"""Maneja un teléfono virtual con una app hecha en WebView: encuentra las cosas por dentro (DevTools) y las toca por fuera (adb).
+
+El emulador es una compilación de pruebas de Android, así que su WebView deja mirar por dentro sin cambiar la app.
+"""
+import json, os, re, subprocess, time
+
+import websocket   # pip install websocket-client
+
+
+class Telefono:
+    def __init__(s, paquete, salida="salida"):
+        s.paq, s.salida, s.ws, s.n, s.bien, s.fallas, s.errores = paquete, salida, None, 0, 0, [], []
+        os.makedirs(salida, exist_ok=True)
+
+    # ----- adb
+    def adb(s, *a, ok=True, bin=False):
+        r = subprocess.run(["adb", *a], capture_output=True)
+        if ok and r.returncode: raise SystemExit(f"adb {' '.join(a)}: {r.stderr.decode()} {r.stdout.decode()}")
+        return r.stdout if bin else r.stdout.decode("utf-8", "replace")
+
+    def sh(s, c): return s.adb("shell", c, ok=False)
+    def foto(s, n): open(f"{s.salida}/{n}.png", "wb").write(s.adb("exec-out", "screencap", "-p", bin=True)); print("foto", n)
+    def pid(s): return s.sh(f"pidof {s.paq}").strip().split(" ")[0]
+    def alfrente(s): return s.paq in s.sh("dumpsys window | grep -E mCurrentFocus")
+    def regresa(s, pausa=1.2): s.sh("input keyevent BACK"); time.sleep(pausa)
+
+    def revisa(s, que, si, extra=""):
+        if si: s.bien += 1
+        else: s.fallas.append(que)
+        print("bien" if si else "MAL ", que, "" if si else str(extra)[:300], flush=True)
+
+    # ----- abrir y mirar por dentro
+    def abre(s, extra="", espera=60):
+        s.sh(f"am start -n {s.paq}/.MainActivity {extra}"); s.conecta(espera)
+
+    def conecta(s, espera=60):
+        s.ws = None; fin = time.time() + espera
+        while time.time() < fin:
+            p = s.pid()
+            if p:
+                s.adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{p}", ok=False)
+                try:
+                    l = json.loads(subprocess.run(["curl", "-s", "-m", "5", "http://127.0.0.1:9222/json"], capture_output=True).stdout or b"[]")
+                    u = next(x["webSocketDebuggerUrl"] for x in l if "interfaz" in x["url"])
+                    s.ws = websocket.create_connection(u, timeout=20, suppress_origin=True); s.pidws = p; s.cdp("Runtime.enable"); s.cdp("Log.enable"); return
+                except Exception as e: err = e
+            time.sleep(1)
+        raise SystemExit(f"no pude mirar dentro de la app: {err if p else 'no está abierta'}")
+
+    def cdp(s, m, **p):
+        s.n += 1; s.ws.send(json.dumps({"id": s.n, "method": m, "params": p}))
+        while True:
+            r = json.loads(s.ws.recv())
+            if r.get("method") == "Runtime.exceptionThrown": s.errores.append(json.dumps(r["params"]["exceptionDetails"])[:400])
+            elif r.get("method") == "Log.entryAdded" and r["params"]["entry"]["level"] == "error": s.errores.append(r["params"]["entry"]["text"][:300])
+            if r.get("id") == s.n: return r.get("result", {})
+
+    def js(s, e):
+        """Evalúa [e] en la interfaz. Si Android cerró la app (los servicios de Google se actualizan y se la llevan), la reabre."""
+        for _ in range(3):
+            try:
+                if s.pid() != s.pidws: raise OSError("se cerró")
+                r = s.cdp("Runtime.evaluate", expression=e, returnByValue=True, awaitPromise=True)
+                if "exceptionDetails" in r: raise ValueError(r["exceptionDetails"].get("exception", {}).get("description", "error"))
+                return r["result"].get("value")
+            except (OSError, websocket.WebSocketException):
+                print("  (la app se cerró sola; la abro otra vez)"); s.abre(); s.espera("entering===1", 30)
+        raise SystemExit("la app no se queda abierta")
+
+    def espera(s, e, seg=30):
+        fin = time.time() + seg
+        while time.time() < fin:
+            if s.js(f"!!({e})"): return True
+            time.sleep(.4)
+        return False
+
+    # ----- tocar
+    def toca(s, sel, pausa=1.0):
+        """Toca de verdad lo que cumple [sel]. Con «texto:…», el botón que dice eso."""
+        q = json.dumps(sel)
+        busca = """(q=>{const L=q.startsWith('texto:')?[...document.querySelectorAll('button,[data-a]')].filter(e=>e.textContent.trim()===q.slice(6)):[...document.querySelectorAll(q)];
+          for(const e of L){let r=e.getBoundingClientRect();if(!r.width)continue;if(r.left>-2&&r.left<innerWidth&&(r.bottom>innerHeight-150||r.top<60)){e.scrollIntoView({block:'center',behavior:'instant'});r=e.getBoundingClientRect()}
+          const h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(h&&(e.contains(h)||h.contains(e)))return [(r.left+r.width/2)*devicePixelRatio,(r.top+r.height/2)*devicePixelRatio]}return null})(%s)""" % q
+        fin = time.time() + 12; p = None
+        while not p and time.time() < fin:
+            p = s.js(busca)
+            if not p: time.sleep(.5)
+        if not p: s.revisa("tocar " + sel, False, "no está o algo lo tapa"); return False
+        s.sh(f"input tap {round(p[0])} {round(p[1])}"); time.sleep(pausa); return True
+
+    def fin(s, extra=""):
+        r = s.sh("logcat -d"); open(f"{s.salida}/registro.txt", "w").write("\n".join(l for l in r.splitlines() if re.search(r"chromium|FATAL|AndroidRuntime: |" + re.escape(s.paq), l) and "uiautomator" not in l))
+        s.revisa("sin cierres inesperados", "FATAL EXCEPTION" not in r, [l for l in r.splitlines() if "AndroidRuntime" in l and "E " in l][:12]); s.revisa("sin errores en la interfaz", not s.errores, s.errores[:5])
+
+    def resumen(s):
+        print(f"\n{s.bien} bien, {len(s.fallas)} mal", s.fallas); open(f"{s.salida}/resultado.txt", "w").write(f"{s.bien} bien, {len(s.fallas)} mal\n" + "\n".join(s.fallas) + "\n"); return 1 if s.fallas else 0

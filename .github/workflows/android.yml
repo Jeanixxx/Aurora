@@ -53,38 +53,32 @@ jobs:
           gh release edit ultima --title "Aurora $version (última)" --notes "APK de prueba más reciente: $version, commit ${GITHUB_SHA::7}. Se reemplaza en cada cambio."
           gh release upload ultima aurora.apk --clobber
 
-  # Capturas de todas las ventanas (docs/capturas.md). Van aparte: si fallaran, el APK se publica igual.
-  capturas:
+  # 0.32: la interfaz en Chrome con un teléfono de mentira: cada botón, y una captura de cada ventana (docs/capturas.md).
+  # Va aparte: si fallara, el APK se publica igual.
+  interfaz:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-python@v5
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
-      - name: Dibujar las pantallas (Robolectric)
-        working-directory: android
-        run: bash capturas/reintentar.sh testDebugUnitTest -Pcapturas -PcapturasDir="$GITHUB_WORKSPACE/capturas-out" --no-daemon
-      - name: Animaciones a GIF e índice
-        run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
-          bash android/capturas/gifs.sh capturas-out
-          python3 android/capturas/indice.py capturas-out "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          python-version: '3.11'
+      - run: pip install -q playwright   # usa el Chrome que ya trae la máquina
+      - name: Tocar cada botón
+        run: python3 android/pruebas-interfaz/acciones.py
+      - name: Retratar cada ventana
+        if: always()
+        run: python3 android/pruebas-interfaz/capturas.py capturas-out
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: capturas
           path: capturas-out
           if-no-files-found: error
 
-  # La app de verdad en un emulador de Android (fuentes, sombras y tiempos reales), contra el mismo hub de mentira
-  emulador:
+  # 0.32: la app de verdad en un teléfono virtual contra el hub de verdad con datos inventados (android/capturas/recorrido.py)
+  telefono:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -94,19 +88,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-          cache-read-only: false   # guarda lo descargado también desde otras ramas (Maven Central a veces pide esperar)
-      - run: pip install -q pillow   # para ubicar el botón de enviar en la captura del emulador
-      - name: APK de prueba y datos de muestra
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q -r hub/requirements.lock websocket-client
+      - name: APK de prueba
         working-directory: android
-        run: |
-          bash capturas/reintentar.sh assembleDebug --no-daemon
-          bash capturas/reintentar.sh testDebugUnitTest -Pcapturas=datos -PcapturasDir="$GITHUB_WORKSPACE/datos" --no-daemon
+        run: bash capturas/reintentar.sh assembleDebug --no-daemon
       - name: Acelerar el emulador (KVM)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Grabar en el emulador
+      - name: Recorrer la app
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -114,135 +108,24 @@ jobs:
           target: google_apis
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1220x2712
-          script: bash android/capturas/emulador.sh "$GITHUB_WORKSPACE/emulador-out" "$GITHUB_WORKSPACE/datos"
-      - name: Video a GIF
-        run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
-          cd emulador-out
-          if [ -f aurora.mp4 ]; then
-            ffmpeg -loglevel error -y -i aurora.mp4 -vf "fps=15,scale=320:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" aurora.gif
-          fi
-          ls -la
-      - uses: actions/upload-artifact@v4
-        with:
-          name: emulador
-          path: emulador-out
-          if-no-files-found: warn
-
-  # Prueba de cambiar de ventana en el emulador (android/capturas/navegacion.sh): resultados.tsv, capturas y videos
-  navegacion:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - run: pip install -q pillow
-      - name: APK de prueba y datos de muestra
-        working-directory: android
-        run: |
-          # 0.29: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
-          AHORA="$(TZ=America/Mexico_City date +%Y-%m-%d)T09:00:00"
-          echo "AHORA=$AHORA" >> "$GITHUB_ENV"
-          bash capturas/reintentar.sh assembleDebug --no-daemon
-          bash capturas/reintentar.sh testDebugUnitTest -Pcapturas=datos -PcapturasDir="$GITHUB_WORKSPACE/datos" -PcapturasAhora="$AHORA" --no-daemon
-      - name: Acelerar el emulador (KVM)
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Deslizar entre ventanas en el emulador
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1220x2712
-          script: bash android/capturas/navegacion.sh "$GITHUB_WORKSPACE/navegacion-out" "$GITHUB_WORKSPACE/datos"
-      - name: Videos a GIF
-        # 0.27: si instalar ffmpeg se atora (pasó: 22 min), los resultados se suben igual
-        timeout-minutes: 8
-        continue-on-error: true
-        run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
-          cd navegacion-out
-          for f in *.mp4; do
-            [ -s "$f" ] && { ffmpeg -loglevel error -y -i "$f" -vf "fps=12,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "${f%.mp4}.gif" || echo "::warning::No pude pasar $f a GIF"; }
-          done
-          # capturas más ligeras para la rama «capturas» (el video completo queda en el artefacto)
-          mkdir -p ligeras
-          for f in *.png; do ffmpeg -loglevel error -y -i "$f" -vf "scale=480:-1" -q:v 4 "ligeras/${f%.png}.jpg" || true; done
-          rm -f hub.log
-          cat resultados.tsv || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: navegacion
-          path: navegacion-out
-          if-no-files-found: warn
-
-  # 0.27: pruebas de pantalla con Maestro (android/maestro/*.yaml): lo que dice Hoy, Compras y Pendientes en la app de verdad
-  maestro:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - name: APK de prueba y datos de muestra
-        working-directory: android
-        run: |
-          # 0.29: la misma hora en los datos de muestra y en el emulador (android/capturas/reloj.sh): hoy a las 9 en México
-          AHORA="$(TZ=America/Mexico_City date +%Y-%m-%d)T09:00:00"
-          echo "AHORA=$AHORA" >> "$GITHUB_ENV"
-          bash capturas/reintentar.sh assembleDebug --no-daemon
-          bash capturas/reintentar.sh testDebugUnitTest -Pcapturas=datos -PcapturasDir="$GITHUB_WORKSPACE/datos" -PcapturasAhora="$AHORA" --no-daemon
-      - name: Instalar Maestro
-        run: |
-          curl -fsSL "https://get.maestro.mobile.dev" | bash
-          "$HOME/.maestro/bin/maestro" --version
-      - name: Acelerar el emulador (KVM)
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Flujos de Maestro en el emulador
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1220x2712
-          script: bash android/capturas/maestro.sh "$GITHUB_WORKSPACE/maestro-out" "$GITHUB_WORKSPACE/datos"
+          script: adb shell wm density 440 && python3 android/capturas/recorrido.py android/app/build/outputs/apk/debug/app-debug.apk telefono-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: maestro
-          path: maestro-out
+          name: telefono
+          path: telefono-out
           if-no-files-found: warn
 
   # Deja todo en la rama «capturas»: https://github.com/jeanixxx/aurora/tree/capturas/<rama>
   publicar:
-    needs: [capturas, emulador, navegacion, maestro]
-    if: always() && needs.capturas.result == 'success'
+    needs: [interfaz, telefono]
+    if: always()
     runs-on: ubuntu-latest
     concurrency:
       group: capturas   # una publicación a la vez (todas escriben en la misma rama)
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: capturas
@@ -250,72 +133,16 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: emulador
-          path: capturas-out/emulador
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: navegacion
-          path: navegacion-in
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: maestro
-          path: maestro-in
-      - name: Pruebas de Maestro (resultado y capturas)
+          name: telefono
+          path: capturas-out/telefono
+      - name: Índice
         run: |
-          [ -d maestro-in ] || exit 0
-          mkdir -p capturas-out/maestro
-          cp maestro-in/maestro.xml maestro-in/maestro.log capturas-out/maestro/ 2>/dev/null || true
-          for f in maestro-in/*.png; do [ -f "$f" ] && cp "$f" capturas-out/maestro/; done
-          fails=$(grep -o 'failures="[0-9]*"' maestro-in/maestro.xml 2>/dev/null | head -1 | grep -o '[0-9]*' || true)
-          {
-            echo
-            echo "## Pruebas de pantalla (Maestro)"
-            echo
-            echo "android/maestro/*.yaml en el emulador; resultado en [maestro/maestro.xml](maestro/maestro.xml). Fallas: ${fails:-?}"
-            echo
-            for g in capturas-out/maestro/*.png; do if [ -f "$g" ]; then echo "<img src=\"maestro/$(basename "$g")\" width=\"200\">"; fi; done
-          } >> capturas-out/README.md
-          for f in capturas-out/maestro/*.png; do
-            if [ -f "$f" ]; then printf '%s\tMaestro\t%s\n' "${f#capturas-out/}" "Maestro: $(basename "$f" .png)" >> capturas-out/lista.txt; fi
-          done
-      - name: Prueba de navegación (resultados, capturas ligeras y GIF)
-        run: |
-          [ -d navegacion-in ] || exit 0
-          mkdir -p capturas-out/navegacion
-          cp navegacion-in/resultados.tsv navegacion-in/*.log navegacion-in/*.gif navegacion-in/*.xml capturas-out/navegacion/ 2>/dev/null || true
-          cp navegacion-in/ligeras/*.jpg capturas-out/navegacion/ 2>/dev/null || true
-          {
-            echo
-            echo "## Prueba de cambiar de ventana (emulador)"
-            echo
-            echo "android/capturas/navegacion.sh: deslizamientos guionizados; resultados en [navegacion/resultados.tsv](navegacion/resultados.tsv)."
-            echo
-            echo "Fallas: $(grep -c FALLA navegacion-in/resultados.tsv 2>/dev/null || echo ?)"
-            echo
-            for g in capturas-out/navegacion/*.gif; do if [ -f "$g" ]; then echo "<img src=\"navegacion/$(basename "$g")\" width=\"200\">"; fi; done
-          } >> capturas-out/README.md
+          pip install -q pillow
+          python3 android/capturas/indice.py capturas-out "$GITHUB_REF_NAME" "$GITHUB_SHA"
       - name: Publicar en la rama «capturas»
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm -f capturas-out/emulador/hub.log
-          if ls capturas-out/emulador/*.png >/dev/null 2>&1; then
-            {
-              echo
-              echo "## En el emulador de Android"
-              echo
-              echo "La app de verdad (APK de prueba) en un emulador Android 14 a 1220 × 2712 y 440 dpi, con fuentes, sombras y"
-              echo "tiempos reales, contra el mismo hub de mentira. Video completo: [emulador/aurora.mp4](emulador/aurora.mp4)."
-              echo
-              if [ -f capturas-out/emulador/aurora.gif ]; then echo '<img src="emulador/aurora.gif" width="300">'; echo; fi
-              for f in capturas-out/emulador/*.png; do b=$(basename "$f"); echo "<a href=\"emulador/$b\"><img src=\"emulador/$b\" width=\"200\" alt=\"$b\"></a>"; done
-            } >> capturas-out/README.md
-            for f in capturas-out/emulador/*.png capturas-out/emulador/aurora.gif capturas-out/emulador/aurora.mp4; do
-              if [ -f "$f" ]; then printf '%s\tEmulador\t%s\n' "${f#capturas-out/}" "En el emulador: $(basename "$f")" >> capturas-out/lista.txt; fi
-            done
-          fi
           dest=$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//')
           url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git ls-remote --exit-code --heads "$url" capturas >/dev/null; then
