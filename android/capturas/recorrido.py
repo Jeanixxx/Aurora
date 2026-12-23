@@ -73,7 +73,7 @@ adb("push", "/tmp/aurora.xml", "/data/local/tmp/aurora.xml"); sh(f"run-as {PAQ} 
 sh("logcat -c"); sh(f"am start -n {PAQ}/.MainActivity")
 for i in range(12): foto(f"01-entrada-{i:02}")
 T.conecta(); revisa("abre en Hoy con lo del hub", T.espera("entering===1&&D.loaded&&PAGES[cur]==='hoy'&&$('#tiles').textContent.includes('variador')", 70), donde()); time.sleep(3); foto("02-hoy"); T.memoria("al abrir")
-revisa("las ventanas no se enciman", js("$('#p-agenda').offsetWidth") == js("pager.clientWidth*5"), js("[$('#p-agenda').offsetWidth,pager.clientWidth]"))
+revisa("las ventanas no se enciman", js("Math.abs($('#p-agenda').getBoundingClientRect().width-ancho()*5)<1"), js("[$('#p-agenda').getBoundingClientRect().width,ancho()]"))
 for k, n in [("aurora", "03-aurora"), ("coche", "04-coche"), ("tu", "05-tu"), ("agenda", "06-calendario")]: toca(f'#nav [data-a="go:{k}"]', 1.8); foto(n); en("abre " + k, f"PAGES[cur]==='{k}'")
 for v in ("semana", "mes"): toca(f'[data-a="view:{v}"]', 1.6); foto("07-" + v); en("calendario: " + v, f"CAL.view==='{v}'")
 toca('[data-a="view:dia"]', 1.4)

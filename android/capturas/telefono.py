@@ -60,7 +60,8 @@ class Telefono:
                 try:
                     l = json.loads(subprocess.run(["curl", "-s", "-m", "5", "http://127.0.0.1:9222/json"], capture_output=True).stdout or b"[]")
                     u = next(x["webSocketDebuggerUrl"] for x in l if "interfaz" in x["url"])
-                    s.ws = websocket.create_connection(u, timeout=20, suppress_origin=True); s.pidws = p; s.cdp("Runtime.enable"); s.cdp("Log.enable"); return
+                    s.ws = websocket.create_connection(u, timeout=20, suppress_origin=True); s.pidws = p; s.cdp("Runtime.enable"); s.cdp("Log.enable")
+                    s.cdp("Runtime.evaluate", expression="if(!window.__p){window.__p={max:0,t:performance.now()};setInterval(()=>{const n=performance.now();if(n-__p.t>__p.max){__p.max=n-__p.t;__p.donde=typeof PAGES!=='undefined'?PAGES[cur]:''}__p.t=n},40)}"); return
                 except Exception as e: err = e
             time.sleep(1)
         raise SystemExit(f"no pude mirar dentro de la app: {err if p else 'no está abierta'}")
@@ -76,12 +77,14 @@ class Telefono:
     def js(s, e):
         """Evalúa [e] en la interfaz. Si Android cerró la app (los servicios de Google se actualizan y se la llevan), la reabre."""
         for _ in range(3):
+            t0 = time.time()
             try:
                 if s.pid() != s.pidws: raise OSError("se cerró")
                 r = s.cdp("Runtime.evaluate", expression=e, returnByValue=True, awaitPromise=True)
                 if "exceptionDetails" in r: raise ValueError(r["exceptionDetails"].get("exception", {}).get("description", "error"))
                 return r["result"].get("value")
-            except (OSError, websocket.WebSocketException):
+            except (OSError, websocket.WebSocketException) as x:
+                if s.pid() == s.pidws: print(f"   (se cortó la conexión con la página: {type(x).__name__} tras {time.time() - t0:.1f} s; la retomo)"); s.conecta(); continue
                 print("  (la app se cerró sola; la abro otra vez)"); s.porque(); s.abre(); s.espera("entering===1", 30)
         raise SystemExit("la app no se queda abierta")
 
@@ -106,6 +109,7 @@ class Telefono:
             r = s.sh(f"dumpsys meminfo {p}"); g = lambda k: next((int(re.sub(r"\D", "", x)) // 1024 for x in re.findall(k + r":?\s+([\d,]+)", r)), 0)
             return f"total {g('TOTAL PSS') or g('TOTAL')}, gráficos {g('Graphics')}, nativa {g('Native Heap')}"
         web = s.sh("ps -A -o NAME | grep webview:sandboxed").strip().splitlines(); h = subprocess.run("ps -C qemu-system-x86_64,qemu-system-x86_64-headless -o rss= | sort -n | tail -1; free -m | awk '/Mem/{print $7}'", shell=True, capture_output=True, text=True).stdout.split()
+        print("   pausa más larga de la página:", s.js("(()=>{const r=Math.round(__p.max)+' ms en '+__p.donde;__p.max=0;return r})()"))
         print(f"   memoria {donde}: app {mb(s.paq)} · dibujo {mb(web[0]) if web else '-'} · emulador {int(h[0]) // 1024 if len(h) > 1 else '?'} · libre en la máquina {h[-1] if h else '?'}", flush=True)
 
     # ----- tocar

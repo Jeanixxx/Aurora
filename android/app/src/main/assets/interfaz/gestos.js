@@ -220,5 +220,5 @@ go('hoy', { instant: true }); awake(); arrive(2, 0, true); tabMark(); setTimeout
 let arranco = false;
 function empieza() { if (arranco) return; arranco = true; enter(enter.to || D.ir); }
 requestAnimationFrame(frame); quieta(); requestAnimationFrame(() => requestAnimationFrame(() => { N.listo(); setTimeout(empieza, 1500); })); setInterval(clock, 5000); if (D.car.on) setTimeout(carShow, 60);
-new ResizeObserver(() => { endSlide(); measure(); lastP = ''; pager.scrollLeft = rawOf(cur, SUB.indexOf(AG.tab)) * pager.clientWidth; buildCurtain(); renderTab('cal'); }).observe(app);
+new ResizeObserver(() => { ANCHO = 0; endSlide(); measure(); lastP = ''; pager.scrollLeft = rawOf(cur, SUB.indexOf(AG.tab)) * ancho(); buildCurtain(); renderTab('cal'); }).observe(app);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measure(); lastP = ''; });
