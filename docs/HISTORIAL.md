@@ -379,6 +379,7 @@ lleva **el mismo código del prototipo** en `assets/interfaz/` y lo dibuja un We
   el hub dice qué número le tocó.
 - **Arranque sin hueco:** el ícono con que abre Android se queda encima hasta que la esfera ya está pintada en el mismo lugar
   (`MainActivity.destapa`, `quieta()` en `aurora.js`); de ahí sigue la película.
+- **Cierre al arrancar:** si Android rehace la ventana en el primer segundo, ya no se le pide nada al WebView destruido (cerraba la app).
 - **Sin conexión:** si se abre sin llegar al hub, vuelve a intentar cada 20 s y manda lo que esperaba. Antes no lo intentaba hasta
   abrirla otra vez (lo encontró la prueba del teléfono virtual).
 - **Corregir una nota** la escribe de nuevo en su lugar y borra la anterior, porque el hub no tiene cómo editarla.

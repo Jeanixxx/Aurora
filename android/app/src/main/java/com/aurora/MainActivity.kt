@@ -114,6 +114,7 @@ class MainActivity : Activity() {
     fun destapa() {
         val v = icono ?: return
         icono = null
+        if (isDestroyed) return   // Android rehízo o cerró la ventana a medio arranque: a un WebView destruido no se le puede pedir nada
         var hecho = false
         val quita = {
             if (!hecho) {

@@ -35,7 +35,7 @@ class Telefono:
     def revisa(s, que, si, extra=""):
         if si: s.bien += 1
         else: s.fallas.append(que)
-        print("bien" if si else "MAL ", que, "" if si else str(extra)[:300], flush=True)
+        print("bien" if si else "MAL ", que, "" if si else str(extra)[:900], flush=True)
 
     def prepara(s):
         """Deja quieto al emulador: sin la tienda (se actualiza y cierra la app), sin su lanzador (se traba y su aviso tapa la pantalla) y sin avisos de «no responde»."""
@@ -47,7 +47,7 @@ class Telefono:
         """Por qué Android cerró la app, según él mismo (dumpsys activity exit-info), y lo que quedó escrito cerca."""
         r = s.sh(f"dumpsys activity exit-info {s.paq}"); print("      " + "\n      ".join(re.sub(r"\s+", " ", x)[:420] for x in re.findall(r"ApplicationExitInfo #\d+:.*?(?=ApplicationExitInfo #|\Z)", r, re.S)[:3]))
         for l in s.sh("logcat -b all -d").splitlines():
-            if re.search(r"FATAL EXCEPTION|Fatal signal|>>> " + re.escape(s.paq) + r"|" + re.escape(s.paq) + r".*(depends on provider|has died|ANR)|(Killing|ANR in).*" + re.escape(s.paq) + r"|Render process|renderer", l): print("     ", l[:260])
+            if re.search(r"E AndroidRuntime|Fatal signal|>>> " + re.escape(s.paq) + r"|" + re.escape(s.paq) + r".*(depends on provider|has died|ANR)|(Killing|ANR in).*" + re.escape(s.paq) + r"|Render process|renderer", l): print("     ", l[:260])
 
     # ----- abrir y mirar por dentro
     def abre(s, extra="", espera=60):
@@ -66,7 +66,7 @@ class Telefono:
                     s.cdp("Runtime.evaluate", expression="if(!window.__p){window.__p={max:0,t:performance.now()};setInterval(()=>{const n=performance.now();if(n-__p.t>__p.max){__p.max=n-__p.t;__p.donde=typeof PAGES!=='undefined'?PAGES[cur]:''}__p.t=n},40)}"); return
                 except Exception as e: err = e
             time.sleep(1)
-        s.porque(); open(f"{s.salida}/registro.txt", "w").write(s.sh("logcat -b all -d")[-600000:])
+        s.porque(); open(f"{s.salida}/registro.txt", "w").write(s.sh("logcat -b all -d"))
         raise SystemExit(f"no pude mirar dentro de la app: {err if p else 'no está abierta'}")
 
     def cdp(s, m, **p):
@@ -100,6 +100,15 @@ class Telefono:
             except ValueError: pass   # la página todavía no termina de cargar
             time.sleep(.4)
         return False
+
+    def rehace(s, veces=(.3, .7, 1.1, 1.6, 2.4)):
+        """Android rehace la ventana a medio arranque (aquí, cambiando los botones de navegación): la app no debe cerrarse."""
+        cierres = lambda: [x for x in s.sh("logcat -d").splitlines() if "E AndroidRuntime" in x]; antes = len(cierres()); barra = "com.android.internal.systemui.navbar."
+        for t in veces:
+            s.sh(f"am force-stop {s.paq}"); s.sh(f"am start -n {s.paq}/.MainActivity"); time.sleep(t)
+            s.sh(f"cmd overlay enable-exclusive --category {barra}threebutton"); time.sleep(5); s.sh(f"cmd overlay enable-exclusive --category {barra}gestural"); time.sleep(3)
+        l = cierres()[antes:]; s.revisa("rehacer la ventana al arrancar no la cierra", not l, "\n".join(x[33:] for x in l[:9]))
+        print("   veces que Android la rehizo:", s.sh("logcat -d | grep -c 'finishDrawing of relaunch.*" + s.paq + "'").strip())
 
     def pelicula(s, abrir, n=9):
         """Repite la entrada con la app ya cargada y la retrata: así se ve la película, no la espera del emulador."""
