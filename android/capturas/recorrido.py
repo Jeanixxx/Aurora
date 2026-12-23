@@ -89,8 +89,11 @@ print("cuadros en 3 s, en reposo:", js("new Promise(r=>{let n=0;const t=performa
 
 T.memoria("después de recorrerla")
 # hacer y deshacer, con el hub de testigo
-toca('#nav [data-a="go:hoy"]', 1.6); toca('#tiles [data-a="done:t1"]', 1.6); foto("12-hecho"); enhub("hecho llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("done"))
-if toca('#toast [data-a="undo"]', 1.5): enhub("deshacer llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("todo"))
+for k, que in (("t1", "Revisar la tarjeta del variador"), ("t4", "Actualizar el inventario de refacciones")):   # si el emulador se traba, el aviso ya se fue: se prueba con otra
+    toca('#nav [data-a="go:hoy"]', 1.6); toca(f'#tiles [data-a="done:{k}"]', 1); a_tiempo = js("!!document.querySelector('#toast.on [data-a=\"undo\"]')") and toca('#toast [data-a="undo"]', .2)
+    if a_tiempo: enhub("deshacer llega al hub", lambda: que in tareas("todo")); break
+revisa("alcanzó a deshacer", a_tiempo)
+toca('#tiles [data-a="done:t4"]' if k == "t1" else '#tiles [data-a="done:t1"]', 1.6); foto("12-hecho"); enhub("hecho llega al hub", lambda: ("Actualizar el inventario de refacciones" if k == "t1" else "Revisar la tarjeta del variador") in tareas("done"))
 
 # hablarle por escrito: anota, y para borrar pide el sí
 toca('#nav [data-a="go:aurora"]', 1.6); escribe("Hola"); foto("13-teclado"); sh("input keyevent ENTER"); en("contesta", "EAR.on&&$('#ans')?.textContent.includes('mantenimiento')", 25); foto("14-contesta")
@@ -107,6 +110,6 @@ sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&
 toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:pen"]', 1.6); js("openItem('t1')"); time.sleep(1.5); foto("18-abierta"); T.regresa(1.2); en("regresar cierra la hoja", "!$('#sheet').classList.contains('on')")
 toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia"); en("tema de día", "app.dataset.themeApp==='dia'"); toca('#nav [data-a="go:hoy"]', 1.6); foto("20-hoy-dia"); js("A.tema('noche',document.body)"); time.sleep(1.5)
 toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta"); T.memoria("antes de la entrada")
-T.pelicula("enter()"); T.memoria("después de la entrada")
+# la entrada no se repite aquí: dibujarla sin tarjeta gráfica tira al emulador (la retrata pruebas-interfaz/capturas.py)
 
 T.fin(); apaga(); sys.exit(T.resumen())
