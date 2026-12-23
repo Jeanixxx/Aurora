@@ -72,7 +72,7 @@ adb("push", "/tmp/aurora.xml", "/data/local/tmp/aurora.xml"); sh(f"run-as {PAQ} 
 
 sh("logcat -c"); sh(f"am start -n {PAQ}/.MainActivity")
 for i in range(12): foto(f"01-entrada-{i:02}")
-T.conecta(); revisa("abre en Hoy con lo del hub", T.espera("entering===1&&D.loaded&&PAGES[cur]==='hoy'&&$('#tiles').textContent.includes('variador')", 70), donde()); time.sleep(3); foto("02-hoy")
+T.conecta(); revisa("abre en Hoy con lo del hub", T.espera("entering===1&&D.loaded&&PAGES[cur]==='hoy'&&$('#tiles').textContent.includes('variador')", 70), donde()); time.sleep(3); foto("02-hoy"); T.memoria("al abrir")
 revisa("las ventanas no se enciman", js("$('#p-agenda').offsetWidth") == js("pager.clientWidth*5"), js("[$('#p-agenda').offsetWidth,pager.clientWidth]"))
 for k, n in [("aurora", "03-aurora"), ("coche", "04-coche"), ("tu", "05-tu"), ("agenda", "06-calendario")]: toca(f'#nav [data-a="go:{k}"]', 1.8); foto(n); en("abre " + k, f"PAGES[cur]==='{k}'")
 for v in ("semana", "mes"): toca(f'[data-a="view:{v}"]', 1.6); foto("07-" + v); en("calendario: " + v, f"CAL.view==='{v}'")
@@ -87,6 +87,7 @@ T.regresa(1.8); en("regresar lleva a Hoy", "PAGES[cur]==='hoy'"); desliza("der",
 desliza("izq", "de Hoy a la Agenda", EN % "cal"); js("go('hoy')"); time.sleep(1)
 print("cuadros en 3 s, en reposo:", js("new Promise(r=>{let n=0;const t=performance.now(),f=()=>{n++;performance.now()-t<3000?requestAnimationFrame(f):r(n)};f()})"))
 
+T.memoria("después de recorrerla")
 # hacer y deshacer, con el hub de testigo
 toca('#nav [data-a="go:hoy"]', 1.6); toca('#tiles [data-a="done:t1"]', 1.6); foto("12-hecho"); enhub("hecho llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("done"))
 if toca('#toast [data-a="undo"]', 1.5): enhub("deshacer llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("todo"))
@@ -95,7 +96,7 @@ if toca('#toast [data-a="undo"]', 1.5): enhub("deshacer llega al hub", lambda: "
 toca('#nav [data-a="go:aurora"]', 1.6); escribe("Hola"); foto("13-teclado"); sh("input keyevent ENTER"); en("contesta", "EAR.on&&$('#ans')?.textContent.includes('mantenimiento')", 25); foto("14-contesta")
 js("closeEar()"); time.sleep(1); js("turn('Recuérdame cambiar la banda mañana a las 11',false)"); en("anota y lo enseña", "!!$('.rcp')&&$('.rcp').textContent.includes('11:00')", 25); time.sleep(1); foto("15-anotado"); enhub("el recordatorio está en el hub", lambda: "Cambiar la banda" in recordatorios())
 js("closeEar()"); time.sleep(1); js("turn('Borra la nota del garrafón',false)"); en("antes de borrar pregunta", "$$('#extra .b').map(b=>b.textContent).join()==='No,Sí'", 25); foto("16-pregunta"); revisa("sin el sí no borra", any("Garrafón" in n for n in notas()))
-toca('[data-a="answer:sí"]', 2); enhub("con el sí, borra", lambda: not any("Garrafón" in n for n in notas())); js("closeEar()"); time.sleep(1)
+toca('[data-a="answer:sí"]', 2); enhub("con el sí, borra", lambda: not any("Garrafón" in n for n in notas())); js("closeEar()"); time.sleep(1); T.memoria("después de hablar")
 
 # sin conexión: se queda en el teléfono y sale al volver
 apaga(); toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:com"]', 1.6); escribe("pilas"); sh("input keyevent ENTER"); en("sin conexión se anota", "D.shop.some(s=>/pilas/i.test(s.t))", 25); en("espera en el teléfono, y lo dice", "D.queued===1&&!D.online", 30); foto("17-sin-conexion")
@@ -105,7 +106,7 @@ sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&
 # detalles, tema de día, letra grande, salir
 toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:pen"]', 1.6); js("openItem('t1')"); time.sleep(1.5); foto("18-abierta"); T.regresa(1.2); en("regresar cierra la hoja", "!$('#sheet').classList.contains('on')")
 toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia"); en("tema de día", "app.dataset.themeApp==='dia'"); toca('#nav [data-a="go:hoy"]', 1.6); foto("20-hoy-dia"); js("A.tema('noche',document.body)"); time.sleep(1.5)
-toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta")
-T.pelicula("enter()")
+toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta"); T.memoria("antes de la entrada")
+T.pelicula("enter()"); T.memoria("después de la entrada")
 
 T.fin(); apaga(); sys.exit(T.resumen())

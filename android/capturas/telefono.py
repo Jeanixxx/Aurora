@@ -97,6 +97,14 @@ class Telefono:
         for i in range(n): s.foto(f"30-entrada-{i}")
         print("cuadros por segundo en la entrada:", js("Math.round(__f/(performance.now()-__t)*1000)")); s.espera("entering===1", 20)
 
+    def memoria(s, donde):
+        """Cuánta memoria usa la app (y su WebView) y cuánta el emulador por fuera, en MB."""
+        def mb(p):
+            r = s.sh(f"dumpsys meminfo {p}"); g = lambda k: next((int(re.sub(r"\D", "", x)) // 1024 for x in re.findall(k + r":?\s+([\d,]+)", r)), 0)
+            return f"total {g('TOTAL PSS') or g('TOTAL')}, gráficos {g('Graphics')}, nativa {g('Native Heap')}"
+        web = s.sh("ps -A -o NAME | grep webview:sandboxed").strip().splitlines(); h = subprocess.run("ps -C qemu-system-x86_64,qemu-system-x86_64-headless -o rss= | sort -n | tail -1; free -m | awk '/Mem/{print $7}'", shell=True, capture_output=True, text=True).stdout.split()
+        print(f"   memoria {donde}: app {mb(s.paq)} · dibujo {mb(web[0]) if web else '-'} · emulador {int(h[0]) // 1024 if len(h) > 1 else '?'} · libre en la máquina {h[-1] if h else '?'}", flush=True)
+
     # ----- tocar
     def toca(s, sel, pausa=1.0):
         """Toca de verdad lo que cumple [sel]. Con «texto:…», el botón que dice eso."""
