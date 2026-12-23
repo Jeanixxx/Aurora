@@ -3,7 +3,7 @@
 Uso: python3 recorrido.py <apk de prueba (debug)> <carpeta de salida>
 Deja las capturas, resultado.txt (cuántas bien y cuáles mal) y registro.txt. Sale con error si algo falló.
 """
-import json, os, subprocess, sys, time, urllib.request
+import json, os, shutil, subprocess, sys, time, urllib.request
 
 from telefono import Telefono
 
@@ -11,6 +11,8 @@ APK, SALIDA = sys.argv[1], os.path.abspath(sys.argv[2])
 PAQ, AQUI, CLAVE = "com.aurora", os.path.dirname(os.path.abspath(__file__)), "hub-de-muestra"
 T = Telefono(PAQ, SALIDA); adb, sh, foto, js, toca, revisa = T.adb, T.sh, T.foto, T.js, T.toca, T.revisa
 hub = None
+T.alcaer = lambda: hub and hub.kill()
+shutil.rmtree("/tmp/hub-de-prueba", ignore_errors=True)   # siempre con la base recién hecha
 
 
 # ----- el hub

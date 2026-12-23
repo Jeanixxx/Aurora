@@ -12,6 +12,8 @@ class Telefono:
         s.paq, s.salida, s.ws, s.n, s.bien, s.fallas, s.errores = paquete, salida, None, 0, 0, [], []
         os.makedirs(salida, exist_ok=True)
 
+        s.alcaer = lambda: None   # qué apagar si se muere el emulador
+
     # ----- adb
     def adb(s, *a, ok=True, bin=False):
         for _ in range(15):
@@ -19,7 +21,7 @@ class Telefono:
             if not r.returncode or not re.search(rb"device offline|no devices|device '.*' not found", r.stderr): break
             time.sleep(3)
         else:   # 45 s sin contestar: se murió el emulador, no la app. El flujo de GitHub lo ve y prueba con otro
-            print("EL EMULADOR DEJÓ DE RESPONDER", flush=True); open(f"{s.salida}/emulador-caido", "w").close(); os._exit(75)
+            print("EL EMULADOR DEJÓ DE RESPONDER", flush=True); open(f"{s.salida}/emulador-caido", "w").close(); s.alcaer(); os._exit(75)
         if ok and r.returncode: raise SystemExit(f"adb {' '.join(a)}: {r.stderr.decode()} {r.stdout.decode()}")
         return r.stdout if bin else r.stdout.decode("utf-8", "replace")
 
