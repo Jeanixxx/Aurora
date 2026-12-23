@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.32.0, app 0.31.0)
+# Aurora: mapa del proyecto (hub 0.32.0, app 0.32.0)
 
 Este archivo dice cómo es Aurora **hoy**. Por qué llegó a ser así, versión por versión: `docs/HISTORIAL.md`.
 Qué hace cada archivo: `hub/README.md` y `android/README.md`. Cómo trabajar en el repo: `docs/FLUJO.md`.
@@ -82,7 +82,7 @@ Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español d
 ## Pruebas
 - Hub: `cd hub && python -m pytest` (CI: `.github/workflows/hub.yml`).
 - App: pruebas JUnit de la lógica pura (máquina de turnos `CarSession` con prueba de miles de secuencias al azar, textos, contactos, política de red, cifrado, escritura atómica, paleta…) y compilación del APK (CI: `.github/workflows/android.yml`). La app nunca se ha probado en el teléfono dentro de este entorno.
-- Interfaz: capturas de cada ventana (Robolectric) y prueba de navegación en un emulador, publicadas en la rama `capturas` (`docs/capturas.md`).
+- Interfaz: cada botón y una captura de cada ventana en Chrome, y la app instalada en un teléfono virtual contra este mismo hub con datos inventados; todo queda en la rama `capturas` (`docs/capturas.md`).
 
 ## Fuera de alcance por ahora
 Cuerpo físico del cuarto, domótica y cambios de configuración desde la app (apps/chats excluidos se editan en `hub/aurora/config.py`). Cuando existan, se diseñan aparte y usarán `POST /utterance`.

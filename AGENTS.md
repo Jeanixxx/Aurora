@@ -6,10 +6,10 @@ Lo que dice aquí es corto a propósito; cada sección apunta al documento que t
 ## Qué es Aurora, en una frase
 Un asistente personal por voz para Jean, hecho de dos partes que se hablan por HTTP dentro de Tailscale:
 - **hub** (`hub/`, Python 3.11, FastAPI, SQLite) en la PC de casa: piensa con Claude y guarda todo. Es la cabeza y la libreta.
-- **app** (`android/`, Kotlin, vistas hechas en código, sin XML ni Compose) en su teléfono: oye, habla, muestra la agenda y
+- **app** (`android/`, Kotlin; desde 0.32 la pantalla es HTML, CSS y JavaScript dentro de la app) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.32.0, app 0.31.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.32.0, app 0.32.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -17,6 +17,7 @@ Versiones actuales en `main`: hub 0.32.0, app 0.31.0 (fíjate en `hub/aurora/__i
 | Cómo se hablan hub y app, todas las rutas HTTP, variables de entorno | `docs/ARCHITECTURE.md` |
 | Qué hace cada módulo del hub y dónde vive cada herramienta de Claude | `hub/README.md` |
 | Qué hace cada archivo de la app, cómo compilarla | `android/README.md` |
+| La pantalla (ventanas, gestos, animaciones, colores) | `android/app/src/main/assets/interfaz/`; se habla con Kotlin por `Puente.kt` |
 | Ramas, versiones, respaldos y cómo subir a `main` | `docs/FLUJO.md` |
 | Lo que Jean ya decidió (no se rediscute) | `docs/DECISIONES.md` |
 | Por qué algo es como es (versión por versión) | `docs/HISTORIAL.md` |
@@ -36,8 +37,11 @@ python -m pytest -q
 # app (desde android/; Java 17 y Gradle 8.10.2, no hay gradlew)
 gradle testDebugUnitTest
 gradle assembleDebug
-gradle testDebugUnitTest -Pcapturas        # dibuja todas las ventanas (Robolectric)
-# recorridos de pantalla: android/maestro/*.yaml (los corre GitHub en el emulador, trabajo «maestro»)
+
+# la pantalla, sin teléfono (pip install playwright; usa Google Chrome)
+python3 android/pruebas-interfaz/acciones.py             # toca cada botón y revisa qué le pide al teléfono
+python3 android/pruebas-interfaz/capturas.py salida      # retrata cada ventana; mírala antes de decir que se ve bien
+# en un teléfono virtual contra el hub de verdad: android/capturas/recorrido.py (lo corre GitHub, trabajo «telefono»)
 
 # ver las capturas que dejó GitHub para main
 git fetch --depth 1 origin capturas:refs/remotes/origin/capturas
@@ -63,8 +67,10 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
   Para orientarte, usa los mapas por grupos de `hub/README.md` y `android/README.md`.
 - Casi todos los archivos de la app y muchos del hub abren con un comentario que dice para qué existen y, si aplica, desde
   qué versión («0.26: …»). Si escribes un archivo nuevo, ponle ese comentario.
-- En la app, la lógica pura va en un `object` o `data class` «sin Android», con su prueba JUnit en la JVM; las vistas y
-  servicios solo pegan piezas.
+- En la app, la lógica pura va en un `object` o `data class` «sin Android», con su prueba JUnit en la JVM; `MainActivity`,
+  `Puente` y los servicios solo pegan piezas.
+- La interfaz no abre nada de internet ni usa librerías. Lo que hace un botón va en `A` (`gestos.js`) y lo que avisa el teléfono, en
+  `FROM`. No decide ni guarda: pide el cambio con `N.cambiar` y dibuja lo que contesta `AgendaStore`.
 - Comentarios, textos para la persona, commits y documentación en español. Nombres del código mezclan inglés (lo más
   viejo) y español (lo más nuevo); no se renombra algo que funciona solo por idioma.
 - Primero el esqueleto (firmas y pruebas que fallan), luego el cuerpo; cada uno en su commit.
@@ -86,7 +92,7 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 - **Agenda**: ventana con cinco pestañas: Calendario, Recordatorios, Pendientes, Compras y Notas. **Hoy**: lo de hoy de un
   vistazo (anillo, carrusel bajo y mosaicos de dinero, Compras, Mis 3 y Mensajes).
 - **Compras**: un pendiente con `list = compras`, con cantidad, pasillo y tienda (`compras.py`, `Shopping.kt`).
-- **Maestro**: herramienta que recorre la app en el emulador siguiendo pasos escritos en `android/maestro/*.yaml`.
+- **Jean Environment**: la firma de las apps de Jean; sale al abrir Aurora y Filament Studio.
 - **Orden**: algo que el hub le pide al teléfono por `GET /commands`; el teléfono responde en `POST /results`.
 - **Timbre** (0.31): aviso de ntfy, sin contenido, que despierta a la app cuando una orden espera (`timbre.py`, `Timbre.kt`).
 - **MCP** (0.31): el hub es servidor MCP en `/mcp` (leer y anotar, con la contraseña del hub) y cliente de los servidores

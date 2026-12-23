@@ -35,6 +35,9 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
   se pregunta antes solo lo que puede dejar al teléfono sin conexión con Aurora (apagar wifi o datos, encender modo
   avión); lo demás se hace y se dice, como pidió Jean («no muchas preguntas»). Si prefiere que pregunte todo, se cambia
   en `SIN_RED` (`phone_tools.py`).
+- Interfaz nueva (22 y 23 dic 2026): poco texto; el calendario con Día, Semana y Mes; animación en todo lo que cambia y vibración;
+  dentro de Agenda, deslizar recorre sus ventanas y fuera de ella, las principales. La entrada le encanta: solo se hace más fluida.
+  Aurora y Filament Studio comparten el mismo concepto con colores distintos y las dos llevan la firma «Jean Environment».
 
 ## Cómo se trabaja
 - Código limpio: primero el esqueleto, luego el cuerpo (20 dic 2026). Ver `docs/FLUJO.md`.

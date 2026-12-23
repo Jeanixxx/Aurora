@@ -360,3 +360,23 @@ nueva Hoy».
   comando corre con `newProcess` de Shizuku 13.1.5 (privado en esa versión; si una futura lo quita, falla con un mensaje).
 - Pruebas: `tests/test_v032.py` (hub) y `V031Test.kt` (app). Sin probar en el teléfono ni en la PC: Shizuku de verdad y
   la velocidad del modelo local.
+
+## App 0.32.0: la interfaz nueva
+Jean aprobó un prototipo vivo (22 y 23 dic 2026) y pidió ponerlo en la app tal cual. En lugar de volver a dibujarlo en Kotlin, la app
+lleva **el mismo código del prototipo** en `assets/interfaz/` y lo dibuja un WebView; así lo aprobado y lo instalado no se separan.
+- **Sin internet:** la página tiene una regla (CSP) que prohíbe pedir algo de fuera, y `MainActivity.archivo` solo entrega los archivos
+  de la app. La contraseña del hub no llega a la interfaz: `HubClient` sigue hablando con el hub.
+- **Puente:** `Puente.kt` es lo único que la interfaz puede usar. Un cambio se escribe como siempre (`Change`), pasa por `AgendaStore`
+  (alarmas, fila sin conexión, reglas del hub) y la pantalla se dibuja con la agenda que resulta. Los números provisionales de lo
+  recién creado se cambian solos por los del hub.
+- **Lo que cambia para Jean:** cinco ventanas (Coche, Aurora, Hoy, Agenda y Tú) con la esfera siempre en el muelle; Día, Semana y Mes con arrastrar; deslizar dentro de
+  Agenda recorre sus cinco ventanas; ordenar el día; hablarle abre una sola pantalla con lo que oye, lo que contesta y lo que
+  anotó; las conexiones viven en «Tú»; tema Noche, Día o como el teléfono; vibración con significado; entrada «Jean Environment».
+- **Se fueron** las ventanas hechas en Kotlin (`TodayPage`, `AgendaPage` y sus pestañas, `ChatLog`, `Composer`, `Pager`, `Splash`,
+  `ConnectionsPanel`…) y sus pruebas. La esfera no se tocó: `AuroraOrb` sigue en `AuroraViews.kt` para modo coche con la pantalla
+  bloqueada, y `base.js` la dibuja igual.
+- **Deshacer lo recién creado** (`AgendaStore.unwanted`): antes solo se podía sacar de la fila; ahora, si ya salió, se borra en cuanto
+  el hub dice qué número le tocó.
+- **Corregir una nota** la escribe de nuevo en su lugar y borra la anterior, porque el hub no tiene cómo editarla.
+- **Probado por GitHub:** cada botón en Chrome y la app en un teléfono virtual contra el hub de verdad (`docs/capturas.md`). Ahí salió que
+  con un WebView viejo (113) las ventanas se encimaban: su ancho ahora va escrito. Sin probar en el teléfono de Jean.

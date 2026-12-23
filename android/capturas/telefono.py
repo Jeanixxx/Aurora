@@ -29,6 +29,12 @@ class Telefono:
         else: s.fallas.append(que)
         print("bien" if si else "MAL ", que, "" if si else str(extra)[:300], flush=True)
 
+    def prepara(s):
+        """Deja quieto al emulador: sin la tienda (se actualiza y cierra la app), sin su lanzador (se traba y su aviso tapa la pantalla) y sin avisos de «no responde»."""
+        s.adb("root", ok=False); time.sleep(3); s.adb("wait-for-device")
+        for p in ("com.android.vending", "com.google.android.apps.nexuslauncher"): s.sh(f"pm disable-user --user 0 {p}")
+        s.sh("settings put global hide_error_dialogs 1"); s.sh("settings put global anr_show_background 0"); s.sh("cmd uimode night yes"); s.sh("cmd uimode night no"); time.sleep(8); print("fecha", s.sh("date").strip())
+
     # ----- abrir y mirar por dentro
     def abre(s, extra="", espera=60):
         s.sh(f"am start -n {s.paq}/.MainActivity {extra}"); s.conecta(espera)
@@ -73,6 +79,12 @@ class Telefono:
             if s.js(f"!!({e})"): return True
             time.sleep(.4)
         return False
+
+    def pelicula(s, abrir, n=9):
+        """Repite la entrada con la app ya cargada y la retrata: así se ve la película, no la espera del emulador."""
+        js = s.js; js("window.__f=0;window.__t=performance.now();if(!window.__cf){window.__cf=1;(function f(){__f++;requestAnimationFrame(f)})()};0"); js("prefs.visto='';" + abrir + ";0")
+        for i in range(n): s.foto(f"30-entrada-{i}")
+        print("cuadros por segundo en la entrada:", js("Math.round(__f/(performance.now()-__t)*1000)")); s.espera("entering===1", 20)
 
     # ----- tocar
     def toca(s, sel, pausa=1.0):

@@ -6,6 +6,6 @@ La guía para cualquier IA está en `AGENTS.md` (se carga aquí abajo). Este arc
 
 ## Ver la interfaz sin teléfono
 
-Cada compilación de `android/` deja capturas PNG y GIF de todas las ventanas (de noche y de día) en la rama `capturas`.
+Cada compilación de `android/` deja capturas de todas las ventanas (de noche y de día, y en un teléfono virtual) en la rama `capturas`.
 Antes de opinar sobre cómo se ve algo, míralas: `docs/capturas.md` explica dónde están y cómo abrirlas
 (`git fetch --depth 1 origin capturas:refs/remotes/origin/capturas` y `git show origin/capturas:main/lista.txt`).

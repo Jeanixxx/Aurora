@@ -49,9 +49,16 @@ donde = lambda: js("PAGES[cur]+' '+AG.tab+' '+Math.round(pager.scrollLeft/pager.
 def en(que, e, seg=8): revisa(que, T.espera(e, seg), donde())
 
 
-def desliza(hacia, y=.62):
-    w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); a, b = (w * .85, w * .15) if hacia == "izq" else (w * .15, w * .85)
-    sh(f"input swipe {int(a)} {int(h * y)} {int(b)} {int(h * y)} 180"); time.sleep(1.4)
+# lo que siente la página durante un deslizamiento: sirve para saber por qué uno no avanzó
+SONDA = """if(!window.__ev){window.__ev=[];const n=(k,e)=>__ev.push([k,Math.round(performance.now()),e&&e.touches&&e.touches[0]?Math.round(e.touches[0].clientX):'',e&&e.defaultPrevented?'frenado':'',Math.round(pager.scrollLeft)]);
+['pointerdown','pointercancel','pointerup','touchstart','touchmove','touchend','touchcancel'].forEach(k=>addEventListener(k,e=>n(k,e),{passive:true}));pager.addEventListener('scroll',()=>n('scroll'))};__ev.length=0;0"""
+
+
+def desliza(hacia, que, e, y=.62):
+    """Un deslizamiento con el dedo y lo que debe quedar a la vista."""
+    js(SONDA); w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); a, b = (w * .85, w * .15) if hacia == "izq" else (w * .15, w * .85)
+    sh(f"input swipe {int(a)} {int(h * y)} {int(b)} {int(h * y)} 180"); si = T.espera(e, 5); revisa(que, si, donde()); time.sleep(.6)
+    if not si: print("   sintió:", js("(()=>{const o=[];__ev.forEach(x=>{const u=o[o.length-1];u&&u[0]===x[0]?(u[5]=(u[5]||1)+1,u[4]=x[4],u[6]=x[1]):o.push([...x])});return JSON.stringify(o)})()")[:900])
 
 
 def escribe(t):
@@ -59,15 +66,14 @@ def escribe(t):
     toca("#say", 1.5); sh("input text '" + t.replace(" ", "%s") + "'"); time.sleep(1)
 
 
-adb("root", ok=False); time.sleep(3); adb("wait-for-device")
-sh("pm disable-user --user 0 com.android.vending"); sh("settings put global auto_time_zone 0"); sh("cmd alarm set-timezone America/Mexico_City"); sh("cmd uimode night no"); print("fecha", sh("date").strip())
+sh("settings put global auto_time_zone 0"); sh("cmd alarm set-timezone America/Mexico_City"); T.prepara()
 prende(); print(adb("install", "-r", "-g", APK))
 # la dirección y la contraseña del hub de prueba, como si ya las hubiera guardado (10.0.2.2 es la máquina que corre el emulador)
 open("/tmp/aurora.xml", "w").write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"base\">http://10.0.2.2:8765</string><string name=\"token\">{CLAVE}</string></map>\n")
 adb("push", "/tmp/aurora.xml", "/data/local/tmp/aurora.xml"); sh(f"run-as {PAQ} mkdir -p shared_prefs; cat /data/local/tmp/aurora.xml | run-as {PAQ} sh -c 'cat > shared_prefs/aurora.xml'")
 
 sh("logcat -c"); sh(f"am start -n {PAQ}/.MainActivity")
-for i in range(8): foto(f"01-entrada-{i}")
+for i in range(12): foto(f"01-entrada-{i:02}")
 T.conecta(); revisa("abre en Hoy con lo del hub", T.espera("entering===1&&D.loaded&&PAGES[cur]==='hoy'&&$('#tiles').textContent.includes('variador')", 70), donde()); time.sleep(3); foto("02-hoy")
 revisa("las ventanas no se enciman", js("$('#p-agenda').offsetWidth") == js("pager.clientWidth*5"), js("[$('#p-agenda').offsetWidth,pager.clientWidth]"))
 for k, n in [("aurora", "03-aurora"), ("coche", "04-coche"), ("tu", "05-tu"), ("agenda", "06-calendario")]: toca(f'#nav [data-a="go:{k}"]', 1.8); foto(n); en("abre " + k, f"PAGES[cur]==='{k}'")
@@ -76,18 +82,19 @@ toca('[data-a="view:dia"]', 1.4)
 
 # deslizar: dentro de Agenda recorre sus ventanas; fuera, las principales
 toca('[data-a="tab:rem"]', 1.6); foto("08-recordatorios"); en("pestaña Recordatorios", "AG.tab==='rem'")
-desliza("izq"); en("deslizar en Agenda va a Pendientes", "PAGES[cur]==='agenda'&&AG.tab==='pen'"); foto("09-pendientes")
-desliza("izq"); en("y luego a Compras", "PAGES[cur]==='agenda'&&AG.tab==='com'"); foto("10-compras")
-desliza("izq"); en("y luego a Notas", "PAGES[cur]==='agenda'&&AG.tab==='not'"); foto("11-notas")
-desliza("der"); en("y de regreso", "PAGES[cur]==='agenda'&&AG.tab==='com'")
-T.regresa(1.8); en("regresar lleva a Hoy", "PAGES[cur]==='hoy'"); desliza("der"); en("deslizar en Hoy va a Aurora", "PAGES[cur]==='aurora'")
+EN = "PAGES[cur]==='agenda'&&AG.tab==='%s'"
+for k, n in [("pen", "09-pendientes"), ("com", "10-compras"), ("not", "11-notas")]: desliza("izq", f"deslizar en Agenda llega a {n[3:]}", EN % k); foto(n)
+for k in ("com", "pen", "rem", "cal"): desliza("der", f"de regreso a {k}", EN % k)
+T.regresa(1.8); en("regresar lleva a Hoy", "PAGES[cur]==='hoy'"); desliza("der", "deslizar en Hoy va a Aurora", "PAGES[cur]==='aurora'"); desliza("izq", "y de vuelta a Hoy", "PAGES[cur]==='hoy'")
+desliza("izq", "de Hoy a la Agenda", EN % "cal"); js("go('hoy')"); time.sleep(1)
+print("cuadros en 3 s, en reposo:", js("new Promise(r=>{let n=0;const t=performance.now(),f=()=>{n++;performance.now()-t<3000?requestAnimationFrame(f):r(n)};f()})"))
 
 # hacer y deshacer, con el hub de testigo
 toca('#nav [data-a="go:hoy"]', 1.6); toca('#tiles [data-a="done:t1"]', 1.6); foto("12-hecho"); enhub("hecho llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("done"))
 if toca('#toast [data-a="undo"]', 1.5): enhub("deshacer llega al hub", lambda: "Revisar la tarjeta del variador" in tareas("todo"))
 
 # hablarle por escrito: anota, y para borrar pide el sí
-toca('#nav [data-a="go:aurora"]', 1.6); escribe("Hola"); foto("13-teclado"); sh("input keyevent ENTER"); en("contesta", "EAR.on&&$('#ans').textContent.includes('mantenimiento')", 25); foto("14-contesta")
+toca('#nav [data-a="go:aurora"]', 1.6); escribe("Hola"); foto("13-teclado"); sh("input keyevent ENTER"); en("contesta", "EAR.on&&$('#ans')?.textContent.includes('mantenimiento')", 25); foto("14-contesta")
 js("closeEar()"); time.sleep(1); js("turn('Recuérdame cambiar la banda mañana a las 11',false)"); en("anota y lo enseña", "!!$('.rcp')&&$('.rcp').textContent.includes('11:00')", 25); time.sleep(1); foto("15-anotado"); enhub("el recordatorio está en el hub", lambda: "Cambiar la banda" in recordatorios())
 js("closeEar()"); time.sleep(1); js("turn('Borra la nota del garrafón',false)"); en("antes de borrar pregunta", "$$('#extra .b').map(b=>b.textContent).join()==='No,Sí'", 25); foto("16-pregunta"); revisa("sin el sí no borra", any("Garrafón" in n for n in notas()))
 toca('[data-a="answer:sí"]', 2); enhub("con el sí, borra", lambda: not any("Garrafón" in n for n in notas())); js("closeEar()"); time.sleep(1)
@@ -101,6 +108,6 @@ sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&
 toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:pen"]', 1.6); js("openItem('t1')"); time.sleep(1.5); foto("18-abierta"); T.regresa(1.2); en("regresar cierra la hoja", "!$('#sheet').classList.contains('on')")
 toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia"); en("tema de día", "app.dataset.themeApp==='dia'"); toca('#nav [data-a="go:hoy"]', 1.6); foto("20-hoy-dia"); js("A.tema('noche',document.body)"); time.sleep(1.5)
 toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta")
-sh(f"am force-stop {PAQ}"); sh(f"am start -n {PAQ}/.CarActivity"); time.sleep(8); foto("22-modo-coche")
+T.pelicula("enter()"); sh(f"am force-stop {PAQ}"); sh(f"am start -n {PAQ}/.CarActivity"); time.sleep(8); foto("22-modo-coche")
 
 T.fin(); apaga(); sys.exit(T.resumen())

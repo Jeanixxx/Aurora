@@ -1,15 +1,15 @@
 # Aurora: app Android
 
-La app oye, habla y actúa en el teléfono; el que piensa es el hub (`hub/`). Kotlin con vistas hechas en código: no hay
-layouts XML ni Compose. Un solo paquete, `com.aurora`, con todos los archivos juntos en
-`app/src/main/java/com/aurora/`. Id de la app `com.aurora`, `minSdk` 26, `targetSdk` 34, compila con la API 35.
+La app oye, habla y actúa en el teléfono; el que piensa es el hub (`hub/`). Desde 0.32 la pantalla es HTML, CSS y JavaScript
+que viene dentro de la app (`app/src/main/assets/interfaz/`), dibujada por un WebView que no abre nada de internet. Lo demás es
+Kotlin en un solo paquete, `com.aurora`, con todos los archivos juntos en `app/src/main/java/com/aurora/`. Id de la app `com.aurora`, `minSdk` 26, `targetSdk` 34, compila con la API 35.
 Versión: `versionName` y `versionCode` en `app/build.gradle.kts`.
 
 Se compila en GitHub Actions (`.github/workflows/android.yml`) y se publica en https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk. Es el APK `release`, firmado con la llave propia de Aurora (secretos `AURORA_KEYSTORE_B64` y `AURORA_KEYSTORE_PASSWORD`; el original vive fuera del repo, en `C:\Users\rosas\Aurora-llaves`). Huella SHA-256 del certificado, la que Eureka necesita: `5B:A7:34:97:A8:C3:DE:DD:A9:41:61:04:2D:FA:51:06:A4:83:33:2D:98:D7:DD:0B:32:BC:EE:63:E3:B1:38:5C`.
 
 ## Primer uso
 1. Abre Aurora, acepta micrófono, calendario y notificaciones.
-2. Toca el botón de conexiones (arriba a la derecha) y en "Hub de Aurora" escribe la contraseña (`AURORA_TOKEN`); la dirección ya viene con el nombre Tailscale del hub (`http://desktop-kjg0e0q:8765`).
+2. En «Tú» abre «Hub de Aurora» y escribe la contraseña (`AURORA_TOKEN`); la dirección ya viene con el nombre Tailscale del hub (`http://desktop-kjg0e0q:8765`).
 3. "Notificaciones": da el acceso (Android puede pedir antes permitir "configuración restringida" en Info de la app, menú de tres puntos).
 4. "Voz de Aurora": prueba la voz y cambia a otra si hay varias en español; descarga más desde los ajustes de voz de Android.
 5. "Palabra «Aurora»": toca "Descargar la voz de la palabra" (40 MB, una vez, sin cuenta) y enciende el modo coche. Opcional, más preciso: clave de Picovoice + archivo `.ppn` (si están, tienen prioridad sobre Vosk).
@@ -20,37 +20,41 @@ Mapa completo, rutas y reglas: `docs/ARCHITECTURE.md`.
 Desde `android/` (Java 17 y Gradle 8.10.2; el repo no trae `gradlew`):
 - Pruebas de lógica: `gradle testDebugUnitTest`.
 - APK de prueba: `gradle assembleDebug`. El de `release` necesita la llave de firma, que solo tiene GitHub.
-- Capturas de todas las ventanas: `gradle testDebugUnitTest -Pcapturas` (detalles en `docs/capturas.md`).
-- Prueba de cambiar de ventana en un emulador: `capturas/navegacion.sh` (la corre GitHub en el trabajo «navegacion»).
-- Recorridos de pantalla con Maestro: `maestro/*.yaml`, corridos con `capturas/maestro.sh` (trabajo «maestro» en GitHub; ver `docs/capturas.md`).
+- La interfaz sin teléfono: `python3 pruebas-interfaz/acciones.py` toca cada botón; `capturas.py <carpeta>` retrata cada ventana (`docs/capturas.md`).
+- En un teléfono virtual: `python3 capturas/recorrido.py <apk> <carpeta>`, contra el hub de verdad con datos inventados (`hub_de_prueba.py`). Lo corre GitHub.
 - `capturas/reintentar.sh <tareas>` es como lo llama GitHub: repite Gradle si Maven Central pide esperar.
 
 ## Mapa de archivos (`app/src/main/java/com/aurora/`)
 Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede probar en la JVM; casi todos tienen su prueba en `src/test/java/com/aurora/`.
 
+**La interfaz** (`app/src/main/assets/interfaz/`, 0.32)
+- `index.html` (las capas, sin lógica), `app.css` (colores de noche y de día, tamaños, movimiento), `literata.woff2` (la letra; licencia al lado).
+- `datos.js` (`D`: lo que se dibuja, y el reloj), `puente.js` (`N`: leer, cambiar y deshacer en el teléfono; `C`: cómo se escribe cada cambio),
+  `base.js` (íconos, fechas, vibración, animaciones, ventanas y muelle), `ventanas.js` (cada ventana), `calendario.js` (Día, Semana y Mes),
+  `aurora.js` (la entrada, hablar, agregar escribiendo y «ordenar el día»), `hojas.js` (lo que sube desde abajo), `gestos.js` (dedo, botones `A`,
+  avisos del teléfono `FROM` y regresar).
+- Todo cambio pasa por `N.cambiar` y se dibuja con lo que contesta `AgendaStore`: la pantalla no guarda nada por su cuenta.
+- `#p-agenda` y `.page` llevan su ancho escrito: con un WebView viejo (113), sin él las ventanas se enciman.
+
 **Arranque y pantalla principal**
-- `AuroraApp.kt`: lo que existe antes de cualquier pantalla. `MainActivity.kt`: pega las piezas (chat, barra, ventanas, panel).
-- `Pager.kt`: deslizador de ventanas (Modo coche · Chat · Hoy · Agenda · Lo que sé de ti). `PageIndicator.kt`: sus puntos.
-- `Splash.kt` (entrada), `WelcomeStage.kt` (saludo y sugerencias), `Greeting.kt` (saludo según la hora).
-- `AuroraViews.kt`: vistas dibujadas a mano, entre ellas **`AuroraOrb`, la esfera de Aurora** (su dibujo no se cambia), `VoiceWave`, `GlyphView`, `StatusDot`, `SendMark`.
+- `AuroraApp.kt`: lo que existe antes de cualquier pantalla. `MainActivity.kt`: el WebView, los permisos, el teclado y «regresar».
+- `Puente.kt`: lo que la interfaz puede pedir. `Interfaz.kt`: la agenda y los cambios en JSON (lógica pura, con prueba).
+- `Charla.kt` (oír, mandar al hub y hablar), `Hoy.kt` (lo de Hoy y lo que sabe de usted), `Conexiones.kt` (hub, avisos, voz, palabra, coche y ajustes).
+- `AuroraViews.kt`: **`AuroraOrb`, la esfera de Aurora en modo coche** (su dibujo no se cambia); la interfaz tiene el mismo dibujo en `base.js`.
+- `Greeting.kt` (saludo según la hora).
 
 **Estilo compartido**
-- `Theme.kt` (`Ui` y `Look`: piezas de interfaz), `Palette.kt` (colores de día y de noche, contraste AA probado), `TextScale.kt` (tamaño de letra),
-  `Headline.kt`, `Sheets.kt` (`Ask` y `Notice`: preguntas y avisos con el estilo de la app), `Haptics.kt` (vibraciones con significado).
+- `Theme.kt` (`Look`: noche, día o como el teléfono; barras del sistema), `Palette.kt` (colores de modo coche), `TextScale.kt` (tamaño de letra),
+  `Vibra.kt` y `Haptics.kt` (vibraciones con significado).
 
-**Chat**
-- `ChatLog.kt` (la conversación en pantalla; 0.29: tarjetas de lo anotado), `Receipt.kt` (0.29: qué dice cada tarjeta), `Composer.kt` (escribir y dictar; Enter envía), `ChatTurn.kt` (un turno con el hub, en vivo),
-  `LiveText.kt`, `LyricsText.kt` (respuesta como letra), `ConfirmBar.kt` (botones Sí / Cambiar / No),
+**Conversación**
+- `Receipt.kt` (0.29: qué dice cada tarjeta de lo anotado), `ChatTurn.kt` (un turno con el hub, en vivo), `LyricsText.kt`,
   `Conversation.kt` (historial compartido con el modo coche), `ChatArchive.kt` y `ChatExport.kt` (copiar todo el chat).
 
 **Hoy y Agenda**
-- `TodayPage.kt`, `TodayCards.kt`, `TodayText.kt`: la ventana Hoy (0.27: saludo, anillo de lo hecho, carrusel bajo con puntos y cuatro mosaicos: dinero de Ábaco, Compras, Mis 3 de hoy y Mensajes).
-- `AgendaPage.kt` (la ventana con barra inferior de cinco pestañas), `CalendarTab.kt`, `RemindersTab.kt`, `TasksTab.kt` (ya sin compras), `ShoppingTab.kt` (Compras, 0.27), `NotesTab.kt`.
-- `Shopping.kt`: lógica pura de Compras (pasillos en el mismo orden que `hub/aurora/compras.py`, «lo de siempre», texto para compartir).
+- `TodayCards.kt`, `Shopping.kt` (pasillos en el mismo orden que `hub/aurora/compras.py`, «lo de siempre», texto para compartir).
 - `Agenda.kt` (modelo `Item`, lógica pura), `AgendaStore.kt` (copia local para usarla sin conexión), `AgendaEdit.kt`
-  (un cambio con el mismo vocabulario que `POST /sync`), `AgendaEvent.kt`, `BoardData.kt`, `Duplicates.kt` (pares repetidos).
-- `AgendaKit.kt` (piezas de la agenda: `Motion` con las curvas de toda la app, `SwipeRow`, `CheckView`…), `SideScroller.kt`,
-  `ListPage.kt`, `PageData.kt`, `ListDiff.kt`, `UiOps.kt` (qué animar según `ui.ops` del hub).
+  (un cambio con el mismo vocabulario que `POST /sync`), `AgendaEvent.kt`, `Duplicates.kt` (pares repetidos), `PageData.kt`, `UiOps.kt`.
 - `CalendarReader.kt` y `CalendarWriter.kt`: leer y crear citas en el calendario del teléfono.
 
 **Voz y modo coche**
@@ -61,7 +65,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   lo que inventa Whisper). La biblioteca sherpa-onnx 2.0.4 la baja Gradle con su huella a `app/libs/` (fuera de git).
 - `QuickStart.kt` (0.29): atajos al mantener el ícono (Háblale, Escríbele, Compras).
 - `CarVoiceService.kt` (servicio en primer plano), `CarSession.kt` (máquina de turnos, probada con miles de secuencias al azar),
-  `CarAdapters.kt` (las piezas reales: hub, voz, foco de audio, Picovoice), `CarActivity.kt`, `CarPage.kt`, `CarScreen.kt`.
+  `CarAdapters.kt` (las piezas reales: hub, voz, foco de audio, Picovoice), `CarActivity.kt` (la pantalla), `CarScreen.kt` (qué dice).
 - `VoskWake.kt` y `WakeText.kt`: detector de la palabra «Aurora». `AuroraAssistant.kt`: para aparecer como asistente de Android.
   `AuroraTile.kt`: botón en ajustes rápidos.
 
@@ -76,7 +80,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `NotificationFilter.kt`, `NotificationText.kt`, `ReadApps.kt`, `AppFilter.kt`: qué avisos se leen y cómo.
 - `Notifier.kt`, `NotificationReply.kt`, `ReminderActionReceiver.kt`, `PhoneAlarms.kt`, `AlarmPlan.kt`, `SoonNotice.kt`, `LiveUpdate.kt`: avisos y alarmas.
 - `PhoneActions.kt` (llamar, música, mapas, abrir apps), `MusicApps.kt`, `ContactMatch.kt`, `ReplyExecutor.kt` (responder un chat ya confirmado).
-- `ConnectionsPanel.kt`: el panel de conexiones y ajustes; `LearnedText.kt`: textos de «Lo que sé de ti».
+- `LearnedText.kt`: textos de «Lo que sé de usted».
 
 **Apps de Jean**
 - Ábaco: `AbacoReader.kt`, `AbacoWriter.kt`, `AbacoSnapshot.kt`. Eureka: `EurekaBridge.kt`, `EurekaIdentity.kt`, `EurekaTrust.kt`, `EurekaWriter.kt`.
@@ -84,7 +88,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `AtomicWrite.kt`: escribe archivos todo o nada (modelos de voz).
 
 **Pruebas**
-- `app/src/test/java/com/aurora/*Test.kt`: lógica pura; casi siempre `<Archivo>Test.kt`, y algunas por tema (`CarSessionFuzzTest`, `AppContrastTest`, `V026Test`, `V027Test`…).
-- `app/src/test/java/capturas/`: Robolectric dibuja cada ventana con datos de muestra (`DatosDeMuestra.kt`, `HubFalso.kt`); solo con `-Pcapturas`.
-- `capturas/` (aquí en `android/`): guiones del emulador (`emulador.sh`, `navegacion.sh`, `maestro.sh`, `hub_falso.py`, `reloj.sh`), GIF e índice para la rama `capturas`.
-- `maestro/`: recorridos de Maestro (`hoy-y-compras.yaml`, `pendientes-sin-compras.yaml`).
+- `app/src/test/java/com/aurora/*Test.kt`: lógica pura; casi siempre `<Archivo>Test.kt`, y algunas por tema (`CarSessionFuzzTest`, `V026Test`, `V027Test`…).
+  `InterfazEstiloTest` revisa el contraste de `app.css` y que la interfaz no pida nada de fuera.
+- `pruebas-interfaz/` (aquí en `android/`): la interfaz en Chrome con un teléfono de mentira (`nativo.js`).
+- `capturas/`: el teléfono virtual (`recorrido.py`, `telefono.py`), el hub con datos inventados (`hub_de_prueba.py`) y el índice de la rama `capturas`.

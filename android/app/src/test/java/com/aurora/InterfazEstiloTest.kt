@@ -24,7 +24,7 @@ class InterfazEstiloTest {
     @Test fun todoVieneDentroDeLaApp() {
         val html = File(dir, "index.html").readText()
         assertTrue(html.contains("default-src 'none'"))
-        Regex("(?:src|href)=\"([^\"]+)\"").findAll(html).forEach { assertTrue("falta ${it.groupValues[1]}", File(dir, it.groupValues[1]).exists()) }
+        Regex("(?:src|href)=\"([^\"]+)\"").findAll(html).filterNot { it.groupValues[1].startsWith("data:") }.forEach { assertTrue("falta ${it.groupValues[1]}", File(dir, it.groupValues[1]).exists()) }
         dir.listFiles()!!.filter { it.extension in setOf("js", "css", "html") }.forEach { f ->
             assertEquals("${f.name} pide algo de fuera", emptyList<String>(), Regex("""(?:url\(|fetch\(|import\()\s*['"]?https?:[^)]*""").findAll(f.readText()).map { it.value }.toList())
         }
