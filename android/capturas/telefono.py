@@ -88,7 +88,7 @@ class Telefono:
                 return r["result"].get("value")
             except (OSError, websocket.WebSocketException) as x:
                 time.sleep(1.5)
-                if s.pid() == s.pidws: print(f"   (se cortó la conexión con la página: {type(x).__name__} tras {time.time() - t0:.1f} s; la retomo)"); s.conecta(); continue
+                if s.pid() == s.pidws: print(f"   (Android rehizo la ventana o se cortó la conexión: {type(x).__name__} tras {time.time() - t0:.1f} s; la retomo)"); s.conecta(); continue
                 print("  (la app se cerró sola; la abro otra vez)"); s.porque(); s.abre(); s.espera("entering===1", 30)
         raise SystemExit("la app no se queda abierta")
 
@@ -108,13 +108,8 @@ class Telefono:
         print("cuadros por segundo en la entrada:", js("Math.round(__f/(performance.now()-__t)*1000)")); s.espera("entering===1", 20)
 
     def memoria(s, donde):
-        """Cuánta memoria usa la app (y su WebView) y cuánta el emulador por fuera, en MB."""
-        def mb(p):
-            r = s.sh(f"dumpsys meminfo {p}"); g = lambda k: next((int(re.sub(r"\D", "", x)) // 1024 for x in re.findall(k + r":?\s+([\d,]+)", r)), 0)
-            return f"total {g('TOTAL PSS') or g('TOTAL')}, gráficos {g('Graphics')}, nativa {g('Native Heap')}"
-        web = s.sh("ps -A -o NAME | grep webview:sandboxed").strip().splitlines(); h = subprocess.run("ps -C qemu-system-x86_64,qemu-system-x86_64-headless -o rss= | sort -n | tail -1; free -m | awk '/Mem/{print $7}'", shell=True, capture_output=True, text=True).stdout.split()
-        print("   pausa más larga de la página:", s.js("(()=>{const r=Math.round(__p.max)+' ms en '+__p.donde;__p.max=0;return r})()"))
-        print(f"   memoria {donde}: app {mb(s.paq)} · dibujo {mb(web[0]) if web else '-'} · emulador {int(h[0]) // 1024 if len(h) > 1 else '?'} · libre en la máquina {h[-1] if h else '?'}", flush=True)
+        """Cuánta memoria usa la app, en MB. No se le pregunta al motor del WebView: «dumpsys meminfo» lo tira (error 11), y parecía culpa de la app."""
+        r = s.sh(f"dumpsys meminfo {s.paq}"); m = re.search(r"TOTAL PSS:\s+([\d,]+)", r); print(f"   memoria {donde}: {int(m[1].replace(',', '')) // 1024 if m else '?'} MB", flush=True)
 
     # ----- tocar
     def toca(s, sel, pausa=1.0):
@@ -132,7 +127,7 @@ class Telefono:
 
     def fin(s, extra=""):
         r = s.sh("logcat -d"); open(f"{s.salida}/registro.txt", "w").write("\n".join(l for l in r.splitlines() if re.search(r"chromium|FATAL|AndroidRuntime: |" + re.escape(s.paq), l) and "uiautomator" not in l))
-        s.revisa("sin cierres inesperados", "FATAL EXCEPTION" not in r, [l for l in r.splitlines() if "AndroidRuntime" in l and "E " in l][:12]); s.revisa("sin errores en la interfaz", not s.errores, s.errores[:5])
+        s.revisa("sin cierres inesperados", "FATAL EXCEPTION" not in r, [l for l in r.splitlines() if "AndroidRuntime" in l and "E " in l][:12]); s.revisa("el motor del WebView no se cayó", "crash detected" not in r); s.revisa("sin errores en la interfaz", not s.errores, s.errores[:5])
 
     def resumen(s):
         print(f"\n{s.bien} bien, {len(s.fallas)} mal", s.fallas); open(f"{s.salida}/resultado.txt", "w").write(f"{s.bien} bien, {len(s.fallas)} mal\n" + "\n".join(s.fallas) + "\n"); return 1 if s.fallas else 0

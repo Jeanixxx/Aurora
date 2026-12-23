@@ -109,7 +109,7 @@ sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&
 # detalles, tema de día, letra grande, salir
 toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:pen"]', 1.6); js("openItem('t1')"); time.sleep(1.5); foto("18-abierta"); T.regresa(1.2); en("regresar cierra la hoja", "!$('#sheet').classList.contains('on')")
 toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia"); en("tema de día", "app.dataset.themeApp==='dia'"); toca('#nav [data-a="go:hoy"]', 1.6); foto("20-hoy-dia"); js("A.tema('noche',document.body)"); time.sleep(1.5)
-toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta"); T.memoria("antes de la entrada")
+toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta"); T.memoria("al final")
 # la entrada no se repite aquí: dibujarla sin tarjeta gráfica tira al emulador (la retrata pruebas-interfaz/capturas.py)
 
 T.fin(); apaga(); sys.exit(T.resumen())
