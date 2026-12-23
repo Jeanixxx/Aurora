@@ -70,6 +70,8 @@ prende(); print(adb("install", "-r", "-g", APK))
 open("/tmp/aurora.xml", "w").write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><string name=\"base\">http://10.0.2.2:8765</string><string name=\"token\">{CLAVE}</string></map>\n")
 adb("push", "/tmp/aurora.xml", "/data/local/tmp/aurora.xml"); sh(f"run-as {PAQ} mkdir -p shared_prefs; cat /data/local/tmp/aurora.xml | run-as {PAQ} sh -c 'cat > shared_prefs/aurora.xml'")
 
+# recién instalada, el emulador cambia un ajuste y rehace la ventana: se le deja pasar antes de empezar a tocar
+sh(f"am start -n {PAQ}/.MainActivity"); time.sleep(30); sh(f"am force-stop {PAQ}"); time.sleep(2)
 sh("logcat -c"); sh(f"am start -n {PAQ}/.MainActivity")
 for i in range(12): foto(f"01-entrada-{i:02}")
 T.conecta(); revisa("abre en Hoy con lo del hub", T.espera("entering===1&&D.loaded&&PAGES[cur]==='hoy'&&$('#tiles').textContent.includes('variador')", 70), donde()); time.sleep(3); foto("02-hoy"); T.memoria("al abrir")
