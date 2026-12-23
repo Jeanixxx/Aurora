@@ -19,7 +19,16 @@ class Telefono:
         return r.stdout if bin else r.stdout.decode("utf-8", "replace")
 
     def sh(s, c): return s.adb("shell", c, ok=False)
-    def foto(s, n): open(f"{s.salida}/{n}.png", "wb").write(s.adb("exec-out", "screencap", "-p", bin=True)); print("foto", n)
+    def foto(s, n):
+        """Una captura; si el emulador la corta a medias, se descarta."""
+        d = s.adb("exec-out", "screencap", "-p", ok=False, bin=True)
+        if d.endswith(b"IEND\xaeB`\x82"): open(f"{s.salida}/{n}.png", "wb").write(d); print("foto", n)
+        else: print("foto", n, "(no salió)")
+
+    def porque(s):
+        """Lo que Android anotó cuando cerró la app."""
+        for l in s.sh("logcat -d").splitlines()[-4000:]:
+            if re.search(r"FATAL EXCEPTION|(Killing|Force stopping|died).*" + re.escape(s.paq) + r"|" + re.escape(s.paq) + r".*(depends on provider|has died)", l): print("     ", l[:260])
     def pid(s): return s.sh(f"pidof {s.paq}").strip().split(" ")[0]
     def alfrente(s): return s.paq in s.sh("dumpsys window | grep -E mCurrentFocus")
     def regresa(s, pausa=1.2): s.sh("input keyevent BACK"); time.sleep(pausa)
@@ -70,7 +79,7 @@ class Telefono:
                 if "exceptionDetails" in r: raise ValueError(r["exceptionDetails"].get("exception", {}).get("description", "error"))
                 return r["result"].get("value")
             except (OSError, websocket.WebSocketException):
-                print("  (la app se cerró sola; la abro otra vez)"); s.abre(); s.espera("entering===1", 30)
+                print("  (la app se cerró sola; la abro otra vez)"); s.porque(); s.abre(); s.espera("entering===1", 30)
         raise SystemExit("la app no se queda abierta")
 
     def espera(s, e, seg=30):
