@@ -91,7 +91,7 @@ T.memoria("después de recorrerla")
 # hacer y deshacer, con el hub de testigo
 for k, que in (("t1", "Revisar la tarjeta del variador"), ("t4", "Actualizar el inventario de refacciones")):   # si el emulador se traba, el aviso ya se fue: se prueba con otra
     toca('#nav [data-a="go:hoy"]', 1.6); toca(f'#tiles [data-a="done:{k}"]', 1); a_tiempo = js("!!document.querySelector('#toast.on [data-a=\"undo\"]')") and toca('#toast [data-a="undo"]', .2)
-    if a_tiempo: enhub("deshacer llega al hub", lambda: que in tareas("todo")); break
+    if a_tiempo: time.sleep(5); enhub("deshacer llega al hub", lambda: que in tareas("todo")); break
 revisa("alcanzó a deshacer", a_tiempo)
 toca('#tiles [data-a="done:t4"]' if k == "t1" else '#tiles [data-a="done:t1"]', 1.6); foto("12-hecho"); enhub("hecho llega al hub", lambda: ("Actualizar el inventario de refacciones" if k == "t1" else "Revisar la tarjeta del variador") in tareas("done"))
 
