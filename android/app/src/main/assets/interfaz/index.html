@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Aurora</title>
+<!-- 0.32: la interfaz de Aurora. Viene dentro de la app y la dibuja un WebView que no abre nada de internet (MainActivity). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#14111F">
+<link rel="preload" href="literata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+  <main id="app" data-theme-app="noche">
+    <div id="pager" tabindex="-1">
+      <section class="page" id="p-coche" aria-label="Coche"></section>
+      <section class="page" id="p-aurora" aria-label="Aurora"></section>
+      <section class="page" id="p-hoy" aria-label="Hoy"></section>
+      <div id="p-agenda"></div>
+      <section class="page" id="p-tu" aria-label="Tú y Aurora"></section>
+    </div>
+
+    <div id="dock">
+      <form id="compose" autocomplete="off">
+        <div id="field"><span id="plus" aria-hidden="true"></span>
+          <label class="sr" for="say">Escríbele a Aurora</label>
+          <input id="say" type="text" enterkeyhint="send" autocapitalize="sentences" placeholder="Escribe">
+          <button id="send" type="submit" aria-label="Enviar"></button>
+        </div>
+        <button id="talk" type="button" aria-label="Hablarle a Aurora" data-a="listen"><span id="mic"></span></button>
+      </form>
+      <nav id="nav" aria-label="Ventanas"></nav>
+    </div>
+    <div id="trash" aria-hidden="true"><svg id="trashwave" preserveAspectRatio="none" viewBox="0 0 400 60"></svg><span id="trashtext">Borrar</span></div>
+
+    <div id="veil" data-a="closesheet"></div>
+    <div id="sheet" role="dialog" aria-modal="true" aria-label="Hoja"></div>
+    <div id="ear" role="dialog" aria-modal="true" aria-label="Aurora te atiende"><svg id="earwave" viewBox="0 0 400 130" preserveAspectRatio="none" aria-hidden="true"></svg><div id="earbody"></div></div>
+    <div id="lead" role="dialog" aria-modal="true" aria-label="Ordenar mi día"></div>
+
+    <div id="splash" aria-hidden="true"></div>
+    <div id="words" aria-hidden="true"><div id="jean"><b>Jean</b><span>Environment</span></div><div id="assist"><b>Aurora</b><span>Assistant</span></div></div>
+
+    <canvas id="orb" aria-hidden="true"></canvas>
+    <div id="float" aria-hidden="true"></div>
+    <div id="toast" role="status"></div>
+  </main>
+</div>
+<script src="datos.js"></script>
+<script src="puente.js"></script>
+<script src="base.js"></script>
+<script src="ventanas.js"></script>
+<script src="calendario.js"></script>
+<script src="aurora.js"></script>
+<script src="hojas.js"></script>
+<script src="gestos.js"></script>
+</body>
+</html>
