@@ -132,7 +132,7 @@ object AgendaStore {
                     if (g != null) suggestions = if (g.ok) Shopping.suggestions(g.body) else emptyList()
                     local.removeAll { it.stage == Pending.Stage.SENT && it.after < ticket }
                     save()
-                    render()
+                    if (!dropUnwanted()) render()
                     if (!queue.isEmpty()) flush()
                 } else if (!b.ok && b.code == 0) {
                     online = false
@@ -168,10 +168,23 @@ object AgendaStore {
             render()
             return
         }
-        if (p.stage == Pending.Stage.QUEUED && p.seq > 0) {   // sigue en el teléfono: basta con sacarlo de la fila
+        if (p.stage == Pending.Stage.QUEUED && p.seq > 0 && !(flushing && p.change.op == "add")) {   // sigue en el teléfono: basta con sacarlo de la fila
             queue.drop(setOf(p.seq)); local.remove(p); save(); render(); applyLocalAlarms(); return
         }
+        // 0.32: algo recién creado que ya salió: se borra en cuanto el hub diga qué número le dio
+        if (p.change.op == "add") { local.remove(p); unwanted.add(p to System.currentTimeMillis() + UNWANTED_MS); if (!dropUnwanted()) render(); return }
         AgendaEdit.inverse(p.before, p.change).forEach { act(it) }
+    }
+
+    /** 0.32: lo que se creó y se deshizo antes de conocer su número definitivo, y hasta cuándo se le busca. */
+    private val unwanted = mutableListOf<Pair<Pending, Long>>()
+    private const val UNWANTED_MS = 60_000L   // después de un minuto, algo parecido ya sería otra cosa que sí quieres
+
+    private fun dropUnwanted(): Boolean {
+        unwanted.removeAll { it.second < System.currentTimeMillis() }
+        val ready = unwanted.mapNotNull { u -> AgendaEdit.created(u.first.before, server, u.first.change)?.let { u to it } }
+        ready.forEach { (u, id) -> unwanted.remove(u); act(Change("delete", u.first.change.kind, id)) }
+        return ready.isNotEmpty()
     }
 
     /** Al salir de la pantalla: lo que esperaba su «Deshacer» se manda ya. */
@@ -271,7 +284,12 @@ object AgendaStore {
                         refresh()
                         if (!queue.isEmpty()) { scheduleFlush(soon = true); return@post }   // quedaba más fila: la siguiente parte ya
                     }
-                    r.code == 0 -> { online = false; render() }
+                    r.code == 0 -> {
+                        online = false
+                        // se deshizo mientras se mandaba y no llegó: basta con sacarlo de la fila
+                        val gone = unwanted.filter { u -> queue.entries.any { it.seq == u.first.seq } }
+                        queue.drop(gone.map { it.first.seq }.toSet()); unwanted.removeAll(gone); save(); render()
+                    }
                     r.code == 404 && !oldHubWarned -> { oldHubWarned = true; onError?.invoke("Tu hub aún no recibe lo hecho sin conexión: actualízalo y lo mando.") }
                 }
                 scheduleFlush()

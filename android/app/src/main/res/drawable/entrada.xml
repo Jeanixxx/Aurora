@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La esfera de Aurora (el mismo dibujo de AuroraOrb), quieta: donde Android la deja al abrir, la interfaz la toma y la hace crecer -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+    <path android:pathData="M92.41,144.00a51.59,51.59 0,1 1,103.18,0a51.59,51.59 0,1 1,-103.18,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="144.00" android:centerY="144.00" android:gradientRadius="51.59">
+                <item android:offset="0.62" android:color="#469B87F5" />
+                <item android:offset="0.82" android:color="#1E5ED9B8" />
+                <item android:offset="1" android:color="#00FF8DBE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M105.50,144.00a38.50,38.50 0,1 1,77.00,0a38.50,38.50 0,1 1,-77.00,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="144.00" android:centerY="130.53" android:gradientRadius="53.90">
+                <item android:offset="0" android:color="#FF3A3060" />
+                <item android:offset="1" android:color="#FF584C93" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group>
+        <clip-path android:pathData="M105.50,144.00a38.50,38.50 0,1 1,77.00,0a38.50,38.50 0,1 1,-77.00,0z" />
+        <path android:pathData="M105.50,182.50 L105.50,136.82 L108.71,136.42 L111.92,135.54 L115.12,134.20 L118.33,132.51 L121.54,130.61 L124.75,128.69 L127.96,126.96 L131.17,125.62 L134.38,124.83 L137.58,124.71 L140.79,125.28 L144.00,126.50 L147.21,128.25 L150.42,130.35 L153.62,132.58 L156.83,134.70 L160.04,136.51 L163.25,137.85 L166.46,138.61 L169.67,138.76 L172.88,138.34 L176.08,137.45 L179.29,136.24 L182.50,134.87 L182.50,182.50z">
+        <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="117.05" android:endX="0" android:endY="167.10">
+                    <item android:offset="0" android:color="#D25ED9B8" />
+                    <item android:offset="1" android:color="#005ED9B8" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M105.50,182.50 L105.50,139.26 L108.71,139.08 L111.92,139.80 L115.12,141.42 L118.33,143.75 L121.54,146.39 L124.75,148.88 L127.96,150.72 L131.17,151.51 L134.38,151.03 L137.58,149.32 L140.79,146.65 L144.00,143.49 L147.21,140.42 L150.42,137.99 L153.62,136.63 L156.83,136.54 L160.04,137.69 L163.25,139.80 L166.46,142.43 L169.67,145.07 L172.88,147.25 L176.08,148.64 L179.29,149.09 L182.50,148.64 L182.50,182.50z">
+        <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="128.60" android:endX="0" android:endY="178.65">
+                    <item android:offset="0" android:color="#D29B87F5" />
+                    <item android:offset="1" android:color="#009B87F5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M105.50,182.50 L105.50,159.50 L108.71,160.71 L111.92,160.57 L115.12,158.89 L118.33,156.00 L121.54,152.62 L124.75,149.75 L127.96,148.29 L131.17,148.80 L134.38,151.24 L137.58,155.00 L140.79,159.01 L144.00,162.13 L147.21,163.44 L150.42,162.59 L153.62,159.86 L156.83,156.08 L160.04,152.36 L163.25,149.75 L166.46,148.87 L169.67,149.84 L172.88,152.21 L176.08,155.16 L179.29,157.82 L182.50,159.50 L182.50,182.50z">
+        <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="140.15" android:endX="0" android:endY="190.20">
+                    <item android:offset="0" android:color="#D2FF8DBE" />
+                    <item android:offset="1" android:color="#00FF8DBE" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

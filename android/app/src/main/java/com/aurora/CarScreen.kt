@@ -2,14 +2,15 @@ package com.aurora
 
 /** Qué muestra la pantalla del modo coche en cada estado. Sin Android para poder probarlo. */
 object CarScreen {
-    /** El símbolo grande solo existe mientras Aurora te escucha; en cualquier otro momento desaparece. */
+    /** ¿Te está escuchando? Lo dice TalkBack; la esfera se ve siempre (0.32) y su movimiento cuenta lo demás. */
     fun symbolVisible(s: CarState) = s == CarState.LISTENING
 
-    fun label(s: CarState): String = when (s) {
-        CarState.WAITING -> "Di «Aurora»"
-        CarState.LISTENING -> "Te escucho"
-        CarState.THINKING -> "Pensando…"
-        CarState.SPEAKING -> "Toca para callarme"
+    /** 0.32: la frase de la pantalla, las mismas de la interfaz (aurora.js, CARSAY): lo que está diciendo o, si no, qué espera. */
+    fun phrase(s: CarState, live: String, last: String): String = when (s) {
+        CarState.WAITING -> "Diga «Aurora»."
+        CarState.LISTENING -> "Lo escucho"
+        CarState.THINKING -> "Un momento"
+        CarState.SPEAKING -> live.ifEmpty { last }
         CarState.STOPPED -> ""
     }
 

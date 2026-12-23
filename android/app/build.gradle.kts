@@ -27,6 +27,7 @@ android {
             isMinifyEnabled = false
         }
     }
+    buildFeatures { buildConfig = true }   // la versión que enseña «Tú y Aurora»
     lint { checkReleaseBuilds = false }   // la revisión de lint no debe frenar el APK; las pruebas sí
     namespace = "com.aurora"
     compileSdk = 35
@@ -34,8 +35,8 @@ android {
         applicationId = "com.aurora"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
-        versionName = "0.31.0"
+        versionCode = 47
+        versionName = "0.32.0"
         // huella SHA-256 del certificado de Eureka. 0.27.1: si no llega -PeurekaSha256 (o llega vacía), se usa la del
         // certificado con que se publican las APK de Eureka (releases apk-58 y apk-60); es un dato público del certificado.
         val eurekaPublicada = "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"
@@ -48,8 +49,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    // capturas de pantalla (docs/capturas.md): Robolectric necesita los recursos de la app en las pruebas
-    testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging {
         jniLibs {
             // 0.29: el oído propio (sherpa-onnx) solo en teléfonos de 64 bits como el Motorola; sin las bibliotecas que no usa
@@ -76,26 +75,8 @@ if (!sherpaAar.exists() || sha256(sherpaAar) != sherpaSha256) {
     part.renameTo(sherpaAar)
 }
 
-// Las capturas (paquete «capturas» de las pruebas) dibujan cada ventana con Android real en la JVM. Son lentas, así que
-// solo corren con -Pcapturas; las pruebas de siempre no cambian.
 tasks.withType<Test>().configureEach {
-    if (project.hasProperty("capturas")) {
-        // -Pcapturas: las pantallas; -Pcapturas=datos: solo escribe los datos de muestra (para el hub falso del emulador)
-        val datos = project.findProperty("capturas")?.toString() == "datos"
-        filter { includeTestsMatching(if (datos) "capturas.DatosDeMuestra" else "capturas.Capturas") }
-        systemProperty("capturas.dir", project.findProperty("capturasDir")?.toString() ?: layout.buildDirectory.dir("capturas").get().asFile.path)
-        systemProperty("user.timezone", "America/Mexico_City")
-        // 0.29: hora fija de los datos de muestra (AAAA-MM-DDTHH:MM:SS); vacía = la hora real (android/capturas/reloj.sh)
-        systemProperty("capturas.ahora", project.findProperty("capturasAhora")?.toString() ?: "")
-        systemProperty("user.language", "es")
-        systemProperty("user.country", "MX")
-        maxHeapSize = "3g"
-        outputs.upToDateWhen { false }
-        testLogging { events("passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-    } else {
-        exclude("capturas/**")
-        testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
-    }
+    testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 dependencies {
@@ -108,6 +89,5 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    testImplementation("org.robolectric:robolectric:4.14.1")   // solo para las capturas (-Pcapturas)   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real
+    testImplementation("org.json:json:20240303")   // en las pruebas de Gradle el org.json de Android viene vacío; esta es la implementación real
 }

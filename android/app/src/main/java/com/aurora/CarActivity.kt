@@ -1,23 +1,31 @@
 package com.aurora
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.min
 
 /**
- * Pantalla del modo coche: fondo oscuro, el estado en una línea y, solo mientras Aurora te escucha,
- * la aurora en grande. Se cierra sola cuando el modo coche se apaga.
+ * Pantalla del modo coche: la esfera grande, una frase y un botón enorme. Se ve también con el teléfono bloqueado y se cierra sola cuando
+ * el modo coche se apaga. 0.32: la esfera, la frase y el botón quedan donde los deja la interfaz (aurora.js, carShow), para que al pasar
+ * de una pantalla a la otra no se note.
  */
 class CarActivity : Activity() {
     private lateinit var orb: AuroraOrb
-    private lateinit var status: TextView
-    private lateinit var reply: TextView
+    private lateinit var frase: TextView
+    private var dp = 1f
+
+    private fun dp(v: Int) = (v * dp).toInt()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -26,61 +34,60 @@ class CarActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
+        dp = resources.displayMetrics.density
 
-        orb = AuroraOrb(this).apply { alpha = 0f; layoutParams = LinearLayout.LayoutParams(dp(300), dp(300)) }
-        status = TextView(this).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE // TalkBack anuncia «Te escucho», «Pensando…»
-            textSize = 26f; setTextColor(Palette.ink); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            gravity = Gravity.CENTER
+        orb = AuroraOrb(this)
+        frase = TextView(this).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE   // TalkBack anuncia «Lo escucho», «Un momento»…
+            setTextColor(Palette.ink); typeface = Typeface.SERIF; gravity = Gravity.CENTER_HORIZONTAL; maxLines = 7
         }
-        reply = TextView(this).apply {
-            textSize = 17f; setTextColor(Palette.mist); gravity = Gravity.CENTER
-            setPadding(dp(28), dp(16), dp(28), 0); maxLines = 6
-        }
-        val stop = TextView(this).apply {
-            text = "Apagar modo coche"; textSize = 16f; setTextColor(Palette.badText); gravity = Gravity.CENTER
-            setPadding(dp(24), dp(16), dp(24), dp(16))
+        val apagar = TextView(this).apply {
+            text = "Apagar"; textSize = 23f; setTextColor(Palette.ink); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER
+            background = RippleDrawable(ColorStateList.valueOf(Palette.alpha(Palette.lilac, 90)), GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(Palette.bubble) }, null)
             setOnClickListener { CarVoiceService.stop(this@CarActivity) }
         }
-        val center = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(orb); addView(status); addView(reply)
+        val raiz = object : FrameLayout(this) {
+            /** Los mismos lugares que la interfaz: la esfera al 33 % de alto, la frase al 66 % y el botón abajo. */
+            override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                val lado = min(w * .8f, h * .46f).toInt()
+                orb.layoutParams = LayoutParams(lado, lado).apply { leftMargin = (w - lado) / 2; topMargin = (min(h * .33f, 330 * dp) - lado / 2f).toInt() }
+                frase.layoutParams = LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = (h * .66f).toInt(); leftMargin = dp(20); rightMargin = dp(20) }
+                post { requestLayout() }
+            }
+        }.apply {
+            setBackgroundColor(if (Palette.dark) 0xFF14111F.toInt() else 0xFFFBF8FF.toInt())
+            setOnClickListener { CarVoiceService.hush(this@CarActivity) }   // un toque calla a Aurora
+            addView(orb); addView(frase)
+            addView(apagar, FrameLayout.LayoutParams(MATCH_PARENT, dp(96), Gravity.BOTTOM).apply { leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(40) })
         }
-        setContentView(FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Palette.paper, Palette.dawn))
-            setOnClickListener { CarVoiceService.hush(this@CarActivity) } // un toque calla a Aurora
-            addView(center, FrameLayout.LayoutParams(-1, -1))
-            addView(stop, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
-        })
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or (if (Palette.dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR)
+        setContentView(raiz)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     }
 
     private fun show(s: CarState) {
-        if (s == CarState.STOPPED) { finish(); return }
-        status.text = CarScreen.label(s)
+        if (s == CarState.STOPPED) { cierra(); return }
         orb.state = CarScreen.orb(s)
         orb.contentDescription = if (CarScreen.symbolVisible(s)) "Aurora te está escuchando" else null
-        orb.animate().alpha(if (CarScreen.symbolVisible(s)) 1f else 0f).setDuration(280).start()
-        val last = Conversation.all().lastOrNull { !it.mine }
-        val live = CarBus.live
-        reply.text = when {
-            s == CarState.SPEAKING && live.isNotEmpty() -> live   // la respuesta en curso, no la anterior
-            s == CarState.SPEAKING || s == CarState.WAITING -> last?.text.orEmpty()
-            else -> ""
-        }
+        val t = CarScreen.phrase(s, CarBus.live, Conversation.all().lastOrNull { !it.mine }?.text.orEmpty())
+        frase.text = t
+        frase.textSize = if (t.length > 60) 22f else 38f
     }
+
+    @Suppress("DEPRECATION")
+    private fun cierra() { finish(); overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+
+    private val delCoche: (CarState) -> Unit = { s -> runOnUiThread { show(s) } }
 
     override fun onStart() {
         super.onStart()
         visible = true
-        CarBus.listener = { s -> runOnUiThread { show(s) } }
-        // el servicio arranca en paralelo: mientras arranca se muestra «Di Aurora»; si ya falló, se dice por qué y se cierra
+        CarBus.listener = delCoche
+        // el servicio arranca en paralelo: mientras arranca se muestra «Diga Aurora»; si ya falló, se cierra y la app dice por qué
         if (CarBus.state == CarState.STOPPED && !CarVoiceService.starting && !CarVoiceService.running) {
-            val why = CarPrefs.lastError(this).ifBlank { "El modo coche no pudo encender." }
-            android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show()
-            finish()
+            android.widget.Toast.makeText(this, CarPrefs.lastError(this).ifBlank { "El modo coche no pudo encender." }, android.widget.Toast.LENGTH_LONG).show()
+            cierra()
             return
         }
         show(CarBus.state.takeIf { it != CarState.STOPPED } ?: CarState.WAITING)
@@ -88,7 +95,7 @@ class CarActivity : Activity() {
 
     override fun onStop() {
         visible = false
-        CarBus.listener = null
+        if (CarBus.listener === delCoche) CarBus.listener = null
         super.onStop()
     }
 

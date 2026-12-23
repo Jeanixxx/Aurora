@@ -135,6 +135,22 @@ object AgendaEdit {
         }
     }
 
+    /**
+     * 0.32: el número definitivo de algo que se creó aquí con número provisional, buscándolo entre lo que ahora dice el hub y antes no
+     * estaba. Sirve para deshacer algo recién creado. null si el hub aún no lo enseña.
+     */
+    fun created(before: AgendaState, now: AgendaState, c: Change): Int? {
+        val text = c.str("text").orEmpty()
+        if (c.kind == Change.NOTE) {
+            val old = before.notes.map { it.id }.toSet()
+            val fresh = now.notes.filter { it.id > 0 && it.id !in old }
+            return (fresh.firstOrNull { it.text == text } ?: fresh.singleOrNull())?.id
+        }
+        val old = before.items.filter { it.kind == kind(c) }.map { it.id }.toSet()
+        val fresh = now.items.filter { it.kind == kind(c) && it.id > 0 && it.occurrence == 0 && it.id !in old }
+        return (fresh.firstOrNull { it.title == text } ?: fresh.singleOrNull())?.id
+    }
+
     /** El cambio que pide la persona, revisado con las reglas de la agenda. null = se puede; si no, el aviso. */
     fun problem(s: AgendaState, c: Change, today: String): String? {
         if (c.kind == Change.REMINDER && (c.op == "add" || c.op == "reschedule") && (c.str("day") == null || c.str("time") == null))

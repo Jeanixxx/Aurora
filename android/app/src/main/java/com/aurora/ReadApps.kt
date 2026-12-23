@@ -1,7 +1,5 @@
 package com.aurora
 
-import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 
 /** Las apps que han mandado notificaciones y cuáles pidió la persona no leer. Se decide y se guarda en el teléfono. */
@@ -21,25 +19,16 @@ object ReadApps {
     }.getOrDefault(pkg.substringAfterLast('.'))
 
     fun summary(ctx: Context): String = muted(ctx).size.let {
-        if (it == 0) "Todas. Toca para elegir" else if (it == 1) "Todas menos una" else "Todas menos $it"
+        if (it == 0) "Todas" else if (it == 1) "Todas menos una" else "Todas menos $it"
     }
 
-    fun choose(act: Activity, done: () -> Unit) {
-        val apps = AppFilter.sorted((set(act, "seen_apps") + muted(act)).map { it to label(act, it) })
-        val dialog = AlertDialog.Builder(act).setTitle("¿De qué apps lee Aurora?")
-        if (apps.isEmpty()) {
-            dialog.setMessage("Aún no ha llegado ninguna notificación. Cuando lleguen, aquí podrás apagar las que no quieras.")
-                .setPositiveButton("Entendido", null).show()
-            return
-        }
-        val before = muted(act)
-        val checked = BooleanArray(apps.size) { apps[it].first !in before }
-        dialog.setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Guardar") { _, _ ->
-                val read = apps.filterIndexed { i, _ -> checked[i] }.mapTo(HashSet()) { it.first }
-                prefs(act).edit().putStringSet("muted_apps", AppFilter.muted(before, apps.map { it.first }, read)).apply()
-                done()
-            }.show()
+    /** 0.32: (paquete, nombre, ¿se lee?) de las apps que han mandado algo, para la hoja «¿De qué apps leo?». */
+    fun list(ctx: Context): List<Triple<String, String, Boolean>> {
+        val off = muted(ctx)
+        return AppFilter.sorted((set(ctx, "seen_apps") + off).map { it to label(ctx, it) }).map { Triple(it.first, it.second, it.first !in off) }
+    }
+
+    fun read(ctx: Context, pkg: String, on: Boolean) {
+        prefs(ctx).edit().putStringSet("muted_apps", AppFilter.muted(muted(ctx), listOf(pkg), if (on) setOf(pkg) else emptySet())).apply()
     }
 }

@@ -28,8 +28,7 @@ class PageDataTest {
     @Test fun aNewNoteDoesNotRenameTheOldOnes() {
         val before = PageData.notes("""{"items":["a","b","b"]}""").map { it.key }
         val after = PageData.notes("""{"items":["a","b","b","c"]}""").map { it.key }
-        val change = ListDiff.compare(before, after)
-        assertEquals(1, change.added.size)
-        assertEquals(emptyList<Pair<Int, String>>(), change.removed)
+        assertEquals(1, (after - before.toSet()).size)
+        assertEquals(emptyList<String>(), before - after.toSet())
     }
 }
