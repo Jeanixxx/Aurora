@@ -244,6 +244,7 @@ function arrive(i, s, quiet) {
 let lastP = '', drawn = false;
 function follow() {
   const m = where(), w = pager.clientWidth, key = pager.scrollLeft + '|' + m.win.toFixed(3) + '|' + m.sub.toFixed(3); if (key === lastP || !navx.length) return; lastP = key;
+  $('#agrail').style.visibility = m.win > 2.002 && m.win < 3.998 ? '' : 'hidden'; // fuera de la vista no se dibuja: un WebView viejo la dejaba asomada al volver a la app
   const i = clamp(Math.floor(m.win), 0, 3), f = m.win - i, pill = $('#navpill'), pw = 60 + Math.sin(f * Math.PI) * 26;
   pill.style.width = pw + 'px'; pill.style.transform = `translateX(${lerp(navx[i], navx[i + 1], f) - pw / 2}px)`;
   let n = 0; strip().forEach(el => { if (el.style.display) return; const d = pager.scrollLeft / w - n++, k = el.firstElementChild.classList.contains('in') ? el.firstElementChild : el.firstElementChild.firstElementChild; if (Math.abs(d) >= 1.02) return; const at = Math.abs(d) < .002; k.style.transform = at ? '' : `translateX(${-d * 40}px)`; k.style.opacity = at ? '' : 1 - .5 * Math.abs(d); });
