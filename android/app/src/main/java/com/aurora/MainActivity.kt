@@ -12,11 +12,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -26,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 import org.json.JSONObject
 
@@ -64,8 +63,7 @@ class MainActivity : Activity() {
         private set
     /** A dónde ir al abrir: hablar, escribir o compras (los atajos del ícono y el botón de encendido). Se usa una vez. */
     @Volatile var ir = ""
-    /** La interfaz ya cargó: se puede quitar el ícono de arranque. */
-    @Volatile var lista = false
+    private var icono: ImageView? = null
 
     private val agendaCambio: () -> Unit = { puente.agendaCambio() }
 
@@ -88,8 +86,8 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT >= 30) WindowInsets.CONSUMED else i.consumeSystemWindowInsets()
         }
-        sosten()
         crearWeb()
+        tapa()
 
         val faltan = buildList {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -104,16 +102,28 @@ class MainActivity : Activity() {
         QuickStart.publish(this)
     }
 
-    /** El ícono de arranque se queda hasta que la interfaz va a empezar su entrada ([lista]); así no se ve un hueco oscuro mientras carga. */
-    private fun sosten() {
-        val tope = SystemClock.uptimeMillis() + 4000
-        raiz.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                if (!lista && SystemClock.uptimeMillis() < tope) return false
-                raiz.viewTreeObserver.removeOnPreDrawListener(this)
-                return true
+    /** El mismo ícono con que arranca Android, encima del WebView mientras pinta su primer cuadro: así no se ve un hueco oscuro. */
+    private fun tapa() {
+        val lado = (288 * resources.displayMetrics.density).toInt()
+        icono = ImageView(this).apply { setImageResource(R.drawable.entrada) }
+        raiz.addView(icono, FrameLayout.LayoutParams(lado, lado, Gravity.CENTER))
+        raiz.postDelayed({ destapa() }, 6000)   // si algo fallara, no se queda puesto
+    }
+
+    /** La interfaz ya puso la esfera en el mismo lugar: en cuanto está pintado, se quita el ícono y empieza la película. */
+    fun destapa() {
+        val v = icono ?: return
+        icono = null
+        var hecho = false
+        val quita = {
+            if (!hecho) {
+                hecho = true
+                v.animate().alpha(0f).setDuration(140).withEndAction { raiz.removeView(v) }.start()
+                js("window.empieza && empieza()")
             }
-        })
+        }
+        web.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(id: Long) = quita() })
+        raiz.postDelayed(quita, 900)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")

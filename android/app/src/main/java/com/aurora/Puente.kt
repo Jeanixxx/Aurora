@@ -42,8 +42,8 @@ class Puente(private val act: MainActivity) {
         if (sabe != antes) act.decir("agenda", a)
     }
 
-    /** La interfaz ya cargó y va a empezar su entrada. */
-    @JavascriptInterface fun listo() { act.lista = true }
+    /** La interfaz ya cargó y puso la esfera donde está el ícono. */
+    @JavascriptInterface fun listo() { act.runOnUiThread { act.destapa() } }
 
     @JavascriptInterface fun estado(): String = enPantalla {
         JSONObject().put("agenda", agenda()).put("hoy", act.hoy.estado()).put("sabe", act.hoy.sabido()).put("conex", act.conexiones.json()).put("coche", act.estadoCoche())

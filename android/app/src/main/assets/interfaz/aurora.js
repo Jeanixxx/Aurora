@@ -207,6 +207,11 @@ function leadClose(undo) {
 // ---------------------------------------------------------------- la entrada
 let entering = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** Antes de la película: la esfera quieta, igual al ícono con que arranca Android. */
+function quieta() {
+  const S = $('#splash'), W = app.clientWidth, H = app.clientHeight; dark = true; S.style.opacity = 1; S.style.visibility = 'visible'; pager.inert = true; $('#dock').inert = true; app.classList.add('orbup');
+  Object.assign(orb, { x: W / 2, y: H / 2, s: 104 }); orbGo(() => ({ x: W / 2, y: H / 2, s: 104 }), { up: true, bounce: false });
+}
 /** Un solo movimiento: el ícono de Android ya es la esfera, crece hasta ser el cielo, se recoge y baja a su lugar. Completa la primera
     vez del día; después, corta. Cada parte arranca antes de que termine la anterior y la esfera nunca se detiene. */
 async function enter(to = '') {

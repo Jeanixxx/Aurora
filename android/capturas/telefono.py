@@ -76,7 +76,9 @@ class Telefono:
     def espera(s, e, seg=30):
         fin = time.time() + seg
         while time.time() < fin:
-            if s.js(f"!!({e})"): return True
+            try:
+                if s.js(f"!!({e})"): return True
+            except ValueError: pass   # la página todavía no termina de cargar
             time.sleep(.4)
         return False
 

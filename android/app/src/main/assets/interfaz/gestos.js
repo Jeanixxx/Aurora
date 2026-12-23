@@ -216,6 +216,9 @@ Object.assign(window, { atras, bordes, volver, desdeApp });
 { const s = leerJson(N.estado(), {}), [t, b] = (s.bordes || '24,0').split(',').map(Number); poner(s.agenda); Object.assign(D, s.hoy || {}); D.know = s.sabe || []; D.con = s.conex || []; D.car = s.coche || D.car; D.hub = !D.con.some(c => c.id === 'hub' && c.falta); D.version = s.version; D.tema = s.tema; D.letra = s.letra; prefs.vib = s.vib !== false; app.style.setProperty('--st', Math.max(24, t) + 'px'); app.style.setProperty('--sb', b + 'px'); paint(s.oscuro === false ? 'dia' : 'noche'); D.ir = s.ir || ''; }
 renderCoche(); buildCurtain(); renderHoy(false); renderAgenda(false); renderTu(false); measure(); buildCurtain();
 go('hoy', { instant: true }); awake(); arrive(2, 0, true); tabMark(); setTimeout(() => HO.sel && toCard(HO.sel, false), 60); setTimeout(() => CAL.toNow(), 80);
-requestAnimationFrame(frame); N.listo(); requestAnimationFrame(() => enter(D.ir)); setInterval(clock, 5000); if (D.car.on) setTimeout(carShow, 60);
+/** El ícono de Android está encima hasta que esto ya se pintó (listo); entonces el teléfono lo quita y llama a empieza(). */
+let arranco = false;
+function empieza() { if (arranco) return; arranco = true; enter(enter.to || D.ir); }
+requestAnimationFrame(frame); quieta(); requestAnimationFrame(() => requestAnimationFrame(() => { N.listo(); setTimeout(empieza, 1500); })); setInterval(clock, 5000); if (D.car.on) setTimeout(carShow, 60);
 new ResizeObserver(() => { endSlide(); measure(); lastP = ''; pager.scrollLeft = rawOf(cur, SUB.indexOf(AG.tab)) * pager.clientWidth; buildCurtain(); renderTab('cal'); }).observe(app);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measure(); lastP = ''; });

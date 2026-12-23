@@ -85,6 +85,15 @@ toca('[data-a="tab:rem"]', 1.6); foto("08-recordatorios"); en("pestaña Recordat
 EN = "PAGES[cur]==='agenda'&&AG.tab==='%s'"
 for k, n in [("pen", "09-pendientes"), ("com", "10-compras"), ("not", "11-notas")]: desliza("izq", f"deslizar en Agenda llega a {n[3:]}", EN % k); foto(n)
 for k in ("com", "pen", "rem", "cal"): desliza("der", f"de regreso a {k}", EN % k)
+# --- averiguación temporal: por qué no pasa de Compras a Notas
+js("window.__arr=arrive.toString();0")
+for nombre, quita in [("normal", ""), ("sin despierta", r"N\.despierta\([^)]*\);?"), ("sin hint", r"hint\(\);"), ("sin tabMark", r"tabMark\(\);"), ("sin hap", r"if \(!quiet\) hap\('tac'\);"), ("sin awake", r"if \(!pager\.inert\) awake\(\);"), ("normal otra vez", "")]:
+    js("eval('arrive='+__arr" + (f".replace(/{quita}/,'')" if quita else "") + "+';0')"); r = []
+    for v in range(3):
+        for de, a, lado in ((3, "not", "izq"), (4, "com", "der")):
+            js(f"go('agenda',{{instant:true,sub:{de}}})"); time.sleep(.8); js(SONDA); w, h = js("[innerWidth*devicePixelRatio,innerHeight*devicePixelRatio]"); x, y = (w * .85, w * .15) if lado == "izq" else (w * .15, w * .85)
+            sh(f"input swipe {int(x)} {int(h * .62)} {int(y)} {int(h * .62)} 180"); time.sleep(1.6); r.append(a + (" sí" if js("AG.tab") == a else " NO"))
+    print("deslizar", nombre, r)
 T.regresa(1.8); en("regresar lleva a Hoy", "PAGES[cur]==='hoy'"); desliza("der", "deslizar en Hoy va a Aurora", "PAGES[cur]==='aurora'"); desliza("izq", "y de vuelta a Hoy", "PAGES[cur]==='hoy'")
 desliza("izq", "de Hoy a la Agenda", EN % "cal"); js("go('hoy')"); time.sleep(1)
 print("cuadros en 3 s, en reposo:", js("new Promise(r=>{let n=0;const t=performance.now(),f=()=>{n++;performance.now()-t<3000?requestAnimationFrame(f):r(n)};f()})"))
@@ -100,7 +109,7 @@ js("closeEar()"); time.sleep(1); js("turn('Borra la nota del garrafón',false)")
 toca('[data-a="answer:sí"]', 2); enhub("con el sí, borra", lambda: not any("Garrafón" in n for n in notas())); js("closeEar()"); time.sleep(1)
 
 # sin conexión: se queda en el teléfono y sale al volver
-apaga(); toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:com"]', 1.6); escribe("pilas"); sh("input keyevent ENTER"); en("sin conexión se anota", "D.shop.some(s=>/pilas/i.test(s.t))", 25); T.espera("D.queued>0", 25); foto("17-sin-conexion"); revisa("espera en el teléfono", js("D.queued") == 1 and js("D.online") is False, js("[D.queued,D.online]"))
+apaga(); toca('#nav [data-a="go:agenda"]', 1.6); toca('[data-a="tab:com"]', 1.6); escribe("pilas"); sh("input keyevent ENTER"); en("sin conexión se anota", "D.shop.some(s=>/pilas/i.test(s.t))", 25); en("espera en el teléfono, y lo dice", "D.queued===1&&!D.online", 30); foto("17-sin-conexion")
 if T.sh("dumpsys input_method | grep mInputShown=true"): T.regresa(1)
 sh(f"am force-stop {PAQ}"); T.abre(); en("cerrarla no lo pierde", "entering===1&&D.shop.some(s=>/pilas/i.test(s.t))", 60); prende(); enhub("al volver la conexión, llega", lambda: any("pilas" in t.lower() for t in tareas("todo")), 60)
 
