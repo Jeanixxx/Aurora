@@ -101,6 +101,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Recorrer la app
+        id: recorrido
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -112,12 +114,28 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # 443 × 986 en puntos, como el Motorola de Jean, con menos píxeles: a 1220 × 2712 el emulador (que dibuja sin tarjeta gráfica) se caía
           script: adb shell wm size 813x1808 && adb shell wm density 293 && python3 android/capturas/recorrido.py android/app/build/outputs/apk/debug/app-debug.apk telefono-out
+      - name: Otra vez, si el emulador se murió a medias (la app no tuvo que ver)
+        id: otra
+        if: steps.recorrido.outcome == 'failure' && hashFiles('telefono-out/emulador-caido') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: rm -rf telefono-out && adb shell wm size 813x1808 && adb shell wm density 293 && python3 android/capturas/recorrido.py android/app/build/outputs/apk/debug/app-debug.apk telefono-out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: telefono
           path: telefono-out
           if-no-files-found: warn
+      - name: Resultado
+        if: steps.recorrido.outcome == 'failure' && steps.otra.outcome != 'success'
+        run: cat telefono-out/resultado.txt || echo "no terminó"; exit 1
 
   # Deja todo en la rama «capturas»: https://github.com/jeanixxx/aurora/tree/capturas/<rama>
   publicar:

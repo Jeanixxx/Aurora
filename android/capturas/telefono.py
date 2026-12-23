@@ -17,7 +17,9 @@ class Telefono:
         for _ in range(15):
             r = subprocess.run(["adb", *a], capture_output=True)
             if not r.returncode or not re.search(rb"device offline|no devices|device '.*' not found", r.stderr): break
-            print("   (el emulador se desconectó un momento)"); time.sleep(2)
+            time.sleep(3)
+        else:   # 45 s sin contestar: se murió el emulador, no la app. El flujo de GitHub lo ve y prueba con otro
+            print("EL EMULADOR DEJÓ DE RESPONDER", flush=True); open(f"{s.salida}/emulador-caido", "w").close(); os._exit(75)
         if ok and r.returncode: raise SystemExit(f"adb {' '.join(a)}: {r.stderr.decode()} {r.stdout.decode()}")
         return r.stdout if bin else r.stdout.decode("utf-8", "replace")
 
