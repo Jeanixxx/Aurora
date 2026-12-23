@@ -28,10 +28,6 @@ class Telefono:
         if d.endswith(b"IEND\xaeB`\x82"): open(f"{s.salida}/{n}.png", "wb").write(d); print("foto", n)
         else: print("foto", n, "(no salió)")
 
-    def porque(s):
-        """Lo que Android anotó cuando cerró la app."""
-        for l in s.sh("logcat -d").splitlines()[-4000:]:
-            if re.search(r"FATAL EXCEPTION|(Killing|Force stopping|died).*" + re.escape(s.paq) + r"|" + re.escape(s.paq) + r".*(depends on provider|has died)", l): print("     ", l[:260])
     def pid(s): return s.sh(f"pidof {s.paq}").strip().split(" ")[0]
     def alfrente(s): return s.paq in s.sh("dumpsys window | grep -E mCurrentFocus")
     def regresa(s, pausa=1.2): s.sh("input keyevent BACK"); time.sleep(pausa)
@@ -46,6 +42,12 @@ class Telefono:
         s.adb("root", ok=False); time.sleep(3); s.adb("wait-for-device")
         for p in ("com.android.vending", "com.google.android.apps.nexuslauncher"): s.sh(f"pm disable-user --user 0 {p}")
         s.sh("settings put global hide_error_dialogs 1"); s.sh("settings put global anr_show_background 0"); s.sh("cmd uimode night yes"); s.sh("cmd uimode night no"); time.sleep(8); print("fecha", s.sh("date").strip())
+
+    def porque(s):
+        """Por qué Android cerró la app, según él mismo (dumpsys activity exit-info), y lo que quedó escrito cerca."""
+        r = s.sh(f"dumpsys activity exit-info {s.paq}"); print("      " + "\n      ".join(re.sub(r"\s+", " ", x)[:420] for x in re.findall(r"ApplicationExitInfo #\d+:.*?(?=ApplicationExitInfo #|\Z)", r, re.S)[:3]))
+        for l in s.sh("logcat -b all -d").splitlines():
+            if re.search(r"FATAL EXCEPTION|Fatal signal|>>> " + re.escape(s.paq) + r"|" + re.escape(s.paq) + r".*(depends on provider|has died|ANR)|(Killing|ANR in).*" + re.escape(s.paq) + r"|Render process|renderer", l): print("     ", l[:260])
 
     # ----- abrir y mirar por dentro
     def abre(s, extra="", espera=60):
@@ -64,6 +66,7 @@ class Telefono:
                     s.cdp("Runtime.evaluate", expression="if(!window.__p){window.__p={max:0,t:performance.now()};setInterval(()=>{const n=performance.now();if(n-__p.t>__p.max){__p.max=n-__p.t;__p.donde=typeof PAGES!=='undefined'?PAGES[cur]:''}__p.t=n},40)}"); return
                 except Exception as e: err = e
             time.sleep(1)
+        s.porque(); open(f"{s.salida}/registro.txt", "w").write(s.sh("logcat -b all -d")[-600000:])
         raise SystemExit(f"no pude mirar dentro de la app: {err if p else 'no está abierta'}")
 
     def cdp(s, m, **p):
@@ -84,6 +87,7 @@ class Telefono:
                 if "exceptionDetails" in r: raise ValueError(r["exceptionDetails"].get("exception", {}).get("description", "error"))
                 return r["result"].get("value")
             except (OSError, websocket.WebSocketException) as x:
+                time.sleep(1.5)
                 if s.pid() == s.pidws: print(f"   (se cortó la conexión con la página: {type(x).__name__} tras {time.time() - t0:.1f} s; la retomo)"); s.conecta(); continue
                 print("  (la app se cerró sola; la abro otra vez)"); s.porque(); s.abre(); s.espera("entering===1", 30)
         raise SystemExit("la app no se queda abierta")
