@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
 
+from .app_links import APPS
 from .tools import Tool, obj
 
 PHONE = None   # estas contestan con lo que diga el teléfono: se descartan los fallos conocidos
@@ -11,6 +12,10 @@ FAILED = ("No ", "Se lo pedí", "Solo ")
 # herramientas que cambian algo → (cómo empieza su respuesta cuando sí lo hizo, cómo se cuenta).
 # Leer no se registra; lo que pide «sí» lo registra la API al confirmarse
 SAYS = {
+    # 0.32.1: lo que se anotó sin preguntar (o con un «sí» que ya había dado)
+    "usar_app": ("HECHO", lambda a: f"Anoté en {APPS.get(a.get('app', ''), 'tu app')}: {a.get('herramienta', '').replace('_', ' ')} "
+                                    f"{', '.join(str(v) for v in (a.get('datos') or {}).values())}".rstrip()),
+    "anotar_en_abaco": ("HECHO", lambda a: f"Anoté en Ábaco: {a.get('tipo', '')} de {a.get('monto', '')} {a.get('descripcion', '')}".rstrip()),
     "set_reminder": ("Recordatorio creado", lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
     "edit_reminder": ("Cambiado", lambda a: f"Cambié el recordatorio #{a.get('id')}"),
     "add_event": ("Cita agendada", lambda a: f"Agendé «{a.get('title', '')}»"),

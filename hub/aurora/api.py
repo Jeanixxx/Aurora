@@ -26,7 +26,7 @@ from .connectors import Connector
 from .inbox import Inbox, Notification
 from .insights import detect_insight
 from .outbox import Outbox, partial
-from .reply_gate import ReplyGate, say
+from .reply_gate import ReplyGate, ofrece_anotar, say
 from . import compras, repetidos
 from .store import _fold as fold, Limit, origen
 from .sync import Sync, question as sync_question
@@ -433,6 +433,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         if lock.acquire(blocking=False):   # para que «anótalo» se entienda; si está ocupada, no se espera
             try:
                 agent.remember_turn(remembered, msg)
+                preguntado[0] = (msg, "")
             finally:
                 lock.release()
 
@@ -890,6 +891,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             reply = agent.brief()   # el resumen también puede proponer algo: el teléfono debe quedarse escuchando
             return {"reply": reply, "awaiting": gate.pending() is not None}
 
+    preguntado = [("", "")]   # 0.32.1: lo último que Aurora preguntó y para qué herramienta («» si lo preguntó Claude)
+
     def record(text: str) -> None:
         if store is not None:
             store.add_activity(text, datetime.now())
@@ -911,11 +914,20 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         u = u.model_copy(update={"text": strip_wake(u.text)})
         dropped = False
         pending = gate.pending()
+        (ultima, para), preguntado[0] = preguntado[0], ("", "")
+        if pending is None:   # 0.32.1: si contesta que sí a algo que Aurora ofreció anotar, la herramienta ya no lo pregunta otra vez
+            kind = gate._kind(u.text, "note", ultima)
+            if kind == "yes" and ultima and (para or ofrece_anotar(ultima)):
+                gate.aprueba(ultima, para)
+            elif kind == "no":
+                gate.olvida_aprobado()
         if pending is not None:  # lo siguiente que dice el usuario responde a la confirmación
             question, verb = gate.reprompt(), pending.verb
             kind = gate.answer(u.text)
             if kind == "unclear":
                 return _noted(u, f"No te entendí. {question} Di sí o no."), False
+            if kind != "sent":
+                gate.olvida_aprobado()
             if kind == "cancelled":
                 return _noted(u, "Cancelado, no envié nada." if verb == "send" else "Cancelado, no hice nada."), False
             if kind == "sent":
@@ -942,6 +954,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                     done = say(gate.last_ok, detail)
                     record(f"{question} → {done}")
                     return _noted(u, done), False
+                if pending.para:   # 0.32.1: la app pidió un dato o no lo encontró: al corregirlo no hace falta otro «sí»
+                    gate.aprueba(question, pending.para)
                 return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
@@ -964,6 +978,11 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             views.append(view_for(agent.calls(), screen))
             if any(name == "mostrar_ventana" for name, _ in agent.calls()):
                 stay.append(True)
+        waiting = gate.pending()
+        if waiting is not None:   # puede caducar antes de que conteste; si es de enviar o llamar no se guarda: eso siempre se pregunta
+            preguntado[0] = (waiting.text, waiting.para) if waiting.para else ("", "")
+        elif agent.asked:
+            preguntado[0] = (reply, "")
         if dropped and gate.pending() is None:   # si hay otra pregunta, esa la reemplaza y no hace falta avisar
             note = "Lo anterior lo descarté."
             if on_text:

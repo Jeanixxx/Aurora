@@ -94,6 +94,13 @@ class Agent:
         from .guard import es_de_fuera
         return self._web_used or self._outside or any(es_de_fuera(name) for name in self.used_tools())
 
+    def leyo_terceros(self) -> bool:
+        """0.32.1: como [read_outside], sin contar el catálogo de las apps de Jean ni lo que solo se anota en ellas (app_links.DIRECTAS)."""
+        from .app_links import DIRECTAS
+        from .guard import es_de_fuera
+        propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and (a.get("app"), a.get("herramienta")) in DIRECTAS)
+        return self._web_used or self._outside or any(es_de_fuera(n) and not propia(n, a) for n, a in self.calls())
+
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
         self._turns.clear()

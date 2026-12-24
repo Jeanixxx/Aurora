@@ -76,9 +76,10 @@ def build_app(db_path: str = "aurora.db"):
                          lambda text: outbox.push({"type": "speak", "text": text}))
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
+    dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
-             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits)
-             + app_link_tools(outbox, gate)
+             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho)
+             + app_link_tools(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho)
              + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()

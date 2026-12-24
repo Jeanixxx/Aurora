@@ -385,3 +385,14 @@ lleva **el mismo código del prototipo** en `assets/interfaz/` y lo dibuja un We
 - **Corregir una nota** la escribe de nuevo en su lugar y borra la anterior, porque el hub no tiene cómo editarla.
 - **Probado por GitHub:** cada botón en Chrome y la app en un teléfono virtual contra el hub de verdad (`docs/capturas.md`). Ahí salió que
   con un WebView viejo (113) las ventanas se encimaban: su ancho ahora va escrito. Sin probar en el teléfono de Jean.
+
+## 0.32.1 del hub: un solo «sí» al anotar (23 dic 2026)
+Jean tuvo que decir «sí» cinco veces para que Aurora anotara algo en Filament Studio. Tres causas, las tres en el hub:
+- **No entendía sus síes.** De 41 formas normales de decir que sí, `ReplyGate` rechazaba 27 para Filament Studio (hasta «sí, anótalo») y 21
+  para Ábaco. Cada rechazo cancelaba lo pendiente y volvía a preguntar. Ahora las dos usan los verbos de anotar, valen los síes de confianza
+  («está bien», «listo», «ajá») y repetir el monto confirma («sí, 500»); otro monto lo corrige. Enviar y llamar siguen pidiendo un sí claro.
+- **Preguntaba dos veces.** Claude preguntaba por su cuenta y luego la herramienta otra vez; y si la app pedía un dato después del sí, empezaba
+  de cero. Ahora el código guarda lo aprobado (`ReplyGate.aprueba`/`ya_aprobo`): dura 3 minutos, se usa una vez, solo vale para la misma acción
+  con los mismos números y nombre, y un «no» lo borra. Si el teléfono no confirmó, no se guarda, para no anotar dos veces.
+- **Preguntaba de más.** Una idea o un recordatorio de Filament Studio se anotan sin preguntar (`app_links.DIRECTAS`), salvo que en ese turno
+  Aurora haya leído algo de fuera. En Ábaco la categoría la elige Claude y solo se pregunta la cuenta.

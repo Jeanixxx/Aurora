@@ -56,7 +56,7 @@ def _names(snap: dict, key: str) -> list[str]:
 
 
 def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callable[[], datetime] = datetime.now,
-                habits: Habits | None = None) -> list[Tool]:
+                habits: Habits | None = None, oido: Callable[[], str] = lambda: "") -> list[Tool]:
     """Acciones del teléfono que solo se dan por hechas cuando el teléfono lo confirma."""
 
     def run(cmd: dict, done: str) -> str:
@@ -246,16 +246,18 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         accounts = _names(snap, "accounts")
         if kind == "gasto" and "tarjeta" in (snap.get("accepts") or []):
             accounts += _names(snap, "cards")   # una compra también puede cargarse a una tarjeta de crédito
+        cats = [c for c in snap.get("categories") or [] if isinstance(c, str) and c] if kind == "gasto" else []
+        # 0.32.1: la categoría la elige Claude (la pregunta final la dice y Jean la corrige si no era); solo se pregunta la cuenta
+        elige = f"elígela tú, no se la preguntes al usuario: la que más se parezca de {', '.join(cats[:20])}"
         account, ask = _pick(accounts, cuenta, "cuenta")
         if ask:
-            return ask
+            return ask + (f" Falta también la categoría: {elige}." if cats and not categoria.strip() else "")
         cat = ""
         if kind == "gasto":
-            cats = [c for c in snap.get("categories") or [] if isinstance(c, str) and c]
             if cats:
                 cat, ask = _pick(cats, categoria, "categoría")
                 if ask:
-                    return ask
+                    return f"NO anotado todavía. {'No hay «' + categoria.strip() + '» en Ábaco' if categoria.strip() else 'Falta la categoría'}: {elige}; y vuelve a llamarme."
             else:
                 cat = categoria.strip()
         else:
@@ -265,16 +267,25 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             else f"ingreso de {money(amount)} ({desc}) a {account}"
         req = {"kind": kind, "amount": amount, "description": desc, "category": cat, "account": account}
 
-        return _propose_abaco(f"¿Anoto {what}?", req, f"el {kind} de {money(amount)} ({desc})")
+        return _propose_abaco(f"¿Anoto {what}?", req, f"el {kind} de {money(amount)} ({desc})", [amount] + ([account] if len(accounts) > 1 else []))
 
-    def _propose_abaco(question: str, req: dict, undo_label: str) -> str:
+    def _propose_abaco(question: str, req: dict, undo_label: str, datos: list | None = None) -> str:
+        """[datos]: qué debe coincidir para que valga un «sí» que ya dio (0.32.1); sin datos siempre se pregunta."""
         def ok(detail: str) -> str:
             last_added.clear()
             last_added["what"] = undo_label
             return detail.strip() or "Anotado en Ábaco."
 
+        if datos and gate.ya_aprobo("abaco", datos, ("anot", "apunt", "registr", "guard", "agreg", "pong", "gast", "ingres"), ("filament", "taller", "pedido"), oido()):
+            res = outbox.wait(outbox.push({"type": "abaco_add", "request": req}), ABACO_WAIT)
+            if res is None:
+                return "Se lo pedí al teléfono, pero no confirmó. Dile que no puedes asegurar que quedó; no lo repitas por tu cuenta."
+            if res[0]:
+                return f"HECHO: {ok(res[1])} Díselo en una frase y no preguntes nada más."
+            gate.aprueba(question, "abaco")
+            return f"No lo anoté en Ábaco: {res[1]}"
         q = gate.propose(question, lambda: outbox.push({"type": "abaco_add", "request": req}),
-                         ok=ok, fail=lambda d: f"No lo anoté en Ábaco: {d}", verb="note", wait=ABACO_WAIT)
+                         ok=ok, fail=lambda d: f"No lo anoté en Ábaco: {d}", verb="note", wait=ABACO_WAIT, para="abaco" if datos else "")
         return f"NO anotado todavía. Pregúntale al usuario exactamente: {q}"
 
     def _movement(monto, needed: str) -> tuple[float, dict | None, str]:

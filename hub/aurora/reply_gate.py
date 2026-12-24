@@ -1,5 +1,6 @@
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Union
 
@@ -15,7 +16,8 @@ def say(msg: "Say", detail: str) -> str:
 _SEND = {"envíalo", "envialo", "mándalo", "mandalo", "envía", "envia", "manda", "enviar", "mandar", "envíala", "enviala", "mándala", "mandala"}
 _CALL = {"llama", "llámala", "llamala", "llámalo", "llamalo", "llamar", "márcale", "marcale"}
 _NOTE = {"anótalo", "anotalo", "anota", "anótala", "anotala", "regístralo", "registralo", "registra", "apúntalo", "apuntalo",
-         "apunta", "guárdalo", "guardalo",
+         "apunta", "guárdalo", "guardalo", "márcalo", "marcalo", "márcala", "marcala", "pásalo", "pasalo", "ponlo", "ponla", "agrégalo", "agregalo",
+         "agrégala", "agregala",
          "regístrate", "registrate", "anótame", "anotame", "apúntame", "apuntame"}
 _UNDO = {"quítalo", "quitalo", "quita", "bórralo", "borralo", "borra", "deshazlo", "deshaz", "elimínalo", "eliminalo",
          "quítalos", "quitalos", "bórralos", "borralos", "elimínalos", "eliminalos", "elimina", "eliminar", "borrar", "quitar",
@@ -26,12 +28,15 @@ _ACTIONS = _SEND | _CALL | _NOTE | _UNDO
 _VERBS = {"send": _SEND, "call": _CALL, "note": _NOTE, "undo": _UNDO, "": set()}
 _YES = _ACTIONS | {"sí", "si", "claro", "ok", "okay", "dale", "adelante", "hazlo",
         "correcto", "exacto", "afirmativo", "vale", "va", "sale", "órale", "orale", "simón", "simon", "procede", "supuesto",
-        "quiero", "ándale", "andale"}
+        "quiero", "ándale", "andale",
+        "confirmo", "confirma", "confirmado", "acepto", "aceptado", "okey", "oki", "okis", "sip", "yes"}
 _FILLER = {"por", "favor", "gracias", "aurora", "está", "esta", "bien", "perfecto", "y", "lo", "eso", "así", "asi",
-           "es", "pues", "ya", "desde", "luego", "que", "tal", "cual"}
+           "es", "pues", "ya", "desde", "luego", "que", "tal", "cual", "te", "dije", "digo"}   # «ya te dije que sí»
 UNCLEAR_MAX_WORDS = 2   # una respuesta así de corta que no es sí ni no suele ser un error de reconocimiento de voz
 _QUESTION = {"qué", "que", "quién", "quien", "cuál", "cual", "cómo", "como", "cuándo", "cuando", "dónde", "donde", "cuánto", "cuanto"}
-_YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo"}
+_YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo", "de acuerdo"}
+# 0.32.1: al anotar algo propio también valen los síes de confianza; enviar o llamar sigue pidiendo uno claro
+_SOFT = {"bueno", "listo", "perfecto", "así", "asi", "eso", "bien", "ajá", "aja", "ajam", "mjm"}
 _NO = {"no", "nel", "nop", "nope", "negativo", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
 # palabras que convierten un «sí …» en un cambio: «sí, pero a las 5», «sí, mejor mañana»
 _BUT = {"pero", "mejor", "cambia", "cámbialo", "cambialo", "cámbiale", "cambiale", "cambiar", "espera", "aunque", "modifica",
@@ -39,6 +44,25 @@ _BUT = {"pero", "mejor", "cambia", "cámbialo", "cambialo", "cámbiale", "cambia
 # las acciones que se quedan en casa (anotar, guardar, borrar lo propio) aceptan un «sí» con palabras de más
 # («sí gordo», «sí elimina el de Mariano»); enviar y llamar llegan a otra persona y siguen siendo estrictas
 _LENIENT = {"note", "undo", ""}
+
+
+# 0.32.1: raíces de una pregunta que ofrece anotar o mover algo («¿Anoto los 500 de Juan?», «¿Paso el pedido 12 a listo?»)
+_ANOTAR = re.compile(r"\b(anot|apunt|registr|guard|agreg|pong|marc|paso\b|pase\b|avanz|entreg|abon|pag)")
+_OTRA_COSA = re.compile(r"\b(record|recuerd|pendiente|idea|mand|envi|llam|escrib|mensaje|correo)")   # hablar de un pago no es ofrecer anotarlo
+
+
+def numeros(texto: str) -> set[float]:
+    """Los números de un texto, como cantidades: «$1,500.00» y «1500» son el mismo."""
+    return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", texto or "")}
+
+
+def _llano(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", (texto or "").lower()) if not unicodedata.combining(c))
+
+
+def ofrece_anotar(pregunta: str) -> bool:
+    llana = _llano(pregunta)
+    return bool(_ANOTAR.search(llana)) and not _OTRA_COSA.search(llana)
 
 
 @dataclass
@@ -55,6 +79,7 @@ class Draft:
     wait: float = 0.0    # cuánto esperar el acuse, si la acción tarda más que lo normal (0 = lo normal)
     local: bool = False  # se hace dentro del hub: no hay acuse del teléfono que esperar
     screen: str = ""     # ventana de la app que conviene enseñar cuando se haga (ver screens.py)
+    para: str = ""       # 0.32.1: a qué herramienta pertenece («abaco», «filament.registrar_pago»), para no volver a preguntarle lo mismo
 
 
 class ReplyGate:
@@ -68,6 +93,44 @@ class ReplyGate:
         self.last_local = False
         self.last_screen = ""
         self.last_learn: Callable[[str], None] | None = None
+        self._aprobado: tuple[str, str, float] | None = None   # 0.32.1: (la pregunta que ya aprobó y aún no se hace, para qué herramienta, cuándo)
+
+    # ---- 0.32.1: un solo «sí» por cosa. Si el usuario ya aprobó algo y falta hacerlo (Claude preguntó por su cuenta, o la app
+    # pidió un dato después del sí), no se le vuelve a preguntar. Lo decide el código: solo vale si es lo mismo que aprobó.
+    APROBADO_TTL = 180.0
+
+    def aprueba(self, pregunta: str, para: str = "") -> None:
+        """[para] vacío: la preguntó Claude por su cuenta y no se sabe para qué herramienta era."""
+        self._aprobado = (pregunta, para, self._clock())
+
+    def olvida_aprobado(self) -> None:
+        self._aprobado = None
+
+    def ya_aprobo(self, para: str, datos: list, raices: tuple[str, ...], ajenas: tuple[str, ...] = (), oido: str = "") -> bool:
+        """¿Lo que se va a hacer es lo que ya aprobó? Cada número debe salir en la pregunta que aprobó o en lo que acaba de decir
+        ([oido]), y al menos uno de los nombres también. Además debe ser la misma acción: la de [para]; o, si preguntó Claude,
+        una pregunta con alguna de las [raices] y ninguna de las [ajenas] (un sí a «¿anoto el pago del 12?» no marca el 12 como
+        entregado, ni lo de Filament Studio vale para Ábaco). Se gasta al usarse."""
+        if self._aprobado is None or self._clock() - self._aprobado[2] > self.APROBADO_TTL:
+            self._aprobado = None
+            return False
+        pregunta, de, _ = self._aprobado
+        llana = _llano(pregunta)
+        if de != para if de else (not any(r in llana for r in raices) or any(a in llana for a in ajenas)):
+            return False
+        conocido = f"{pregunta} {oido}"
+        nums, palabras = numeros(conocido), set(re.findall(r"\w+", _llano(conocido)))
+        nombres = []
+        for d in (str(x) for x in datos if str(x).strip()):
+            if numeros(d):
+                if not numeros(d) <= nums:
+                    return False
+            else:
+                nombres.append({w for w in re.findall(r"\w+", _llano(d)) if len(w) > 2})
+        if nombres and not any(n & palabras for n in nombres):
+            return False
+        self._aprobado = None
+        return True
 
     def _free(self) -> None:
         d = self.pending()
@@ -82,10 +145,10 @@ class ReplyGate:
 
     def propose(self, question: str, run: Callable[[], str], ok: Say = "Hecho.", fail: Say = "No pude hacerlo",
                 learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0, local: bool = False,
-                screen: str = "") -> str:
+                screen: str = "", para: str = "") -> str:
         """Deja una acción esperando el sí del usuario; el código, no el modelo, decide si se ejecuta."""
         self._free()
-        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait, local=local, screen=screen), self._clock()
+        self._pending, self._at = Draft("", question, run, ok, fail, learn, verb=verb, wait=wait, local=local, screen=screen, para=para), self._clock()
         return question
 
     def pending(self) -> Draft | None:
@@ -99,7 +162,7 @@ class ReplyGate:
         return "" if d is None else (d.text if d.run is not None else f"Para {d.chat}: {d.text}. ¿La envío?")
 
     @staticmethod
-    def _kind(answer: str, verb: str = "send") -> str:
+    def _kind(answer: str, verb: str = "send", question: str = "") -> str:
         words = re.sub(r"[^\wáéíóúüñ]+", " ", answer.lower()).split()
         if not words:
             return "other"
@@ -115,8 +178,11 @@ class ReplyGate:
         if any(w in _YES for w in words) and all(w in _YES or w in _FILLER for w in words):
             return "yes"
         own = _VERBS.get(verb, set())
+        if verb == "note" and any(w in _SOFT or w in _YES for w in words) and all(w in _SOFT or w in _YES or w in _FILLER for w in words):
+            return "yes"
+        # repetir el número de la pregunta («sí, 500») confirma; uno distinto la corrige
         if verb in _LENIENT and (words[0] in _YES - _ACTIONS or words[0] in own) \
-                and not any(w in _BUT or w.isdigit() for w in words):
+                and not any(w in _BUT for w in words) and numeros(answer) <= numeros(question):
             return "yes"
         return "other"
 
@@ -125,7 +191,7 @@ class ReplyGate:
         d = self.pending()
         if d is None:
             return "other"
-        kind = self._kind(text, d.verb)
+        kind = self._kind(text, d.verb, d.text)
         if kind == "other" and not d.reasked and "?" not in text and 0 < len(text.split()) <= UNCLEAR_MAX_WORDS \
                 and not any(w in _QUESTION for w in re.sub(r"[^\wáéíóúüñ]+", " ", text.lower()).split()):
             d.reasked = True

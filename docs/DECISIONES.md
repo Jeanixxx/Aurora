@@ -38,6 +38,8 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
 - Interfaz nueva (22 y 23 dic 2026): poco texto; el calendario con Día, Semana y Mes; animación en todo lo que cambia y vibración;
   dentro de Agenda, deslizar recorre sus ventanas y fuera de ella, las principales. La entrada le encanta: solo se hace más fluida.
   Aurora y Filament Studio comparten el mismo concepto con colores distintos y las dos llevan la firma «Jean Environment».
+- Un solo «sí» por cosa (23 dic 2026, «Acabo de decir si 5 veces solo para que aurora anotara algo»): lo que ya aprobó no se pregunta otra vez.
+  Pagos, gastos y mover o entregar pedidos piden uno; ideas y recordatorios del taller, ninguno.
 
 ## Cómo se trabaja
 - Código limpio: primero el esqueleto, luego el cuerpo (20 dic 2026). Ver `docs/FLUJO.md`.
