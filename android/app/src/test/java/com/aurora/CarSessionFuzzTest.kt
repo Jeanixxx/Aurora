@@ -7,7 +7,7 @@ import kotlin.random.Random
 
 /**
  * Miles de secuencias aleatorias de eventos (palabra, texto, frases en vivo, cierre, fin de cada frase hablada,
- * toques, apagar y encender) en cualquier orden. Busca dos fallos: hablar dos cosas a la vez y quedarse trabada
+ * toques, apagar y encender; desde 0.33 también el botón y los audífonos que se van) en cualquier orden. Busca dos fallos: hablar dos cosas a la vez y quedarse trabada
  * en «pensando» o «hablando» cuando ya no queda nada pendiente.
  */
 class CarSessionFuzzTest {
@@ -20,6 +20,7 @@ class CarSessionFuzzTest {
         var sentence: ((String) -> Unit)? = null
         var done: ((String, Boolean) -> Unit)? = null
         val sayDone = ArrayDeque<() -> Unit>()
+        var ruta: (() -> Unit)? = null
         var speakingNow = 0
         var maxSpeaking = 0
         val session = CarSession(
@@ -43,10 +44,14 @@ class CarSessionFuzzTest {
             },
             object : AudioFocusPort { override fun acquire() {}; override fun release() {} },
             object : Cue { override fun beep() {} },
+            object : RutaMic {   // 0.33: a veces al instante (el teléfono), a veces tarda (los audífonos)
+                override fun abre(listo: () -> Unit) { if (rnd.nextBoolean()) listo() else ruta = listo }
+                override fun cierra() { ruta = null }
+            },
         ) { log += it.name }
 
         fun step() {
-            when (rnd.nextInt(12)) {
+            when (rnd.nextInt(15)) {
                 0 -> wakeCb?.invoke()
                 1 -> onText?.invoke(if (rnd.nextBoolean()) "hola" else null)
                 2 -> onError?.invoke("no te oí")
@@ -56,11 +61,14 @@ class CarSessionFuzzTest {
                 9 -> session.hush()
                 10 -> if (rnd.nextInt(6) == 0) session.stop()
                 11 -> if (session.state == CarState.STOPPED) session.start() else session.greet("Buenos días.")
+                12, 13 -> ruta?.invoke()
+                14 -> if (rnd.nextInt(5) == 0) session.sinAudifonos() else session.press()
             }
         }
 
         /** Entrega todo lo que el mundo aún debe (cierre del hub y fin de cada frase) sin nuevos eventos del usuario. */
         fun drain() {
+            ruta?.invoke()
             repeat(200) {
                 done?.let { d -> done = null; d("Respuesta.", false) }
                 sayDone.removeFirstOrNull()?.invoke() ?: return

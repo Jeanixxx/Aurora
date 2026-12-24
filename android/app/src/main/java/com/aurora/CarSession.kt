@@ -20,6 +20,15 @@ interface AudioFocusPort { fun acquire(); fun release() }
 interface Cue { fun beep() }
 
 /**
+ * 0.33: el camino del micrófono. [abre] avisa cuando ya se oye por los audífonos (enseguida si no hay) y [cierra] les devuelve
+ * el sonido de la música: con Bluetooth clásico no caben los dos a la vez.
+ */
+interface RutaMic { fun abre(listo: () -> Unit); fun cierra() }
+
+/** Sin audífonos: el micrófono del teléfono, que siempre está listo. */
+object SinRuta : RutaMic { override fun abre(listo: () -> Unit) = listo(); override fun cierra() {} }
+
+/**
  * Un turno de manos libres: palabra -> tono -> escuchar -> hub -> hablar -> volver a esperar.
  * Sin dependencias de Android para poder probarla en la JVM. Cada callback lleva la "generación"
  * en que nació: si se apagó o reinició el modo coche, sus resultados tardíos se descartan.
@@ -31,6 +40,7 @@ class CarSession(
     private val speaker: Speaker,
     private val focus: AudioFocusPort,
     private val cue: Cue,
+    private val ruta: RutaMic = SinRuta,
     private val onState: (CarState) -> Unit,
 ) {
     var state: CarState = CarState.STOPPED
@@ -74,6 +84,12 @@ class CarSession(
         focus.release()
         set(CarState.STOPPED)
     }
+
+    /** 0.33: se presionó el botón de encendido o el de los audífonos. */
+    fun press() { TODO() }
+
+    /** 0.33: se desconectaron los audífonos. */
+    fun sinAudifonos() { TODO() }
 
     private fun onWakeFor(g: Int): () -> Unit = { onWake(g) }
 
