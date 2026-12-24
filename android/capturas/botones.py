@@ -15,6 +15,7 @@ def corre(T):
     oyendo = lambda: "isForeground=true" in servicio()
     bloqueado = lambda: re.search(r"\bshowing=true", sh("dumpsys window policy")) is not None
     enfrente = lambda: sh("dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity:'").strip()
+    es_voz = lambda x: "CarActivity" in x or "BotonAudifonos" in x   # Android la nombra como la puerta por la que entró
     dice = lambda: re.findall(r"android\.text=\S+ \((.*?)\)", sh(f"dumpsys notification --noredact | grep -A60 'pkg={T.paq}'"))[:1]
 
     def hasta(f, seg):
@@ -30,7 +31,7 @@ def corre(T):
 
     def una(que, manda, n):
         sh("logcat -c"); manda()
-        revisa(f"{que}: abre encima del bloqueo", hasta(lambda: "CarActivity" in enfrente(), 12), enfrente())
+        revisa(f"{que}: abre encima del bloqueo", hasta(lambda: es_voz(enfrente()), 12), enfrente())
         revisa(f"{que}: enciende la pantalla", "mWakefulness=Awake" in sh("dumpsys power | grep mWakefulness="))
         revisa(f"{que}: Android le presta el micrófono", hasta(oyendo, 8), servicio()[:600] + "\n".join(l for l in sh("logcat -d").splitlines() if "aurora" in l.lower())[-900:])
         foto(n)
@@ -45,7 +46,7 @@ def corre(T):
             return "ServiceRecord" not in servicio()
         ok = hasta(apagada, 90); print("   pasó por:", visto)
         revisa(f"{que}: al terminar se apaga sola", ok, "\n".join(l for l in sh("logcat -d").splitlines() if re.search(r"SpeechRec|RecognitionS|TextToSpeech|aurora", l))[-900:]); time.sleep(1.5)
-        revisa(f"{que}: y no deja nada abierto encima del bloqueo", "CarActivity" not in enfrente() and bloqueado(), enfrente())
+        revisa(f"{que}: y no deja nada abierto encima del bloqueo", not es_voz(enfrente()) and bloqueado(), enfrente())
         if not ok: sh(f"am startservice -a com.aurora.CAR_STOP {T.paq}/.CarVoiceService"); time.sleep(2)   # forzar el cierre le quitaría el puesto de asistente
 
     print("quién atiende el botón de los audífonos:", re.findall(r"packageName=(\S+)", sh("cmd package query-activities -a android.intent.action.VOICE_COMMAND -c android.intent.category.DEFAULT")))

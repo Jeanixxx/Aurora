@@ -98,19 +98,26 @@ class AuroraEars(private val ctx: Context) {
         val r = Recognizers.other(ctx)?.takeIf { Recognizers.systemIsAurora(ctx) }
             ?.let { SpeechRecognizer.createSpeechRecognizer(ctx, it) } ?: SpeechRecognizer.createSpeechRecognizer(ctx)
         rec = r
+        // 0.33: Google casi siempre avisa cuando terminas o si no te oyó. Si no lo hace, aquí se corta: con el teléfono en la bolsa nadie
+        // vería que el micrófono se quedó abierto. Cuentan las palabras y no el ruido, que sigue llegando aunque nadie hable.
+        var oido: String? = null
+        val corta = Runnable { if (g == gen) { cancel(); c.onText(oido) } }
+        val hasta = { ms: Long -> main.removeCallbacks(corta); main.postDelayed(corta, ms); Unit }
+        hasta(SIN_PALABRAS)
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { if (oido == null) hasta(2 * SIN_PALABRAS) }
             override fun onRmsChanged(rmsdB: Float) { if (g == gen) c.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { if (g == gen) c.onLevel(0f) }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(partialResults: Bundle?) {
                 val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (g == gen && !t.isNullOrBlank()) c.onPartial(t)
+                if (g == gen && !t.isNullOrBlank()) { oido = t; hasta(SIN_PALABRAS); c.onPartial(t) }
             }
 
             override fun onError(error: Int) {
+                main.removeCallbacks(corta)
                 if (g != gen) return
                 val languageMissing = error == 12 || error == 13
                 val networkFailure = error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
@@ -127,6 +134,7 @@ class AuroraEars(private val ctx: Context) {
             }
 
             override fun onResults(results: Bundle?) {
+                main.removeCallbacks(corta)
                 if (g == gen) c.onText(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
             }
         })
@@ -144,6 +152,7 @@ class AuroraEars(private val ctx: Context) {
 
     companion object {
         private const val PREFS = "aurora"
+        private const val SIN_PALABRAS = 15_000L
 
         /** 0.29: qué oído usar (panel, «Oído sin internet»). */
         fun mode(ctx: Context): EarMode = EarRoute.parse(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ear_mode", null))
