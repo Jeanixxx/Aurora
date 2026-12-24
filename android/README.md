@@ -66,6 +66,8 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `QuickStart.kt` (0.29): atajos al mantener el ícono (Háblale, Escríbele, Compras).
 - `CarVoiceService.kt` (servicio en primer plano), `CarSession.kt` (máquina de turnos, probada con miles de secuencias al azar),
   `CarAdapters.kt` (las piezas reales: hub, voz, foco de audio, Picovoice), `CarActivity.kt` (la pantalla), `CarScreen.kt` (qué dice).
+- `Audifonos.kt` (qué audífonos usar y qué dice el panel, sin Android) y `RutaAudifonos.kt` (abre y cierra su micrófono). Los botones entran
+  por `CarActivity` (0.33).
 - `VoskWake.kt` y `WakeText.kt`: detector de la palabra «Aurora». `AuroraAssistant.kt`: para aparecer como asistente de Android.
   `AuroraTile.kt`: botón en ajustes rápidos.
 

@@ -69,20 +69,32 @@ class PorcupineWake(private val ctx: Context, private val onProblem: (String) ->
     }
 }
 
-/** El modo coche escucha con el mismo oído que la pantalla. */
+/**
+ * El modo coche escucha con el mismo oído que la pantalla.
+ * 0.33: si el reconocimiento de voz deja de dar señales (ni nivel, ni palabras, ni error), se suelta el micrófono y se dice: con el
+ * teléfono en la bolsa nadie vería que se quedó oyendo.
+ */
 class AndroidSpeech(ctx: Context) : SpeechInput {
     private val ears = AuroraEars(ctx)
+    @Volatile private var turno = 0
 
     override fun listen(onText: (String?) -> Unit, onError: (String) -> Unit) {
+        val t = ++turno
+        val mudo = Runnable { if (t == turno) { turno++; ears.cancel(); onError("El reconocimiento de voz no contestó. Intenta otra vez.") } }
+        val vive = { main.removeCallbacks(mudo); if (t == turno) main.postDelayed(mudo, SIN_SENAL) }
+        val fin = { main.removeCallbacks(mudo) }
+        vive()
         ears.listen(object : AuroraEars.Callbacks {
-            override fun onLevel(v: Float) {}
-            override fun onPartial(t: String) {}
-            override fun onText(t: String?) = onText(t)
-            override fun onError(code: Int, message: String) = onError(message)
+            override fun onLevel(v: Float) { vive() }
+            override fun onPartial(t: String) { vive() }
+            override fun onText(t: String?) { fin(); onText(t) }
+            override fun onError(code: Int, message: String) { fin(); onError(message) }
         })
     }
 
-    override fun cancel() = ears.cancel()
+    override fun cancel() { turno++; ears.cancel() }
+
+    private companion object { const val SIN_SENAL = 20_000L }
 }
 
 /** Habla con el hub como voz y deja cada turno en la conversación que muestra la pantalla. */

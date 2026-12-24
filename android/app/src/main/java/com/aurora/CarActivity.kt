@@ -71,7 +71,7 @@ class CarActivity : Activity() {
         setContentView(raiz)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         if (b == null) llega(intent)
     }
 
@@ -85,11 +85,19 @@ class CarActivity : Activity() {
         if (!CarVoiceService.activo) desdeOtraApp = !MainActivity.recien()
     }
 
-    /** El modo coche mantiene la pantalla encendida; una conversación suelta no, para que se apague en la bolsa. */
+    /**
+     * El modo coche mantiene la pantalla encendida y esconde la barra de gestos; una conversación suelta no: así se apaga en la bolsa y
+     * Android no le pone encima su aviso de «pantalla completa».
+     */
     private fun acomoda() {
         val coche = CarVoiceService.running || (CarVoiceService.starting && !presionado)
         if (coche) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         fin.text = if (coche) "Apagar" else "Terminar"
+        @Suppress("DEPRECATION")
+        window.decorView.apply {
+            val completa = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            systemUiVisibility = if (coche) systemUiVisibility or completa else systemUiVisibility and completa.inv()
+        }
     }
 
     private fun show(s: CarState) {

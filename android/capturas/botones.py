@@ -14,7 +14,8 @@ def corre(T):
     servicio = lambda: sh(f"dumpsys activity services {T.paq}/.CarVoiceService")
     oyendo = lambda: "isForeground=true" in servicio()
     bloqueado = lambda: re.search(r"\bshowing=true", sh("dumpsys window policy")) is not None
-    enfrente = lambda: sh("dumpsys window | grep mCurrentFocus").strip()
+    enfrente = lambda: sh("dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity:'").strip()
+    dice = lambda: re.findall(r"android\.text=\S+ \((.*?)\)", sh(f"dumpsys notification --noredact | grep -A60 'pkg={T.paq}'"))[:1]
 
     def hasta(f, seg):
         fin = time.time() + seg
@@ -36,10 +37,16 @@ def corre(T):
         revisa(f"{que}: no desbloquea el teléfono", bloqueado())
 
     def acaba(que):
-        ok = hasta(lambda: "ServiceRecord" not in servicio(), 90)
-        revisa(f"{que}: al terminar se apaga sola", ok, servicio()[:600]); time.sleep(1.5)
+        t0, visto = time.time(), []
+
+        def apagada():   # de paso apunta por dónde va («Te escucho…», «Hablando…»)
+            d = dice()
+            if d and (not visto or visto[-1][1] != d[0]): visto.append((round(time.time() - t0), d[0]))
+            return "ServiceRecord" not in servicio()
+        ok = hasta(apagada, 90); print("   pasó por:", visto)
+        revisa(f"{que}: al terminar se apaga sola", ok, "\n".join(l for l in sh("logcat -d").splitlines() if re.search(r"SpeechRec|RecognitionS|TextToSpeech|aurora", l))[-900:]); time.sleep(1.5)
         revisa(f"{que}: y no deja nada abierto encima del bloqueo", "CarActivity" not in enfrente() and bloqueado(), enfrente())
-        if not ok: sh(f"am force-stop {T.paq}")
+        if not ok: sh(f"am startservice -a com.aurora.CAR_STOP {T.paq}/.CarVoiceService"); time.sleep(2)   # forzar el cierre le quitaría el puesto de asistente
 
     print("quién atiende el botón de los audífonos:", re.findall(r"packageName=(\S+)", sh("cmd package query-activities -a android.intent.action.VOICE_COMMAND -c android.intent.category.DEFAULT")))
     sh(f"cmd role add-role-holder android.app.role.ASSISTANT {T.paq}"); time.sleep(2)
