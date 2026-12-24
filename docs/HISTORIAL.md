@@ -409,3 +409,7 @@ Jean quiere hablarle en bici, con el teléfono bloqueado en la bolsa y sus FreeB
 - **Panel:** fila «Botón de los audífonos», que dice quién lo atiende hoy; tocarla hace lo mismo que el botón.
 - **Sin comprobar en un teléfono de verdad:** que el reconocimiento de Google use el micrófono de los FreeBuds, y que Motorola deje llamar al
   asistente con la pantalla apagada. El teléfono virtual (`capturas/botones.py`) solo prueba lo demás, bloqueado con PIN.
+
+## Actualizador: solo baja lo que usa la PC (23 dic 2026)
+`git pull` traía todas las ramas, y la de capturas de pantalla pesa 850 MB: la conexión de la PC de Jean se cortaba a la mitad. Ahora
+`actualizar.ps1` baja solo su rama (`main`) y, si la conexión falla, lo intenta tres veces.

@@ -48,7 +48,13 @@ if ($rama -ne "main") {
         Aviso "La rama $rama tiene cambios que main no tiene; me quedo en $rama. Mándale este mensaje a Claude."
     }
 }
-git pull --ff-only
+# solo la rama que usa esta PC: bajar las demás traía cientos de MB de capturas de pantalla y la conexión se cortaba
+$rama = git rev-parse --abbrev-ref HEAD
+for ($i = 1; $i -le 3; $i++) {
+    git pull --ff-only --no-tags origin $rama
+    if ($LASTEXITCODE -eq 0) { break }
+    if ($i -lt 3) { Aviso "No se pudo bajar; lo intento otra vez."; Start-Sleep -Seconds 3 }
+}
 if ($LASTEXITCODE -ne 0) { throw "git pull falló. Copia el mensaje de arriba y mándaselo a Claude." }
 $despues = git rev-parse HEAD
 if ($antes -eq $despues) { Bien "Ya tenías la última versión." } else { Bien "Actualizado: $(git log -1 --format=%s)" }
