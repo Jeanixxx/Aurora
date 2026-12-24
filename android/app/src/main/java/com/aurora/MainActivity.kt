@@ -41,6 +41,9 @@ class MainActivity : Activity() {
 
         /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
         @Volatile var visible = false
+        private var salio = -10_000L
+        /** 0.33: ¿Aurora está a la vista, o lo estaba hace un instante (otra pantalla se le acaba de poner encima)? */
+        fun recien() = visible || android.os.SystemClock.elapsedRealtime() - salio < 1500
 
         private const val ORIGEN = "https://appassets.androidplatform.net/interfaz/"
         private const val WEBVIEW_MINIMO = 111   // la interfaz usa funciones de 2023 en adelante
@@ -326,6 +329,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         visible = false
+        salio = android.os.SystemClock.elapsedRealtime()
         if (::web.isInitialized) {
             AgendaStore.sendDelayed()   // lo que esperaba su «Deshacer» se manda ya
             hoy.pausa()

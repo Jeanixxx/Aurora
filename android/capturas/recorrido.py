@@ -5,6 +5,7 @@ Deja las capturas, resultado.txt (cuántas bien y cuáles mal) y registro.txt. S
 """
 import json, os, shutil, subprocess, sys, time, urllib.request
 
+import botones
 from telefono import Telefono
 
 APK, SALIDA = sys.argv[1], os.path.abspath(sys.argv[2])
@@ -116,4 +117,5 @@ toca('#nav [data-a="go:tu"]', 1.6); toca('[data-a="tema:dia"]', 2); foto("19-dia
 toca('#nav [data-a="go:hoy"]', 1.2); T.regresa(2); revisa("regresar en Hoy sale de la app", not T.alfrente()); T.abre(); time.sleep(3); foto("21-de-vuelta"); T.memoria("al final")
 # la entrada no se repite aquí: dibujarla sin tarjeta gráfica tira al emulador (la retrata pruebas-interfaz/capturas.py)
 
+botones.corre(T)   # 0.33
 T.rehace(); T.fin(); apaga(); sys.exit(T.resumen())

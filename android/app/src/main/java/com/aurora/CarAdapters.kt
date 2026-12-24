@@ -159,21 +159,30 @@ object Briefing {
     }
 }
 
-/** El modo coche habla con la misma voz que el resto de la app. */
-class TtsSpeaker(ctx: Context) : Speaker {
+/** El modo coche habla con la misma voz que el resto de la app. [falta]: cuánto tardan los audífonos en volver a sonar bien (0.33). */
+class TtsSpeaker(ctx: Context, private val falta: () -> Long = { 0L }) : Speaker {
+    @Volatile private var turno = 0
     init { AuroraVoice.init(ctx) }
-    override fun say(text: String, done: () -> Unit) = AuroraVoice.say(text, done)
-    override fun stop() = AuroraVoice.stop()
+    override fun say(text: String, done: () -> Unit) {
+        val ms = falta()
+        if (ms <= 0) { AuroraVoice.say(text, done); return }
+        val t = ++turno
+        main.postDelayed({ if (t == turno) AuroraVoice.say(text, done) }, ms)
+    }
+    override fun stop() { turno++; AuroraVoice.stop() }
 }
 
-/** Foco de audio "suave": Spotify baja el volumen mientras Aurora escucha o habla, y lo recupera al soltarlo. */
-class FocusAdapter(ctx: Context) : AudioFocusPort {
+/**
+ * Foco de audio "suave": Spotify baja el volumen mientras Aurora escucha o habla, y lo recupera al soltarlo.
+ * 0.33: con [pausa], Spotify se detiene y sigue al terminar: el micrófono de los audífonos ocupa el lugar de la música.
+ */
+class FocusAdapter(ctx: Context, private val pausa: () -> Boolean = { false }) : AudioFocusPort {
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var req: AudioFocusRequest? = null
 
     override fun acquire() {
         if (req != null) return
-        val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        val r = AudioFocusRequest.Builder(if (pausa()) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -191,10 +200,11 @@ class FocusAdapter(ctx: Context) : AudioFocusPort {
     }
 }
 
-class ToneCue : Cue {
+/** [enLlamada]: con el micrófono de los audífonos abierto, el tono va por el canal de la llamada o no se oye (0.33). */
+class ToneCue(private val enLlamada: () -> Boolean = { false }) : Cue {
     override fun beep() {
         runCatching {
-            val g = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            val g = ToneGenerator(if (enLlamada()) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC, 70)
             g.startTone(ToneGenerator.TONE_PROP_ACK, 150)
             main.postDelayed({ g.release() }, 400)
         }

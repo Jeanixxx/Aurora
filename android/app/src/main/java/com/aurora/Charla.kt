@@ -32,7 +32,7 @@ class Charla(private val act: MainActivity) {
             act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERMISO_HABLAR)
             return "permiso"
         }
-        if (CarVoiceService.running) return "El modo coche está usando el micrófono"
+        if (CarVoiceService.activo) return if (CarVoiceService.running) "El modo coche está usando el micrófono" else "Ya te estoy escuchando"
         AuroraVoice.stop()   // no escucharse a sí misma
         oyendo = true
         ears.listen(object : AuroraEars.Callbacks {

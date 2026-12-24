@@ -17,7 +17,7 @@ Default branch); mientras tanto, clona con `git clone -b main` o haz `git fetch 
 ## Versiones
 - Hub: `hub/aurora/__init__.py` (`__version__`). `hub/pyproject.toml` la toma de ahí.
 - App: `android/app/build.gradle.kts`, `versionName` y `versionCode` (el código sube de 1 en 1; Android no instala uno menor).
-- Hub y app llevan números propios (hoy hub 0.32.1, app 0.32.0). Cuando la app usa una ruta nueva, la costumbre es dejarle
+- Hub y app llevan números propios (hoy hub 0.32.1, app 0.33.0). Cuando la app usa una ruta nueva, la costumbre es dejarle
   un respaldo para un hub más viejo (por ejemplo, `/utterance/stream` cae a `/utterance` si recibe 404).
 - Al cambiar de versión, actualiza el encabezado de `docs/ARCHITECTURE.md` y agrega una sección al final de `docs/HISTORIAL.md`.
 

@@ -396,3 +396,16 @@ Jean tuvo que decir «sí» cinco veces para que Aurora anotara algo en Filament
   con los mismos números y nombre, y un «no» lo borra. Si el teléfono no confirmó, no se guarda, para no anotar dos veces.
 - **Preguntaba de más.** Una idea o un recordatorio de Filament Studio se anotan sin preguntar (`app_links.DIRECTAS`), salvo que en ese turno
   Aurora haya leído algo de fuera. En Ábaco la categoría la elige Claude y solo se pregunta la cuenta.
+
+## App 0.33.0: hablar con un botón y por los audífonos (23 dic 2026)
+Jean quiere hablarle en bici, con el teléfono bloqueado en la bolsa y sus FreeBuds puestos. Primera de las cuatro entregas de «Aurora autónoma».
+- **Dos botones.** Mantener presionado el de los audífonos (`.BotonAudifonos`, orden `VOICE_COMMAND` de Android) o el de encendido con el
+  teléfono bloqueado abre `CarActivity` encima del bloqueo, escucha sin decir «Aurora», contesta y se cierra (`CarSession.press`). Con el modo
+  coche encendido, el botón solo ahorra la palabra; si está hablando, la interrumpe. El teléfono no se desbloquea.
+- **Oye por los audífonos** (`RutaAudifonos`, Android 12 o más): abre su micrófono como en una llamada, espera a que esté listo, da el tono y
+  escucha; antes de contestar lo cierra para que la voz suene bien. La música se pausa y luego sigue. Si los audífonos no contestan en
+  2.5 s, oye con el teléfono. Si se desconectan, calla y cancela: no sigue por la bocina.
+- **En la bolsa:** no se duerme a media respuesta y el sensor de cercanía apaga la pantalla, como en una llamada.
+- **Panel:** fila «Botón de los audífonos», que dice quién lo atiende hoy; tocarla hace lo mismo que el botón.
+- **Sin comprobar en un teléfono de verdad:** que el reconocimiento de Google use el micrófono de los FreeBuds, y que Motorola deje llamar al
+  asistente con la pantalla apagada. El teléfono virtual (`capturas/botones.py`) solo prueba lo demás, bloqueado con PIN.

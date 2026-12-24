@@ -66,12 +66,14 @@ class CarSessionFuzzTest {
             }
         }
 
-        /** Entrega todo lo que el mundo aún debe (cierre del hub y fin de cada frase) sin nuevos eventos del usuario. */
+        /** Entrega todo lo que el mundo aún debe (micrófono listo, cierre del hub y fin de cada frase) sin nuevos eventos del usuario. */
         fun drain() {
-            ruta?.invoke()
             repeat(200) {
+                val abre = ruta; ruta = null; abre?.invoke()   // el micrófono de los audífonos siempre termina por abrir (RutaAudifonos)
                 done?.let { d -> done = null; d("Respuesta.", false) }
-                sayDone.removeFirstOrNull()?.invoke() ?: return
+                val fin = sayDone.removeFirstOrNull()
+                if (fin == null && abre == null) return
+                fin?.invoke()
             }
         }
     }

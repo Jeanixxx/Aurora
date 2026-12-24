@@ -21,7 +21,10 @@ import android.speech.SpeechRecognizer
  */
 
 /** El servicio que Android exige para aparecer en la lista de asistentes. No escucha nada por su cuenta. */
-class AuroraAssistService : VoiceInteractionService()
+class AuroraAssistService : VoiceInteractionService() {
+    /** 0.33: el gesto del asistente con el teléfono bloqueado. */
+    override fun onLaunchVoiceAssistFromKeyguard() { startActivity(CarActivity.conBoton(this)) }
+}
 
 class AuroraAssistSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = AuroraAssistSession(this)
@@ -35,7 +38,8 @@ class AuroraAssistSession(ctx: Context) : VoiceInteractionSession(ctx) {
         super.onShow(args, showFlags)
         opened = false
         // si Android no manda la pantalla (no activaste «usar texto de la pantalla»), se abre igual tras un instante
-        val wantsAssist = showFlags and SHOW_WITH_ASSIST != 0
+        val locked = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        val wantsAssist = showFlags and SHOW_WITH_ASSIST != 0 && !locked
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ open(null) }, if (wantsAssist) 900L else 0L)
     }
 
@@ -47,6 +51,12 @@ class AuroraAssistSession(ctx: Context) : VoiceInteractionSession(ctx) {
     private fun open(screen: String?) {
         if (opened) return
         opened = true
+        // 0.33: bloqueado, la app no se puede ver; se abre la pantalla de voz, que va encima del bloqueo y escucha enseguida
+        if (context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
+            runCatching { context.startActivity(CarActivity.conBoton(context)) }
+            hide()
+            return
+        }
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_ASSIST, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

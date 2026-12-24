@@ -14,6 +14,6 @@ class AuroraApp : Application() {
     // (la siguiente frase sin internet lo vuelve a cargar en 1 o 2 segundos)
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !CarVoiceService.running) OwnEar.release()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && !CarVoiceService.activo) OwnEar.release()
     }
 }

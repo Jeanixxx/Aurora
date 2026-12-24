@@ -61,6 +61,7 @@ class Conexiones(private val act: MainActivity) {
         })
         fila("encima", "Abrir apps con la pantalla apagada", { abre(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.packageName))) })
         fila("boton", "Botón de encendido", { abre(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)) })
+        fila("audifonos", "Botón de los audífonos", { pruebaAudifonos() })
         fila("rapidos", "Botón en ajustes rápidos", { ajustesRapidos() })
         fila("abaco", "Ábaco (finanzas)", { act.packageManager.getLaunchIntentForPackage("mx.abaco.app")?.let { abre(it) } })
         fila("eureka", "Eureka (ideas)", { copiaHuella() })
@@ -192,6 +193,7 @@ class Conexiones(private val act: MainActivity) {
         pon("mic", if (mic) "on" else "warn", if (mic) "Te escucha cuando le hablas" else "Falta el permiso", if (mic) null else "Permitir")
         val asistente = listOf("assistant", "voice_interaction_service").any { Settings.Secure.getString(act.contentResolver, it)?.startsWith(act.packageName + "/") == true }
         pon("boton", if (asistente) "on" else "wait", if (asistente) "Mantén el botón de encendido para llamarla" else "Elige a Aurora como asistente digital")
+        RutaAudifonos.estado(act).let { (t, d) -> pon("audifonos", t, d) }
         if (filas["rapidos"]?.s != "on") pon("rapidos", "wait", "Abre Aurora escuchando desde el panel de arriba")
         val encima = Settings.canDrawOverlays(act)
         pon("encima", if (encima) "on" else "warn", if (encima) "Puede abrir Maps o Spotify con la pantalla apagada" else "Falta «Mostrar sobre otras apps»")
@@ -270,6 +272,13 @@ class Conexiones(private val act: MainActivity) {
     private fun tono(t: TimbreElige.Tono) = when (t) { TimbreElige.Tono.ON -> "on"; TimbreElige.Tono.WARN -> "warn"; TimbreElige.Tono.OFF -> "off" }
     private fun ntfy() { val (t, d) = Timbre.estado(act); pon("timbre", tono(t), d) }
     private fun estadoShizuku() { val (t, d) = AjustesTelefono.texto(ShizukuPuente.estado(act)); pon("shizuku", if (tono(t) == "on") "on" else "warn", d) }
+
+    /** 0.33: hace lo mismo que el botón de los audífonos: Aurora escucha, o Android pregunta a quién darle el botón. Si es de otra app, se le quita ahí. */
+    private fun pruebaAudifonos() {
+        val quien = RutaAudifonos.quienAtiende(act)
+        if (Audifonos.dueno(quien, act.packageName) == Audifonos.Dueno.OTRA) abre(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$quien")))
+        else abre(RutaAudifonos.orden())
+    }
 
     /** Solo lee si Ábaco comparte su copia, no los datos. */
     private fun abaco() {

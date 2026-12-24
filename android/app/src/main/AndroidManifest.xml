@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- vibraciones con significado (escuchar, responder, preguntar, avisar) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 0.33: oír por el micrófono de los audífonos y no dormirse a media respuesta con el teléfono en la bolsa -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 0.25: Live Updates de Android 16 (modo coche y recordatorio a punto de sonar); no se pide al usuario -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
@@ -38,6 +41,8 @@
         <package android:name="com.google.android.apps.youtube.music" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <!-- 0.33: saber qué app abre hoy el botón de los audífonos -->
+        <intent><action android:name="android.intent.action.VOICE_COMMAND" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="google.navigation" /></intent>
@@ -97,6 +102,21 @@
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:screenOrientation="unspecified" />
+        <!-- 0.33: el botón de los audífonos (mantener presionado). Es otra puerta a la misma pantalla: la abre el Bluetooth del teléfono -->
+        <activity-alias
+            android:name=".BotonAudifonos"
+            android:exported="true"
+            android:label="Aurora"
+            android:targetActivity=".CarActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.speech.action.VOICE_SEARCH_HANDS_FREE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".CarVoiceService"
