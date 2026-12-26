@@ -106,7 +106,10 @@ for ($i = 0; $i -lt 20 -and -not $listo; $i++) {
 }
 if ($listo) { Bien "El hub está encendido." } else { Aviso "El hub no respondió en 20 s. Mira la ventana del hub (o el archivo hub\hub.log) y mándale el error a Claude." }
 
-if ($SinTelefono) { Write-Host ""; Bien "Listo (solo hub)."; return }
+if ($SinTelefono) {
+    if (-not $listo) { exit 1 }   # 0.32.3: hub\auto-actualizar.ps1 necesita saber si quedó encendido
+    Write-Host ""; Bien "Listo (solo hub)."; return
+}
 
 # ---------------------------------------------------------------- 4. APKs
 $descargas = Join-Path $env:USERPROFILE "Downloads"

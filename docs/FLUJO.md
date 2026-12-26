@@ -17,7 +17,7 @@ Default branch); mientras tanto, clona con `git clone -b main` o haz `git fetch 
 ## Versiones
 - Hub: `hub/aurora/__init__.py` (`__version__`). `hub/pyproject.toml` la toma de ahí.
 - App: `android/app/build.gradle.kts`, `versionName` y `versionCode` (el código sube de 1 en 1; Android no instala uno menor).
-- Hub y app llevan números propios (hoy hub 0.32.2, app 0.33.1). Cuando la app usa una ruta nueva, la costumbre es dejarle
+- Hub y app llevan números propios (hoy hub 0.32.3, app 0.33.1). Cuando la app usa una ruta nueva, la costumbre es dejarle
   un respaldo para un hub más viejo (por ejemplo, `/utterance/stream` cae a `/utterance` si recibe 404).
 - Al cambiar de versión, actualiza el encabezado de `docs/ARCHITECTURE.md` y agrega una sección al final de `docs/HISTORIAL.md`.
 
@@ -37,6 +37,9 @@ Default branch); mientras tanto, clona con `git clone -b main` o haz `git fetch 
 ## Lo que Jean hace en su lado
 - En la PC, desde la carpeta Aurora: `.\actualizar.ps1` (baja el código, reinicia el hub, baja los APK de Aurora y JeanLauncher y los
   instala si el teléfono está conectado con `adb`; `-ConAbaco`, `-ConEureka <enlace>`, `-SinLauncher`, `-SinTelefono`). Nunca desinstala nada.
+- Una sola vez, desde `hub/`: `.\install-actualizaciones.ps1`. Desde ahí la PC revisa `main` cada 10 minutos y, si la carpeta `hub/` cambió y
+  GitHub ya la probó («Hub tests» en verde), corre `actualizar.ps1 -SinTelefono`. **Ojo: con eso encendido, lo que subas a `main` en `hub/`
+  llega a su PC sin que nadie lo revise antes.** El resultado queda en `hub\actualizacion-estado.log`. `-Remove` lo apaga.
 - La huella de Eureka: desde 0.27.1 el APK lleva la del certificado con que se publican las APK de Eureka
   (`android/app/build.gradle.kts`, `eurekaPublicada`). La variable `EUREKA_SHA256` de GitHub, si existe, manda sobre ella
   (por ejemplo, si Eureka cambia de llave).

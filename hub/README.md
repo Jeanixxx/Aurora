@@ -6,6 +6,7 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 - Versión: `aurora/__init__.py` (`__version__`). `pyproject.toml` la lee de ahí.
 - Arranque: `python -m aurora.main` (en Windows, `.\start-hub.ps1`, que lo reinicia si se cae). Claves en `hub/.env`
   (plantilla: `.env.example`, nunca se sube).
+- Que la PC instale sola las versiones nuevas: `.\install-actualizaciones.ps1` (tarea «Aurora Actualizaciones», corre `auto-actualizar.ps1`).
 - Pruebas: `pip install -r requirements.lock pytest pyflakes`, luego `python -m pyflakes aurora tests` y `python -m pytest -q`.
   Es lo mismo que corre GitHub (`.github/workflows/hub.yml`).
 - Rutas HTTP y reglas generales: `docs/ARCHITECTURE.md`.

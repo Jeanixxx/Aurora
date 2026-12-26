@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin; desde 0.32 la pantalla es HTML, CSS y JavaScript dentro de la app) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.32.2, app 0.33.1 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.32.3, app 0.33.1 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -24,7 +24,7 @@ Versiones actuales en `main`: hub 0.32.2, app 0.33.1 (fíjate en `hub/aurora/__i
 | Ver la interfaz sin teléfono | `docs/capturas.md` |
 | Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio y JeanLauncher), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Eureka) |
 | Índice de toda la documentación | `docs/README.md` |
-| Actualizar en la PC de Jean | `actualizar.ps1` (raíz), `hub/start-hub.ps1`, `hub/install-autostart.ps1` |
+| Actualizar en la PC de Jean | `actualizar.ps1` (raíz), `hub/start-hub.ps1`, `hub/install-autostart.ps1`; que se actualice sola: `hub/install-actualizaciones.ps1` |
 | Integración continua | `.github/workflows/hub.yml`, `.github/workflows/android.yml` |
 
 ## Comandos

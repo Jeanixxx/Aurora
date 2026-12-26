@@ -42,6 +42,8 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
   Pagos, gastos y mover o entregar pedidos piden uno; ideas y recordatorios del taller, ninguno.
 - JeanLauncher (25 dic 2026, «Asegura también una compatibilidad con Jean Environment y Aurora»): Aurora cambia la pantalla de inicio sin
   preguntar, porque se ve al momento y se deshace igual. `actualizar.ps1` actualiza los dos juntos («junto a ella actualiza el launcher»).
+- El hub se actualiza solo (25 dic 2026, «para que tú actualices por completo el hub cada que se requiera»): la PC instala lo que llegue a
+  `main` si GitHub ya lo probó. Lo enciende Jean en su PC, y él lo puede apagar.
 - Botones y audífonos (23 dic 2026): el teléfono es «solo de agente», así que Aurora contesta con él bloqueado. Quien tenga el teléfono o los
   audífonos en la mano puede preguntarle; enviar, llamar y mover dinero siguen pidiendo un sí.
 

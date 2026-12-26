@@ -423,3 +423,14 @@ JeanLauncher, la pantalla de inicio de Jean, ya cumplía el contrato de `docs/ap
 - **Los dos juntos:** `actualizar.ps1` instala también JeanLauncher. Su repositorio es privado, así que lo baja con git (rama «apk») y la
   sesión de GitHub de la PC. `-SinLauncher` lo salta.
 - **Probado:** en un teléfono virtual, el código de `AppLinks` contra JeanLauncher, con llaves de prueba. Sin probar en el teléfono de Jean.
+
+## Hub 0.32.3: la PC se actualiza sola (25 dic 2026)
+Cada versión del hub esperaba a que Jean corriera `actualizar.ps1` en la PC. Una sesión en la nube puede leer su carpeta, pero no escribir en
+una terminal de su PC, así que ahora es la PC la que revisa.
+- **Cómo:** `hub/install-actualizaciones.ps1` crea la tarea «Aurora Actualizaciones», que corre `hub/auto-actualizar.ps1` al iniciar sesión.
+  Cada 10 minutos compara la carpeta `hub/` de `main` con la instalada; un cambio solo de la app no reinicia nada.
+- **Frenos:** espera a que «Hub tests» esté en verde; si la instalación falla tres veces, se detiene hasta que haya otra versión; no pisa
+  archivos cambiados en la PC; nunca lee `hub/.env`. Si una versión rompe el hub, la siguiente lo repara sin tocar la PC.
+- **`actualizar.ps1 -SinTelefono`** termina con error si el hub no respondió.
+- **Probado:** en Windows de GitHub (PowerShell 5.1, con permisos de administrador) con el hub de verdad: primera instalación desde 0.32.1,
+  versión sin probar, versión rota y su arreglo, sin conexión, archivo tocado y quitarlo. Sin probar en la PC de Jean.

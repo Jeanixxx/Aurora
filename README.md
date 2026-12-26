@@ -8,6 +8,7 @@ El mapa técnico está en `docs/ARCHITECTURE.md` y lo que trajo cada versión en
 ## Actualizar todo (un comando)
 En PowerShell, desde la carpeta `Aurora`: `.\actualizar.ps1` baja la última versión, reinicia el hub y descarga el APK
 (lo instala solo si el teléfono está conectado con `adb`). `-ConAbaco` también actualiza Ábaco; `-SinTelefono` solo el hub.
+Para que el hub se actualice solo: `.\hub\install-actualizaciones.ps1` una vez (`-Remove` lo apaga).
 El APK más reciente siempre está en https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk (ábrelo en el teléfono).
 
 ## Arrancar el hub (más fácil)
