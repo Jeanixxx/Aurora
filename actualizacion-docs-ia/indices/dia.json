@@ -1,0 +1,289 @@
+[
+  {
+    "file": "dia\/chat-inicio.png",
+    "title": "Chat al abrir, sin mensajes (la esfera grande y los atajos)",
+    "group": "Chat",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/chat-pensando.png",
+    "title": "Chat esperando la respuesta («Pensando»)",
+    "group": "Chat",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/chat-conversacion.png",
+    "title": "Chat con conversación; Aurora pregunta sí o no (botones Sí, Cambiar, No)",
+    "group": "Chat",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/chat-escuchando.png",
+    "title": "Chat escuchando por el micrófono (barras de voz)",
+    "group": "Chat",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/conexiones.png",
+    "title": "Panel de conexiones y ajustes (chip de arriba a la derecha)",
+    "group": "Ajustes",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/conexiones-completa.png",
+    "title": "Panel de conexiones completo",
+    "group": "Ajustes",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/coche-apagado.png",
+    "title": "Modo coche apagado",
+    "group": "Modo coche",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/coche-encendido.png",
+    "title": "Modo coche encendido (escuchando «Aurora»)",
+    "group": "Modo coche",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoy.png",
+    "title": "Hoy",
+    "group": "Hoy",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoy-completa.png",
+    "title": "Hoy, la página entera",
+    "group": "Hoy",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-calendario-dia.png",
+    "title": "Agenda › Calendario, vista Día (hoy)",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-calendario-dia-completa.png",
+    "title": "Agenda › Calendario Día, completo",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-calendario-semana.png",
+    "title": "Agenda › Calendario, vista Semana",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-calendario-mes.png",
+    "title": "Agenda › Calendario, vista Mes",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-calendario-mes-completa.png",
+    "title": "Agenda › Calendario Mes, completo",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-recordatorios.png",
+    "title": "Agenda › Recordatorios",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-recordatorios-completa.png",
+    "title": "Agenda › Recordatorios, completo",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-pendientes-lista.png",
+    "title": "Agenda › Pendientes, lista",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-pendientes-lista-completa.png",
+    "title": "Agenda › Pendientes, lista completa",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-pendientes-tablero.png",
+    "title": "Agenda › Pendientes, tablero (Por hacer, En curso, Hecho)",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-compras.png",
+    "title": "Agenda › Compras (por pasillo, lo de siempre y el carrito)",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-compras-completa.png",
+    "title": "Agenda › Compras, completa",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/agenda-notas.png",
+    "title": "Agenda › Notas",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-notas-completa.png",
+    "title": "Agenda › Notas, completo",
+    "group": "Agenda",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/hoja-nuevo-recordatorio.png",
+    "title": "Hoja «Nuevo recordatorio» (botón +)",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoja-nuevo-pendiente.png",
+    "title": "Hoja «Nuevo pendiente»",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoja-nueva-nota.png",
+    "title": "Hoja «Nueva nota»",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoja-agregar-compra.png",
+    "title": "Hoja «Agregar a compras» (botón + en Compras)",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoja-nota.png",
+    "title": "Una nota abierta",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-recordatorio-acciones.png",
+    "title": "Recordatorio tocado: sus acciones",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-pendiente-acciones.png",
+    "title": "Pendiente tocado: sus acciones",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoja-mover-a.png",
+    "title": "Hoja «Mover a…» (tocar algo del calendario)",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/tarjeta-detalle.png",
+    "title": "Tarjeta de detalle (mantener algo del calendario)",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/aviso-deshacer.png",
+    "title": "Aviso con «Deshacer»",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/pregunta-borrar.png",
+    "title": "Pregunta de confirmación (borrar)",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/aviso-corto.png",
+    "title": "Aviso corto",
+    "group": "Hojas, tarjetas y avisos",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/lo-que-se-de-ti.png",
+    "title": "Lo que sé de ti",
+    "group": "Lo que sé de ti",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/lo-que-se-de-ti-completa.png",
+    "title": "Lo que sé de ti, completo",
+    "group": "Lo que sé de ti",
+    "theme": "dia",
+    "kind": "completa"
+  },
+  {
+    "file": "dia\/chat-sin-conexion.png",
+    "title": "Chat cuando no llega al hub",
+    "group": "Sin conexión",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/agenda-sin-conexion.png",
+    "title": "Agenda sin conexión (usa la copia del teléfono)",
+    "group": "Sin conexión",
+    "theme": "dia",
+    "kind": "pantalla"
+  },
+  {
+    "file": "dia\/hoy-sin-conexion.png",
+    "title": "Hoy sin conexión (la última copia)",
+    "group": "Sin conexión",
+    "theme": "dia",
+    "kind": "pantalla"
+  }
+]

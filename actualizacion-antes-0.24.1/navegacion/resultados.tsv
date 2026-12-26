@@ -1,0 +1,40 @@
+escenario	paso	esperado	obtenido	scrollX	a_medias	resultado
+normal	1 izquierda	hoy	hoy	2220	false	bien
+normal	2 izquierda	agenda	agenda	3330	false	bien
+normal	3 izquierda	sabe	agenda	3330	false	FALLA
+normal	4 izquierda en la última	sabe	sabe	4440	false	bien
+normal	5 derecha	agenda	agenda	3330	false	bien
+normal	6 derecha	hoy	hoy	2220	false	bien
+normal	7 derecha	chat	chat	1110	false	bien
+normal	8 derecha	coche	coche	0	false	bien
+normal	9 izquierda	chat	chat	1110	false	bien
+cortos	1 12% lento	chat	chat	1110	false	bien
+cortos	2 30% lento	hoy	hoy	2220	false	bien
+cortos	3 30% lento de regreso	chat	chat	1110	false	bien
+cortos	4 golpe corto rápido de 4%	chat	chat	1110	false	bien
+rapidos	1 dos rápidos a la izquierda	agenda	hoy	2220	false	FALLA
+rapidos	2 tres rápidos a la derecha	coche	chat	1110	false	FALLA
+rapidos	3 cuatro rápidos a la izquierda	sabe	agenda	3330	false	FALLA
+encima	1 lento encima de la animación	agenda	hoy	2220	false	FALLA
+encima	2 toque encima de la animación	hoy	chat	1256	true	FALLA
+teclado	1 izquierda con teclado	hoy	hoy	2220	false	bien
+teclado	2 a la Agenda	agenda	agenda	3330	false	bien
+teclado	3 izquierda	sabe	sabe	4440	false	bien
+teclado	4 derecha	agenda	agenda	3330	false	bien
+teclado	5 derecha	hoy	hoy	2220	false	bien
+teclado	6 derecha al chat	chat	chat	1110	false	bien
+escribe	1 deslizar mientras Aurora escribe su respuesta	hoy	hoy	2220	false	bien
+aurora	1 Aurora abre Hoy	hoy	hoy	2220	false	bien
+aurora	2 vuelve sola al chat	chat	chat	1110	false	bien
+aurora-desliza	1 deslizar al chat mientras está abierta	chat	chat	1110	false	bien
+aurora-desliza	2 no se mueve sola después	chat	chat	1110	false	bien
+aurora-agenda	1 deslizar a la Agenda mientras está abierta	agenda	agenda	3330	false	bien
+aurora-agenda	2 no la regresa al chat	agenda	agenda	3330	false	bien
+agenda	1 a la Agenda	agenda	hoy	2220	false	FALLA
+agenda	2 fila de recordatorio, poquito (la fila se queda con el gesto)	agenda	hoy	2220	false	FALLA
+agenda	3 desde la orilla izquierda sobre una fila (cambia de ventana)	hoy	chat	1110	false	FALLA
+agenda	4 de regreso a la Agenda	agenda	hoy	2220	false	FALLA
+agenda	5 sobre los filtros, que caben en la pantalla (cambia de ventana)	sabe	agenda	3330	false	FALLA
+agenda	6 de regreso	agenda	hoy	2220	false	FALLA
+agenda	7 tablero: mueve las columnas	agenda	agenda	3330	false	bien
+agenda	8 tablero al final: el siguiente deslizamiento cambia de ventana	sabe	sabe	4440	false	bien

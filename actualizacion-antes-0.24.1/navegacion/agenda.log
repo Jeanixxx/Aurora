@@ -1,0 +1,46 @@
+--------- beginning of main
+12-20 02:42:32.657  9920  9920 I AuroraPager: ir a=1 desde=0 scrollX=0
+12-20 02:42:33.600  9920  9920 I AuroraPager: tamaño 0x0 -> 1110x2223 scrollX=0
+12-20 02:42:37.234  9920  9920 I AuroraPager: reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-20 02:42:49.263  9920  9920 I AuroraPager: gesto soltó movimientos=1 dedo=850 scrollX=1110
+12-20 02:42:49.343  9920  9920 I AuroraPager: soltar desde=1 scrollX=1110 vx=0 movido=0
+12-20 02:42:49.344  9920  9920 I AuroraPager: ir a=1 desde=1 scrollX=1110
+12-20 02:42:49.702  9920  9920 I AuroraPager: gesto soltó movimientos=3 dedo=850 scrollX=1769
+12-20 02:42:49.785  9920  9920 I AuroraPager: soltar desde=1 scrollX=1769 vx=0 movido=659
+12-20 02:42:49.785  9920  9920 I AuroraPager: ir a=2 desde=1 scrollX=1769
+12-20 02:42:50.713  9920  9920 I AuroraPager: reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-20 02:42:53.525  9920  9920 I AuroraPager: gesto soltó movimientos=0 dedo=0 scrollX=2220
+12-20 02:42:57.979  9920  9920 I AuroraPager: gesto soltó movimientos=4 dedo=-200 scrollX=2171
+12-20 02:42:58.057  9920  9920 I AuroraPager: soltar desde=2 scrollX=2171 vx=0 movido=-49
+12-20 02:42:58.057  9920  9920 I AuroraPager: ir a=2 desde=2 scrollX=2171
+12-20 02:42:59.012  9920  9920 I AuroraPager: reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-20 02:43:02.989  9920  9920 I AuroraPager: gesto soltó movimientos=7 dedo=-860 scrollX=1613
+12-20 02:43:03.073  9920  9920 I AuroraPager: soltar desde=2 scrollX=1613 vx=0 movido=-607
+12-20 02:43:03.073  9920  9920 I AuroraPager: ir a=1 desde=2 scrollX=1613
+12-20 02:43:04.000  9920  9920 I AuroraPager: reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-20 02:43:07.510  9920  9920 I AuroraPager: gesto soltó movimientos=3 dedo=850 scrollX=1300
+12-20 02:43:07.601  9920  9920 I AuroraPager: soltar desde=1 scrollX=1300 vx=0 movido=190
+12-20 02:43:07.602  9920  9920 I AuroraPager: ir a=2 desde=1 scrollX=1300
+12-20 02:43:08.612  9920  9920 I AuroraPager: reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-20 02:43:11.654  9920  9920 I AuroraPager: gesto soltó movimientos=0 dedo=0 scrollX=2220
+12-20 02:43:16.552  9920  9920 I AuroraPager: gesto soltó movimientos=6 dedo=800 scrollX=2917
+12-20 02:43:16.640  9920  9920 I AuroraPager: soltar desde=2 scrollX=2917 vx=0 movido=697
+12-20 02:43:16.640  9920  9920 I AuroraPager: ir a=3 desde=2 scrollX=2917
+12-20 02:43:16.681  9920  9920 I AuroraPager: tamaño 1110x2223 -> 1110x2267 scrollX=2917
+12-20 02:43:17.715  9920  9920 I AuroraPager: reposo index=3 scrollX=3330 w=1110 pagina=3 mitad=false
+12-20 02:43:21.216  9920  9920 I AuroraPager: gesto soltó movimientos=3 dedo=-850 scrollX=2637
+12-20 02:43:21.312  9920  9920 I AuroraPager: soltar desde=3 scrollX=2637 vx=0 movido=-693
+12-20 02:43:21.312  9920  9920 I AuroraPager: ir a=2 desde=3 scrollX=2637
+12-20 02:43:21.317  9920  9920 I AuroraPager: tamaño 1110x2267 -> 1110x2223 scrollX=2637
+12-20 02:43:22.234  9920  9920 I AuroraPager: reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-20 02:43:25.234  9920  9920 I AuroraPager: gesto soltó movimientos=0 dedo=0 scrollX=2220
+12-20 02:43:30.156  9920  9920 I AuroraPager: gesto soltó movimientos=8 dedo=700 scrollX=2801
+12-20 02:43:30.245  9920  9920 I AuroraPager: soltar desde=2 scrollX=2801 vx=0 movido=581
+12-20 02:43:30.245  9920  9920 I AuroraPager: ir a=3 desde=2 scrollX=2801
+12-20 02:43:30.303  9920  9920 I AuroraPager: tamaño 1110x2223 -> 1110x2267 scrollX=2801
+12-20 02:43:31.314  9920  9920 I AuroraPager: reposo index=3 scrollX=3330 w=1110 pagina=3 mitad=false
+12-20 02:43:34.470  9920  9920 I AuroraPager: gesto soltó movimientos=6 dedo=700 scrollX=3902
+12-20 02:43:34.588  9920  9920 I AuroraPager: soltar desde=3 scrollX=3902 vx=0 movido=572
+12-20 02:43:34.588  9920  9920 I AuroraPager: ir a=4 desde=3 scrollX=3902
+12-20 02:43:34.604  9920  9920 I AuroraPager: tamaño 1110x2267 -> 1110x2223 scrollX=3902
+12-20 02:43:35.608  9920  9920 I AuroraPager: reposo index=4 scrollX=4440 w=1110 pagina=4 mitad=false
