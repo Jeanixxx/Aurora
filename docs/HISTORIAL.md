@@ -413,3 +413,13 @@ Jean quiere hablarle en bici, con el teléfono bloqueado en la bolsa y sus FreeB
 ## Actualizador: solo baja lo que usa la PC (23 dic 2026)
 `git pull` traía todas las ramas, y la de capturas de pantalla pesa 850 MB: la conexión de la PC de Jean se cortaba a la mitad. Ahora
 `actualizar.ps1` baja solo su rama (`main`) y, si la conexión falla, lo intenta tres veces.
+
+## Hub 0.32.2 + app 0.33.1: JeanLauncher conectado (25 dic 2026)
+JeanLauncher, la pantalla de inicio de Jean, ya cumplía el contrato de `docs/apps-conectadas.md`; faltaba que Aurora lo conociera.
+- **Qué se le puede pedir:** «pon el modo de día», «pon Spotify en mi dial», «quita Mapas del dial», «detén el círculo» y «cómo está mi
+  inicio». Lo que cambia algo se hace y se dice, sin preguntar (`DIRECTAS`); si en ese turno Aurora leyó algo de fuera, pide el sí.
+- **Dónde:** `APPS` y `DIRECTAS` (`app_links.py`), una línea en `prompts.py`, `AppLinks.KNOWN` y `<queries>` en la app. La bitácora
+  dice «Cambié en JeanLauncher: …».
+- **Los dos juntos:** `actualizar.ps1` instala también JeanLauncher. Su repositorio es privado, así que lo baja con git (rama «apk») y la
+  sesión de GitHub de la PC. `-SinLauncher` lo salta.
+- **Probado:** en un teléfono virtual, el código de `AppLinks` contra JeanLauncher, con llaves de prueba. Sin probar en el teléfono de Jean.

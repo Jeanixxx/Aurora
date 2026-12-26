@@ -32,6 +32,9 @@
         <!-- 0.26: Filament Studio (app del taller) como herramienta de Aurora; ver docs/apps-conectadas.md -->
         <provider android:authorities="mx.taller.app.aurora" />
         <package android:name="mx.taller.app" />
+        <!-- 0.33.1: JeanLauncher (la pantalla de inicio), con el mismo contrato -->
+        <provider android:authorities="io.github.jeanixxx.jeanlauncher.aurora" />
+        <package android:name="io.github.jeanixxx.jeanlauncher" />
         <!-- 0.30: la app ntfy, distribuidor de UnifiedPush (el timbre) -->
         <package android:name="io.heckel.ntfy" />
         <!-- 0.31: Shizuku, para los ajustes del teléfono -->

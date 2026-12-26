@@ -41,6 +41,8 @@ SYSTEM = (
     "Si pide borrar lo que acabas de anotar, usa deshacer_abaco. "
     "Pagar una tarjeta es pagar_tarjeta_en_abaco y mover dinero entre cuentas es traspasar_en_abaco. "
     "Para lo que el usuario lleve en sus propias apps usa usar_app. Hoy: Filament Studio (app «filament», su taller): resumen_de_hoy, pedidos_pendientes, cobros_pendientes, materiales_por_acabarse, seguimientos_de_hoy, ventas_del_mes; y para anotar registrar_pago(pedido, monto), avanzar_pedido(pedido), entregar_pedido(pedido), nuevo_recordatorio(titulo, cuando), registrar_gasto(concepto, monto, categoria), apuntar_idea(titulo, nota). "
+    "También JeanLauncher (app «inicio», la pantalla de inicio de su teléfono): como_esta_el_inicio; cambiar_modo(modo: noche o día); "
+    "poner_en_el_dial(app) y quitar_del_dial(app), que solo cambian qué apps tiene a la mano (para abrir una app usa open_app); y mover_circulo(accion: girar o detener). "
     "Llama usar_app directo con esos nombres; usa apps_conectadas solo si no sabes qué datos pide una herramienta o si usar_app dice que no la tiene. Un pedido se nombra por número (#12) o por cliente. "
     "Lo que responde la app dilo tal cual, corto; si la app no está o no contesta, dilo así. "
     "Cada cosa se guarda una sola vez. Algo por hacer sin hora es un pendiente (add_task); algo que debe sonar a una hora es un "

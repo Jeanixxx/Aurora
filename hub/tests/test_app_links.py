@@ -2,7 +2,7 @@
 import json
 import threading
 
-from aurora.app_links import APPS, CATALOG_TTL, app_link_tools, confirm_question
+from aurora.app_links import APPS, CATALOG_TTL, DIRECTAS, app_link_tools, confirm_question
 from aurora.outbox import Outbox
 from aurora.reply_gate import ReplyGate
 
@@ -175,3 +175,43 @@ def test_una_plantilla_rara_no_se_usa():
     assert confirm_question("Filament Studio", "linea uno\nlinea dos {x}?", {"x": "1"}) is None
     assert confirm_question("Filament Studio", "x" * 300 + "?", {}) is None
     assert confirm_question("Filament Studio", "", {}) is None
+
+
+# ---------------------------------------------------------------- 0.32.2: JeanLauncher, la pantalla de inicio
+
+INICIO = {"tools": [
+    {"name": "como_esta_el_inicio", "description": "Cómo está la pantalla de inicio", "effect": "read", "params": {}},
+    {"name": "cambiar_modo", "description": "Modo de noche o de día", "effect": "write", "params": {"modo": "noche o día"},
+     "confirm": "¿Pongo el modo de {modo}?"},
+]}
+
+
+def inicio(cmd):
+    if cmd["type"] == "app_tools":
+        return True, json.dumps(INICIO)
+    return True, "Listo, modo de día." if cmd["tool"] == "cambiar_modo" else "Modo de noche y el círculo está girando."
+
+
+def test_cambiar_el_inicio_se_hace_y_se_dice_sin_preguntar():
+    o = Outbox()
+    phone(o, inicio)
+    out = tools(o)["usar_app"].fn(app="inicio", herramienta="cambiar_modo", datos={"modo": "día"})
+    assert out.startswith("HECHO: Listo, modo de día.")
+    run = o.pop_all()[-1]
+    assert (run["type"], run["app"], run["tool"], run["args"]) == ("app_run", "inicio", "cambiar_modo", {"modo": "día"})
+
+
+def test_si_acaba_de_leer_algo_de_fuera_cambiar_el_inicio_pide_el_si():
+    o = Outbox()
+    gate = ReplyGate(lambda c, t: None)
+    phone(o, inicio)
+    t = {t.name: t for t in app_link_tools(o, gate, wait=0.5, fuera=lambda: True)}
+    out = t["usar_app"].fn(app="inicio", herramienta="cambiar_modo", datos={"modo": "día"})
+    assert "NO hecho" in out and "¿Pongo el modo de día en JeanLauncher?" in out
+    assert "app_run" not in [c["type"] for c in o.pop_all()]
+    assert gate.answer("sí") == "sent"
+
+
+def test_todo_lo_que_se_hace_sin_preguntar_es_de_una_app_conocida():
+    assert {app for app, _ in DIRECTAS} <= set(APPS)
+    assert not any("pago" in t or "gasto" in t or "pedido" in t for _, t in DIRECTAS)   # el dinero y los pedidos siempre se preguntan

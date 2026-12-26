@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin; desde 0.32 la pantalla es HTML, CSS y JavaScript dentro de la app) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.32.0, app 0.32.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.32.2, app 0.33.1 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -22,7 +22,7 @@ Versiones actuales en `main`: hub 0.32.0, app 0.32.0 (fíjate en `hub/aurora/__i
 | Lo que Jean ya decidió (no se rediscute) | `docs/DECISIONES.md` |
 | Por qué algo es como es (versión por versión) | `docs/HISTORIAL.md` |
 | Ver la interfaz sin teléfono | `docs/capturas.md` |
-| Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Eureka) |
+| Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio y JeanLauncher), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Eureka) |
 | Índice de toda la documentación | `docs/README.md` |
 | Actualizar en la PC de Jean | `actualizar.ps1` (raíz), `hub/start-hub.ps1`, `hub/install-autostart.ps1` |
 | Integración continua | `.github/workflows/hub.yml`, `.github/workflows/android.yml` |
@@ -83,6 +83,8 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
   Confía en ella solo con su huella: la variable `EUREKA_SHA256` de GitHub o, si no está, la de las APK publicadas de Eureka (`eurekaPublicada` en `android/app/build.gradle.kts`).
 - **Filament-Studio**: app del taller de Jean (`mx.taller.app`, repo `Jeanixxx/Filament-Studio`), conectada desde hub 0.29 / app 0.28:
   Aurora consulta pedidos, cobros y pendientes y anota pagos, entregas, recordatorios, gastos e ideas tras el sí. Su lado: `docs/aurora.md` de ese repo.
+- **JeanLauncher**: la pantalla de inicio de Jean (`io.github.jeanixxx.jeanlauncher`, repo privado `Jeanixxx/JeanLauncher`), conectada desde hub 0.32.2 / app 0.33.1:
+  Aurora cambia el modo, las apps del dial y el círculo. Su círculo abre Aurora escuchando (`ACTION_ASSIST`). Su lado: `docs/aurora.md` de ese repo.
 - **Duet**: Claude Duet, el otro asistente de Jean; se pasan recados por Notion (`tunnel.py`).
 - **Modo coche**: escucha manos libres de la palabra «Aurora» (Vosk o Picovoice) en un servicio en primer plano.
 - **Oído propio** (0.29): Silero VAD + Whisper base con sherpa-onnx, dentro del teléfono (`OwnEar`). Se descarga desde el

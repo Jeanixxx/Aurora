@@ -2,13 +2,14 @@
 #   1. Baja la última versión del código (git pull).
 #   2. Cierra el hub viejo y arranca el nuevo (con la tarea automática si la instalaste; si no, en otra ventana).
 #   3. Comprueba que el hub responde.
-#   4. Descarga el APK más nuevo de Aurora (y de Ábaco con -ConAbaco, de Eureka con -ConEureka <enlace>). Si el teléfono está conectado con adb,
-#      lo instala encima; si no, lo deja en tu carpeta Descargas.
+#   4. Descarga los APK más nuevos de Aurora y de JeanLauncher (y de Ábaco con -ConAbaco, de Eureka con -ConEureka <enlace>). Si el teléfono
+#      está conectado con adb, los instala encima; si no, los deja en tu carpeta Descargas.
 # Nunca desinstala nada: si Android pide desinstalar (cambio de firma), se detiene y te dice qué hacer, porque
 # desinstalar Ábaco borraría tus datos.
 param(
     [switch]$ConAbaco,      # también descarga/instala Ábaco
     [string]$ConEureka,     # también descarga/instala Eureka: pásale el enlace de su APK (ej. -ConEureka https://.../eureka.apk)
+    [switch]$SinLauncher,   # no toca JeanLauncher (la pantalla de inicio)
     [switch]$SinTelefono    # solo actualiza el hub
 )
 $ErrorActionPreference = "Stop"
@@ -17,6 +18,7 @@ Set-Location $PSScriptRoot
 $hub = Join-Path $PSScriptRoot "hub"
 $auroraApk = "https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk"
 $abacoApk = "https://github.com/Jeanixxx/-baco-app/releases/download/ultima/abaco.apk"
+$launcherRepo = "https://github.com/Jeanixxx/JeanLauncher.git"   # privado; su rama «apk» solo tiene el APK más nuevo
 
 function Paso($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 function Bien($t) { Write-Host "    $t" -ForegroundColor Green }
@@ -121,9 +123,30 @@ function Instalar($nombre, $url, $archivo) {
     $destino = Join-Path $descargas $archivo
     try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $destino }
     catch { Aviso "No pude descargarlo ($url). ¿Ya terminó de compilar en GitHub?"; return }
+    Poner $nombre $destino "abre en el teléfono $url"
+}
+
+# El repositorio de JeanLauncher es privado: git lo baja con la sesión de GitHub de esta PC (la primera vez puede abrir una ventana para entrar)
+function InstalarLauncher {
+    Paso "Descargando JeanLauncher"
+    $carpeta = Join-Path $env:TEMP "jeanlauncher-apk"
+    if (Test-Path $carpeta) { Remove-Item $carpeta -Recurse -Force }
+    $ErrorActionPreference = "Continue"   # git escribe avisos normales por stderr
+    git clone -q --depth 1 --single-branch --branch apk $launcherRepo $carpeta 2>&1 | Out-Null
+    $bajo = ($LASTEXITCODE -eq 0) -and (Test-Path (Join-Path $carpeta "JeanLauncher.apk"))
+    $ErrorActionPreference = "Stop"
+    if (-not $bajo) { Aviso "No pude bajarlo. En el teléfono: Ajustes de JeanLauncher > Actualizar."; return }
+    $destino = Join-Path $descargas "JeanLauncher.apk"
+    Copy-Item (Join-Path $carpeta "JeanLauncher.apk") $destino -Force
+    Remove-Item $carpeta -Recurse -Force
+    Poner "JeanLauncher" $destino "en el teléfono abre Ajustes de JeanLauncher > Actualizar"
+}
+
+# Instala encima un APK ya descargado; nunca desinstala
+function Poner($nombre, $destino, $otraForma) {
     Bien "Guardado en $destino"
     if (-not $telefono) {
-        Aviso "Teléfono no conectado con adb: pásalo al teléfono o abre en el teléfono $url"
+        Aviso "Teléfono no conectado con adb: pásalo al teléfono o $otraForma"
         return
     }
     $ErrorActionPreference = "Continue"
@@ -137,6 +160,7 @@ function Instalar($nombre, $url, $archivo) {
 }
 
 Instalar "Aurora" $auroraApk "aurora.apk"
+if (-not $SinLauncher) { InstalarLauncher }
 if ($ConAbaco) { Instalar "Ábaco" $abacoApk "abaco.apk" }
 if ($ConEureka) { Instalar "Eureka" $ConEureka "eureka.apk" }
 Write-Host ""

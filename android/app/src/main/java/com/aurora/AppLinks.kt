@@ -20,6 +20,8 @@ object AppLinks {
     val KNOWN = mapOf(
         // Filament Studio: releases de Jeanixxx/Filament-Studio, llave keystore/taller.jks de ese repo.
         "filament" to Link("mx.taller.app", "Filament Studio", "7AE31F9235ECBBE3DE479F29EE0EA166AD48F3C21E3802D114D541842C704BC5"),
+        // 0.33.1: JeanLauncher, la pantalla de inicio: releases de Jeanixxx/JeanLauncher.
+        "inicio" to Link("io.github.jeanixxx.jeanlauncher", "JeanLauncher", "DD019E576906D6C2ECC54B49A5B3AFA4B940521F7AA16996723DB855DCF28029"),
     )
 
     fun tools(ctx: Context, app: String): Pair<Boolean, String> = call(ctx, app, "tools", "", JSONObject())

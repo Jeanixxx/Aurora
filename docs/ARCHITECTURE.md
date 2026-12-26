@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.32.1, app 0.33.0)
+# Aurora: mapa del proyecto (hub 0.32.2, app 0.33.1)
 
 Este archivo dice cómo es Aurora **hoy**. Por qué llegó a ser así, versión por versión: `docs/HISTORIAL.md`.
 Qué hace cada archivo: `hub/README.md` y `android/README.md`. Cómo trabajar en el repo: `docs/FLUJO.md`.

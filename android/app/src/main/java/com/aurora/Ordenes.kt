@@ -76,7 +76,7 @@ object Ordenes {
             // ya confirmadas por el usuario en el hub; Ábaco vuelve a validar y responde qué pasó
             "abaco_add" -> AbacoWriter.add(ctx, c.getString("id"), c.getJSONObject("request"))
             "abaco_undo" -> AbacoWriter.undo(ctx, c.getString("id"))
-            // 0.26: apps propias como herramientas (Filament Studio); lo que cambia algo ya lo confirmó el usuario en el hub
+            // 0.26: apps propias como herramientas (Filament Studio, JeanLauncher); lo que cambia algo ya lo confirmó el usuario en el hub
             "app_tools" -> AppLinks.tools(ctx, c.getString("app"))
             "app_run" -> AppLinks.run(ctx, c.getString("app"), c.getString("id"), c.getString("tool"), c.optJSONObject("args") ?: org.json.JSONObject())
             "speak" -> {

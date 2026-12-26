@@ -23,6 +23,15 @@ class AppLinkReplyTest {
         assertFalse(AppLinkReply.interpret("Filament Studio", "run", "hola").first)
     }
 
+    /** Una huella mal copiada dejaría a la app sin conexión y nadie lo notaría hasta usarla. */
+    @Test fun cadaAppConocidaTieneSuPaqueteYSuHuellaCompleta() {
+        assertEquals(setOf("filament", "inicio"), AppLinks.KNOWN.keys)
+        AppLinks.KNOWN.values.forEach { assertTrue(it.name, it.sha256.matches(Regex("[0-9A-F]{64}"))) }
+        val inicio = AppLinks.KNOWN.getValue("inicio")
+        assertEquals("io.github.jeanixxx.jeanlauncher.aurora", inicio.authority)
+        assertEquals(null, AppLinkReply.distrust(inicio.name, inicio.pkg, inicio.sha256, inicio.pkg, listOf(inicio.sha256.lowercase())))
+    }
+
     // 0.28: solo se le habla a la app si es la dueña del proveedor y tiene la firma de sus APK publicadas.
     private val h = "7AE31F9235ECBBE3DE479F29EE0EA166AD48F3C21E3802D114D541842C704BC5"
 

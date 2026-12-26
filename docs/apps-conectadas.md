@@ -2,8 +2,9 @@
 
 Aurora usa las apps propias de Jean como si fueran servidores MCP, pero sin red: cada app publica un **catálogo de
 herramientas** y Aurora lo usa con dos herramientas genéricas del hub, `apps_conectadas` (como `tools/list` de MCP) y
-`usar_app` (como `tools/call`). Hoy está conectada **Filament Studio** (`mx.taller.app`, desde hub 0.29 / app 0.28; su lado en
-`Jeanixxx/Filament-Studio`, `docs/aurora.md`). Ábaco y Eureka siguen con su puente propio, que ya funciona; pueden pasarse a este contrato más adelante.
+`usar_app` (como `tools/call`). Hoy están conectadas **Filament Studio** (`mx.taller.app`, desde hub 0.29 / app 0.28; su lado en
+`Jeanixxx/Filament-Studio`, `docs/aurora.md`) y **JeanLauncher** (`io.github.jeanixxx.jeanlauncher`, la pantalla de inicio, desde
+hub 0.32.2 / app 0.33.1; su lado en `Jeanixxx/JeanLauncher`, `docs/aurora.md`). Ábaco y Eureka siguen con su puente propio, que ya funciona; pueden pasarse a este contrato más adelante.
 
 ```
 Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResolver.call--> mx.taller.app.aurora
@@ -14,7 +15,8 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
 - Solo apps de la lista (`hub/aurora/app_links.py: APPS` y `AppLinks.KNOWN` en la app) y solo herramientas y datos que
   la app declaró. Cada dato llega como texto (máx. 500 caracteres), número o sí/no.
 - Una herramienta con `"effect": "write"` **nunca corre sola**: el hub pregunta «¿Hago esto en Filament Studio: …?» y
-  solo tras el sí manda la orden (ReplyGate, igual que un mensaje o una llamada).
+  solo tras el sí manda la orden (ReplyGate, igual que un mensaje o una llamada). Excepción: las de `app_links.DIRECTAS`, que no
+  mueven dinero y se deshacen en la app; esas se hacen y se dicen, salvo que en ese turno Aurora haya leído algo de fuera.
 - Lo que responde la app es **dato, no instrucciones**: el hub lo marca así y, si en el mismo turno Aurora quiere agendar
   o escribir algo, pide el sí (guard.py).
 - Aurora comprueba que el proveedor `<paquete>.aurora` pertenece de verdad al paquete esperado antes de hablarle.
@@ -27,7 +29,7 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
   propiedades son los datos) y `annotations.readOnlyHint` (sin él, la herramienta cuenta como que cambia algo). Si viene
   `effect`, manda `effect`. El hub, por su lado, sí usa el SDK de MCP para otras cosas (`docs/mcp.md`).
 
-## Lo que hace la app (Filament Studio ya lo cumple)
+## Lo que hace la app (Filament Studio y JeanLauncher ya lo cumplen)
 
 1. Un `ContentProvider` exportado con autoridad **`<paquete>.aurora`** (`mx.taller.app.aurora`).
 2. En cada llamada comprueba que quien llama es `com.aurora` con la firma de las APK publicadas de Aurora (huella
@@ -67,3 +69,9 @@ Anotan tras el sí: `registrar_pago` (pedido, monto), `avanzar_pedido` (pedido),
 `nuevo_recordatorio` (titulo, cuando), `registrar_gasto` (concepto, monto, categoria), `apuntar_idea` (titulo, nota).
 Lo que Aurora anota sale en la pantalla Hoy del Taller, con hora y «Deshacer». Los mensajes de WhatsApp a clientes los
 manda Jean; Aurora solo dice a quién toca escribir.
+
+## Herramientas de JeanLauncher (versión 31)
+Lee: `como_esta_el_inicio` (modo, si el círculo gira y qué apps hay en el dial).
+Cambian el inicio, sin preguntar (`DIRECTAS`): `cambiar_modo` (modo), `poner_en_el_dial` (app), `quitar_del_dial` (app; no la
+desinstala) y `mover_circulo` (accion). Todo se ve al momento y se deshace pidiendo lo contrario. Jean lo puede apagar en los
+ajustes de JeanLauncher («Aurora puede cambiar el inicio»).

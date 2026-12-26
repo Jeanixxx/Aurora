@@ -13,7 +13,7 @@ FAILED = ("No ", "Se lo pedí", "Solo ")
 # Leer no se registra; lo que pide «sí» lo registra la API al confirmarse
 SAYS = {
     # 0.32.1: lo que se anotó sin preguntar (o con un «sí» que ya había dado)
-    "usar_app": ("HECHO", lambda a: f"Anoté en {APPS.get(a.get('app', ''), 'tu app')}: {a.get('herramienta', '').replace('_', ' ')} "
+    "usar_app": ("HECHO", lambda a: f"{'Cambié' if a.get('app') == 'inicio' else 'Anoté'} en {APPS.get(a.get('app', ''), 'tu app')}: {a.get('herramienta', '').replace('_', ' ')} "
                                     f"{', '.join(str(v) for v in (a.get('datos') or {}).values())}".rstrip()),
     "anotar_en_abaco": ("HECHO", lambda a: f"Anoté en Ábaco: {a.get('tipo', '')} de {a.get('monto', '')} {a.get('descripcion', '')}".rstrip()),
     "set_reminder": ("Recordatorio creado", lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),

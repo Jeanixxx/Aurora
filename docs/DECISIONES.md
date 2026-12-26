@@ -40,6 +40,8 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
   Aurora y Filament Studio comparten el mismo concepto con colores distintos y las dos llevan la firma «Jean Environment».
 - Un solo «sí» por cosa (23 dic 2026, «Acabo de decir si 5 veces solo para que aurora anotara algo»): lo que ya aprobó no se pregunta otra vez.
   Pagos, gastos y mover o entregar pedidos piden uno; ideas y recordatorios del taller, ninguno.
+- JeanLauncher (25 dic 2026, «Asegura también una compatibilidad con Jean Environment y Aurora»): Aurora cambia la pantalla de inicio sin
+  preguntar, porque se ve al momento y se deshace igual. `actualizar.ps1` actualiza los dos juntos («junto a ella actualiza el launcher»).
 - Botones y audífonos (23 dic 2026): el teléfono es «solo de agente», así que Aurora contesta con él bloqueado. Quien tenga el teléfono o los
   audífonos en la mano puede preguntarle; enviar, llamar y mover dinero siguen pidiendo un sí.
 
