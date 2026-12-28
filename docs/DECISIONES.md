@@ -11,7 +11,8 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
 - **El contrato con sus apps** (Ábaco, Eureka y Filament-Studio, que Jean llama sus «MCP»): no se cambia sin decirle. Se
   puede actualizar Ábaco y Eureka si hace falta, con respaldo de su `main` (20 dic 2026). Filament-Studio (repo
   `Jeanixxx/Filament-Studio`, paquete `mx.taller.app`): Jean pidió conectarla de verdad (22 dic 2026); se actualiza con
-  respaldo de su `main`, sin borrar sus datos (`docs/apps-conectadas.md`).
+  respaldo de su `main`, sin borrar sus datos (`docs/apps-conectadas.md`). Eureka también quedó conectada en los dos
+  sentidos (Jean lo pidió el 27 dic 2026): Aurora lee sus mapas y propone; él confirma en Eureka.
 - **Que nada se envíe sin su sí.** Mensajes, llamadas, anotar en Ábaco, borrar: el modelo propone y el código confirma
   (`ReplyGate`). Los correos solo llegan a borrador.
 
