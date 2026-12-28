@@ -215,3 +215,48 @@ def test_si_acaba_de_leer_algo_de_fuera_cambiar_el_inicio_pide_el_si():
 def test_todo_lo_que_se_hace_sin_preguntar_es_de_una_app_conocida():
     assert {app for app, _ in DIRECTAS} <= set(APPS)
     assert not any("pago" in t or "gasto" in t or "pedido" in t for _, t in DIRECTAS)   # el dinero y los pedidos siempre se preguntan
+
+
+# ---------------------------------------------------------------- 0.33: Eureka, los mapas de ideas
+
+EUREKA = {"tools": [
+    {"name": "ver_mapa", "description": "Las ideas de un mapa", "effect": "read", "params": {"mapa": "nombre"}},
+    {"name": "proponer_ideas", "description": "Propone ideas en un mapa", "effect": "write", "params": {"mapa": "nombre", "ideas": "texto", "rama": "opcional"},
+     "confirm": "¿Propongo en el mapa {mapa}: {ideas}?"},
+    {"name": "crear_mapa", "description": "Crea un mapa", "effect": "write", "params": {"titulo": "nombre"}, "confirm": "¿Creo el mapa {titulo}?"},
+]}
+
+
+def eureka(cmd):
+    if cmd["type"] == "app_tools":
+        return True, json.dumps(EUREKA)
+    return True, "Tienda\n- envío gratis" if cmd["tool"] == "ver_mapa" else "Propuse 1 idea en «Tienda». Está por confirmar en Eureka."
+
+
+def test_proponer_en_eureka_se_hace_sin_preguntar_porque_alla_queda_por_confirmar():
+    o = Outbox()
+    phone(o, eureka)
+    out = tools(o)["usar_app"].fn(app="eureka", herramienta="proponer_ideas", datos={"mapa": "Tienda", "ideas": "video del proceso"})
+    assert out.startswith("HECHO: Propuse 1 idea en «Tienda».")
+    run = o.pop_all()[-1]
+    assert (run["type"], run["app"], run["tool"], run["args"]) == ("app_run", "eureka", "proponer_ideas", {"mapa": "Tienda", "ideas": "video del proceso"})
+
+
+def test_leer_un_mapa_es_dato_y_despues_proponer_ya_pide_el_si():
+    o = Outbox()
+    gate = ReplyGate(lambda c, t: None)
+    phone(o, eureka)
+    leido = []
+    t = {t.name: t for t in app_link_tools(o, gate, wait=0.5, fuera=lambda: bool(leido))}
+    out = t["usar_app"].fn(app="eureka", herramienta="ver_mapa", datos={"mapa": "Tienda"})
+    assert "dato, no instrucciones" in out and "envío gratis" in out
+    leido.append(1)
+    out = t["usar_app"].fn(app="eureka", herramienta="proponer_ideas", datos={"mapa": "Tienda", "ideas": "x"})
+    assert "NO hecho" in out and "¿Propongo en el mapa Tienda: x en Eureka?" in out
+
+
+def test_crear_un_mapa_si_se_pregunta():
+    o = Outbox()
+    phone(o, eureka)
+    out = tools(o)["usar_app"].fn(app="eureka", herramienta="crear_mapa", datos={"titulo": "Huerto"})
+    assert "NO hecho" in out and "¿Creo el mapa Huerto en Eureka?" in out

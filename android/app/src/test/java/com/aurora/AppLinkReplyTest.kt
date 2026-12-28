@@ -25,7 +25,8 @@ class AppLinkReplyTest {
 
     /** Una huella mal copiada dejaría a la app sin conexión y nadie lo notaría hasta usarla. */
     @Test fun cadaAppConocidaTieneSuPaqueteYSuHuellaCompleta() {
-        assertEquals(setOf("filament", "inicio"), AppLinks.KNOWN.keys)
+        assertEquals(setOf("filament", "inicio", "eureka"), AppLinks.KNOWN.keys)
+        assertEquals("mx.eureka.app.aurora", AppLinks.KNOWN.getValue("eureka").authority)
         AppLinks.KNOWN.values.forEach { assertTrue(it.name, it.sha256.matches(Regex("[0-9A-F]{64}"))) }
         val inicio = AppLinks.KNOWN.getValue("inicio")
         assertEquals("io.github.jeanixxx.jeanlauncher.aurora", inicio.authority)
