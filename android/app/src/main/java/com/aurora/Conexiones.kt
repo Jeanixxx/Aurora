@@ -198,7 +198,7 @@ class Conexiones(private val act: MainActivity) {
         val encima = Settings.canDrawOverlays(act)
         pon("encima", if (encima) "on" else "warn", if (encima) "Puede abrir Maps o Spotify con la pantalla apagada" else "Falta «Mostrar sobre otras apps»")
         when (EurekaIdentity.provider(act)) {
-            EurekaIdentity.Verdict.TRUSTED -> pon("eureka", "on", "Guarda ideas en su bandeja")
+            EurekaIdentity.Verdict.TRUSTED -> pon("eureka", "on", "Ve tus mapas y te propone ideas")
             EurekaIdentity.Verdict.NOT_EUREKA -> pon("eureka", "off", "No está instalada, o su firma no es la esperada")
             EurekaIdentity.Verdict.NO_FINGERPRINT -> pon("eureka", "warn", "Falta su huella. Toca para copiarla")
         }

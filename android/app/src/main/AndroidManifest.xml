@@ -27,6 +27,8 @@
 
     <queries>
         <package android:name="mx.eureka.app" />
+        <!-- 0.34: sus mapas, con el contrato de docs/apps-conectadas.md -->
+        <provider android:authorities="mx.eureka.app.aurora" />
         <provider android:authorities="mx.abaco.app.aurora" />
         <package android:name="mx.abaco.app" />
         <!-- 0.26: Filament Studio (app del taller) como herramienta de Aurora; ver docs/apps-conectadas.md -->

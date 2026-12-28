@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin; desde 0.32 la pantalla es HTML, CSS y JavaScript dentro de la app) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.32.3, app 0.33.1 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.33.0, app 0.34.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -22,7 +22,7 @@ Versiones actuales en `main`: hub 0.32.3, app 0.33.1 (fíjate en `hub/aurora/__i
 | Lo que Jean ya decidió (no se rediscute) | `docs/DECISIONES.md` |
 | Por qué algo es como es (versión por versión) | `docs/HISTORIAL.md` |
 | Ver la interfaz sin teléfono | `docs/capturas.md` |
-| Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio y JeanLauncher), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Eureka) |
+| Contrato con las apps de Jean | `docs/apps-conectadas.md` (Filament Studio, JeanLauncher y Eureka), `docs/reviews/2026-12-14-adversarial/eureka-contrato.md` (Bandeja y conversación con Eureka) |
 | Índice de toda la documentación | `docs/README.md` |
 | Actualizar en la PC de Jean | `actualizar.ps1` (raíz), `hub/start-hub.ps1`, `hub/install-autostart.ps1`; que se actualice sola: `hub/install-actualizaciones.ps1` |
 | Integración continua | `.github/workflows/hub.yml`, `.github/workflows/android.yml` |
@@ -79,7 +79,8 @@ Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 ## Glosario
 - **Hub**: el servidor de Aurora en la PC; por omisión solo atiende tu red y Tailscale (`AURORA_SOLO_RED=0` lo abre). **App**: Aurora en el teléfono (`com.aurora`).
 - **Ábaco**: app de finanzas de Jean (`mx.abaco.app`). Aurora lee una copia que Ábaco comparte y anota movimientos tras el sí.
-- **Eureka**: app de mapas de ideas de Jean (`mx.eureka.app`). Aurora guarda ideas en su bandeja y le sugiere cosas.
+- **Eureka**: app de mapas de ideas de Jean (`mx.eureka.app`). Aurora guarda ideas en su bandeja y le sugiere cosas; desde hub 0.33 / app 0.34
+  también ve sus mapas, propone ideas y enlaces (quedan por confirmar en Eureka) y acomoda la bandeja. Su lado: `docs/aurora.md` de su repo.
   Confía en ella solo con su huella: la variable `EUREKA_SHA256` de GitHub o, si no está, la de las APK publicadas de Eureka (`eurekaPublicada` en `android/app/build.gradle.kts`).
 - **Filament-Studio**: app del taller de Jean (`mx.taller.app`, repo `Jeanixxx/Filament-Studio`), conectada desde hub 0.29 / app 0.28:
   Aurora consulta pedidos, cobros y pendientes y anota pagos, entregas, recordatorios, gastos e ideas tras el sí. Su lado: `docs/aurora.md` de ese repo.

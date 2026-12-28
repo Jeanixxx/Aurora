@@ -20,7 +20,7 @@ from .agent import Agent
 from .bank import detect_charge
 from .clean import local_time, text as clean_text
 from .codes import has_code
-from .eureka import MAX_BODY, Proposer
+from .eureka import MAX_BODY, Proposer, Sorter
 from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
@@ -300,7 +300,7 @@ class Gate:
 
 SLOW = 3.0
 MCP_PATH = "/mcp"
-PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/connectors"}
+PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/eureka/sort", "/connectors"}
 
 
 @contextmanager
@@ -314,7 +314,7 @@ def _held(lock: threading.Lock):
 
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
-               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, now=datetime.now, tunnel=None,
+               busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
                private_only: bool = False, timbre=None, mcp=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
@@ -552,11 +552,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
-    @api.post("/eureka/propose")
-    async def eureka_propose(request: Request):
-        """Una sugerencia sobre un mapa de Eureka. Sin herramientas ni conversación; no guarda el mapa."""
-        if proposer is None:
-            raise HTTPException(status_code=503, detail="Eureka no está configurado en el hub")
+    async def eureka_body(request: Request) -> dict:
+        """El cuerpo que manda Eureka, con su límite de tamaño aunque no venga Content-Length."""
         if int(request.headers.get("content-length") or 0) > MAX_BODY:
             raise HTTPException(status_code=413, detail="el mapa es demasiado grande")
         raw = await request.body()
@@ -564,7 +561,19 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             raise HTTPException(status_code=413, detail="el mapa es demasiado grande")
         try:
             body = json.loads(raw)
-            ask = EurekaIn(**body)
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=422, detail="pedido inválido")
+        return body
+
+    @api.post("/eureka/propose")
+    async def eureka_propose(request: Request):
+        """Una sugerencia sobre un mapa de Eureka. Sin herramientas ni conversación; no guarda el mapa."""
+        if proposer is None:
+            raise HTTPException(status_code=503, detail="Eureka no está configurado en el hub")
+        try:
+            ask = EurekaIn(**await eureka_body(request))
         except (ValueError, TypeError):
             raise HTTPException(status_code=422, detail="pedido inválido")
         try:
@@ -572,6 +581,18 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         except Exception:
             logging.exception("Eureka: falló la sugerencia")   # sin el mapa: es contenido de la persona
             raise HTTPException(status_code=502, detail="no pude pensar una sugerencia ahora")
+
+    @api.post("/eureka/sort")
+    async def eureka_sort(request: Request):
+        """0.33: dónde iría cada idea suelta de Eureka. Solo se piensa: Eureka las deja por confirmar."""
+        if sorter is None:
+            raise HTTPException(status_code=503, detail="Eureka no está configurado en el hub")
+        body = await eureka_body(request)
+        try:
+            return await run_in_threadpool(sorter.sort, body)
+        except Exception:
+            logging.exception("Eureka: no pude acomodar")   # sin las ideas: son contenido de la persona
+            raise HTTPException(status_code=502, detail="no pude acomodar las ideas ahora")
 
     if store is not None:
         @api.get("/learned")

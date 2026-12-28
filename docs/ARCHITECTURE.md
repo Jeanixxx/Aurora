@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.32.3, app 0.33.1)
+# Aurora: mapa del proyecto (hub 0.33.0, app 0.34.0)
 
 Este archivo dice cómo es Aurora **hoy**. Por qué llegó a ser así, versión por versión: `docs/HISTORIAL.md`.
 Qué hace cada archivo: `hub/README.md` y `android/README.md`. Cómo trabajar en el repo: `docs/FLUJO.md`.
@@ -61,6 +61,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /reminders/done` | botón «Hecho» del aviso | marca hecho hoy el recordatorio que sonó |
 | `GET /contacts/priority`, `POST /contacts/priority`, `POST /contacts/priority/remove` | panel de conexiones | contactos cuyos avisos Aurora destaca |
 | `POST /eureka/propose` | `EurekaBridge` (Eureka) | sugerencia sobre un mapa de ideas; solo piensa, nunca actúa (`eureka.py`) |
+| `POST /eureka/sort` | `EurekaBridge` (Eureka) | en qué mapa y rama iría cada idea suelta; solo piensa, Eureka las deja por confirmar (`eureka.py`) |
 | `POST /tasks/{id}/shop` | Compras (0.28) | cambia cantidad, pasillo o tienda de una compra (el pasillo elegido se aprende para esa cosa) |
 | `GET /compras/sugerencias` | Compras (0.28) | «Lo de siempre»: lo comprado dos veces o más en 120 días que no está en la lista |
 | `POST /compras/limpiar` | Compras (0.28) | saca de la lista lo que está en el carrito (no lo borra) |

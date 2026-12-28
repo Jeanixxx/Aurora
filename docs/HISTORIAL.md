@@ -434,3 +434,13 @@ una terminal de su PC, así que ahora es la PC la que revisa.
 - **`actualizar.ps1 -SinTelefono`** termina con error si el hub no respondió.
 - **Probado:** en Windows de GitHub (PowerShell 5.1, con permisos de administrador) con el hub de verdad: primera instalación desde 0.32.1,
   versión sin probar, versión rota y su arreglo, sin conexión, archivo tocado y quitarlo. Sin probar en la PC de Jean.
+
+## Hub 0.33.0 + app 0.34.0: Eureka conectada en los dos sentidos (28 dic 2026)
+Eureka estrenó diseño (0.2: una sola ventana con todas las ideas en un árbol) y con él la conexión completa. Antes Aurora solo podía dejar ideas
+en su Bandeja y contestar una pregunta sobre un mapa.
+- **Aurora hacia Eureka:** «qué ideas tengo de la tienda», «propón tres ideas para el viaje», «une envío gratis con garantía», «quita lo último».
+  Usa el contrato de `docs/apps-conectadas.md`. Lo que propone queda por confirmar en Eureka, por eso va en `DIRECTAS`; crear un mapa sí se
+  pregunta, y si en ese turno se leyó algo de fuera, todo pide el sí. `guardar_idea` sigue igual para la Bandeja.
+- **Eureka hacia Aurora:** `POST /eureka/sort` dice en qué mapa y rama iría cada idea suelta. Sin herramientas de acción y sin guardar nada; los ids
+  largos de Eureka se cambian por cortos (`i1`, `m1r1`) para que Claude conteste antes de que Eureka se rinda (45 s). En la app, `EurekaBridge` atiende `SORT`.
+- **Versiones cruzadas:** con un hub anterior, la ruta no existe y Eureka acomoda sola; con una app anterior, Eureka ni lo pide.

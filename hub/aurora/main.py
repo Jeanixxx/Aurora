@@ -24,7 +24,7 @@ from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
-from .eureka import Proposer
+from .eureka import Proposer, Sorter
 from .guard import guard
 from .tunnel import Tunnel
 from .inbox import Inbox
@@ -136,7 +136,8 @@ def build_app(db_path: str = "aurora.db"):
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
                       private_only=solo_red, timbre=timbre, mcp=mcp,
-                      proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
+                      proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
+                      sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
     return api["app"]

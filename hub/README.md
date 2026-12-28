@@ -67,7 +67,7 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `inbox.py` | notificaciones guardadas (pendientes y vistas de hoy, tope 400) |
 | `bank.py`, `insights.py` | reconocen avisos (cargos del banco, entregas…) para **ofrecer** algo; nunca actúan solos |
 | `finance.py` | resume la copia de Ábaco (totales, categorías, movimientos) para Claude |
-| `eureka.py` | sugerencias sobre un mapa de Eureka; sin herramientas de acción |
+| `eureka.py` | sugerencias sobre un mapa de Eureka y dónde acomodar sus ideas sueltas; sin herramientas de acción |
 | `app_links.py` | apps de Jean como herramientas al estilo MCP (`apps_conectadas`, `usar_app`); contrato en `docs/apps-conectadas.md` |
 | `mcp_servidor.py` | 0.31: Aurora como servidor MCP en `/mcp` (leer y anotar; nada que borre ni envíe); `docs/mcp.md` |
 | `mcp_clientes.py` | 0.31: servidores MCP de `hub/mcp.json` como herramientas `mcp_<servidor>_<herramienta>`; lo que no es solo lectura pregunta |
