@@ -3,9 +3,10 @@ package com.aurora
 import android.content.Context
 import android.os.SystemClock
 
-/** Nombres propios que el dictado debe reconocer: tus contactos y tus apps. */
+/** Nombres propios que el dictado debe reconocer: los fijos, tus contactos y tus apps. */
 object Vocabulary {
-    private val FIXED = listOf("Aurora", "Ábaco", "WhatsApp", "Notion")
+    /** 0.35: con sus apps y lo del trabajo, que Google oía como otra palabra («Duet» no es «duelo»). Se ponen primero: los de más peso. */
+    val FIXED = listOf("Aurora", "Duet", "Ábaco", "Eureka", "Filament", "JeanLauncher", "WhatsApp", "Notion")
     private const val LIMIT = 200
     private const val REFRESH_MS = 60 * 60 * 1000L
 
