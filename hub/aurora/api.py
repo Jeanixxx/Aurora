@@ -315,7 +315,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None, hazlo=None, coche=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, hazlo=None, coche=None, bloqueos=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -944,7 +944,17 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         with origen("voz"):   # 0.27: lo que cambie este turno queda en el historial como hecho por voz
-            return _answer_turn(u, on_text)
+            if bloqueos is None:
+                return _answer_turn(u, on_text)
+            bloqueos.abre()   # 0.34: lo que se pida en este turno y no se pueda queda en la nota de la semana
+            reply, asked = _answer_turn(u, on_text)
+            bloqueos.cierra(strip_wake(u.text), reply)
+            return reply, asked
+
+    def _no_se_pudo(question: str, reply: str) -> str:
+        if bloqueos is not None:
+            bloqueos.del_telefono(question, reply)
+        return reply
 
     def _answer_turn(u: Utterance, on_text=None) -> tuple[str, bool]:
         shown.clear()
@@ -981,7 +991,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                 res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono
                 if res is None:
                     record(f"{question} → pedido al teléfono, sin confirmación")
-                    return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
+                    return _noted(u, _no_se_pudo(question, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho.")), False
                 ok, detail = res
                 note = partial(detail) if ok else None
                 if note:   # se hizo a medias (p. ej. solo se abrió el marcador): decir eso, no «Llamando…», y no aprender de ello
@@ -997,7 +1007,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                     return _noted(u, done), False
                 if pending.para:   # 0.32.1: la app pidió un dato o no lo encontró: al corregirlo no hace falta otro «sí»
                     gate.aprueba(question, pending.para)
-                return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
+                return _noted(u, _no_se_pudo(question, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}")), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         if tunnel is not None and tunnel.ready and asks_for_check(u.text):

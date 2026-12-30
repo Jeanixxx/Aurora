@@ -275,6 +275,19 @@ class Store:
             self.ops.add("added", "note", cur.lastrowid)
             return cur.lastrowid
 
+    def program_note(self, text: str, id: int | None = None) -> int:
+        """0.34: una nota que escribe o completa el programa (no un turno): no se anima en la pantalla como algo que pidió."""
+        with self._lock:
+            if id is None:
+                id = self._db.execute("INSERT INTO notes (text, created_at, updated_at) VALUES (?, ?, ?)",
+                                      (text, self._now().isoformat(), self._stamp())).lastrowid
+                with origen("programa"):
+                    self._log("note", id, f"anotada «{text[:120]}»")
+            else:
+                self._db.execute("UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, self._stamp(), id))
+            self._commit()
+        return id
+
     def note_items(self, limit: int = 300) -> list[dict]:
         """Las notas con id, fecha y si están fijadas (las más nuevas primero)."""
         with self._lock:
@@ -396,7 +409,7 @@ class Store:
         """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran."""
         with self._lock:
             self._db.execute("DELETE FROM activity")
-            self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
+            self._db.execute("DELETE FROM settings WHERE key IN ('conversation', 'bloqueos')")
             self._db.execute("DELETE FROM notif_archive")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
             self._commit()
