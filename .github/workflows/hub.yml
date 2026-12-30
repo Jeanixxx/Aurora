@@ -3,7 +3,7 @@ name: Hub tests
 on:
   push:
     branches: [main, 'actualizacion-*']
-    paths: ['hub/**', '.github/workflows/hub.yml']
+    paths: ['hub/**', 'actualizar.ps1', '.github/workflows/hub.yml']
   workflow_dispatch:
 
 permissions:

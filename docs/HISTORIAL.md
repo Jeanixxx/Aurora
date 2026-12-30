@@ -444,3 +444,18 @@ en su Bandeja y contestar una pregunta sobre un mapa.
 - **Eureka hacia Aurora:** `POST /eureka/sort` dice en qué mapa y rama iría cada idea suelta. Sin herramientas de acción y sin guardar nada; los ids
   largos de Eureka se cambian por cortos (`i1`, `m1r1`) para que Claude conteste antes de que Eureka se rinda (45 s). En la app, `EurekaBridge` atiende `SORT`.
 - **Versiones cruzadas:** con un hub anterior, la ruta no existe y Eureka acomoda sola; con una app anterior, Eureka ni lo pide.
+
+## Hub 0.34.0 + app 0.35.0: la lista de 23 puntos (29 dic 2026)
+Jean juntó una lista de fallas y funciones y pidió que cada parte quedara con su prueba. La tabla «punto → prueba» está en `docs/pruebas-lista.md`.
+- **Fallas:** un «sí» con palabras de otra cosa ya no confirma; un mensaje va al chat exacto y la pregunta dice app y si es grupo; Aurora solo dice
+  «puse X» si el teléfono comprobó que suena; un texto ajeno no entra a la memoria sin su sí mientras siga en la conversación; los códigos se
+  ocultan mirando título y texto juntos; «olvida todo» incluye avisos y conversación y dice qué copias quedan; `actualizar.ps1` se detiene y
+  regresa a la versión anterior si pip falla; las ventanas se comportan igual; una respuesta vacía ya no es «Listo»; el modelo de la palabra
+  «Aurora» se revisa antes de usarse (tamaño, archivo íntegro y contenido; falta fijar su huella).
+- **Proactiva:** `hazlo.py`, `empujones.py`. **Canal con Duet:** se revisa solo y entiende «Edward» cuando se habla del canal. **Bloqueos:** `bloqueos.py`.
+- **Conversación activa:** tras contestar sigue oyendo unos segundos, sin repetir «Aurora».
+- **Sus cuatro apps completas:** contrato v2 (`docs/apps-conectadas.md`): agregar y cambiar se hace y se deshace; borrar pregunta. Ábaco ya es app conectada.
+- **Dinero:** `dinero.py`, `GET /finanzas` y la línea «Hoy puedes gastar…».
+- **Pantalla:** elegir día y hora con el dedo al ordenar pendientes, modo limpieza de notas, pasos listos. **Teléfono:** sin PC sigue sirviendo lo
+  suyo; PIN cifrado para desbloquear con audífonos (`docs/pin.md`), apagado mientras él no lo encienda.
+- **Probado:** solo en computadora y teléfono virtual; nada en el teléfono de Jean.

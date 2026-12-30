@@ -1,4 +1,4 @@
-# Aurora: mapa del proyecto (hub 0.33.0, app 0.34.0)
+# Aurora: mapa del proyecto (hub 0.34.0, app 0.35.0)
 
 Este archivo dice cómo es Aurora **hoy**. Por qué llegó a ser así, versión por versión: `docs/HISTORIAL.md`.
 Qué hace cada archivo: `hub/README.md` y `android/README.md`. Cómo trabajar en el repo: `docs/FLUJO.md`.
@@ -40,13 +40,13 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /notifications` | `AuroraListener` | entrega notificaciones nuevas (con `ts`: el resumen solo cuenta lo de hoy) |
 | `POST /notifications/sync` | `AuroraListener` (al conectar y cada minuto) | lo que hay en la barra ahora; lo que ya no está pasa a «ya vista» |
 | `POST /notifications/seen` | `AuroraListener` | la persona quitó o abrió una notificación |
-| `GET /commands?wait=20&ack=<ids>` | `AuroraListener` (espera abierta: la orden llega al instante; `ack` desde 0.25: lo que sí llegó, lo demás se reenvía) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak` |
+| `GET /commands?wait=20&ack=<ids>&coche=true` | `AuroraListener` (espera abierta: la orden llega al instante; `ack` desde 0.25: lo que sí llegó, lo demás se reenvía) | órdenes: `reply`, `event`, `navigate`, `call`, `music`, `open_app`, `media`, `abaco`, `abaco_add`, `abaco_undo`, `speak`, `chats` (0.34: los que se pueden contestar ahora). `coche` (app 0.35): si va manejando |
 | `POST /results` | `AuroraListener` | acuse real de cada orden (`ok`, `ok, <nota>` si se hizo a medias, o error) |
 | `POST /utterance` | pantalla (texto) | `{text, voice}` → `{reply, awaiting}` |
 | `POST /utterance/stream` | modo coche | igual, en líneas JSON: frases `{"s"}` y al final `{"done","reply","awaiting"}` (404 en un hub viejo → cae a `/utterance`) |
 | `POST /briefing` | modo coche al encender | resumen del trayecto → `{reply, awaiting}` |
 | `GET /connectors` | panel de conexiones | estado de Notion y Google |
-| `GET /learned`, `DELETE /learned`, `DELETE /learned/facts/{id}`, `DELETE /learned/habits/{id}` | «Lo que sé de ti» | ver y borrar lo aprendido |
+| `GET /learned`, `DELETE /learned`, `DELETE /learned/facts/{id}`, `DELETE /learned/habits/{id}` | «Lo que sé de ti» | ver y borrar lo aprendido. Desde 0.34 borrar todo incluye avisos y conversación, y contesta `say` y `backups` si quedan copias de respaldo |
 | `GET /board`, `GET /notes`, `GET /today` | Agenda y Hoy | la agenda completa (desde 0.24 con hora, duración, «Mis 3», notas con id) |
 | `POST /reminders`, `POST /reminders/{id}/reschedule`, `/reopen`, `/complete`, `DELETE /reminders/{id}`, `POST /reminders/overdue/tomorrow` | Agenda | crear, mover, reabrir, marcar, borrar; vencidos a mañana |
 | `POST /tasks`, `POST /tasks/{id}/schedule`, `/status`, `/top`, `DELETE /tasks/{id}` | Agenda | pendientes (3 en curso y 3 prioridades: 409) |
@@ -79,8 +79,15 @@ App 0.35:
 - `music`, `open_app`, `navigate` y `call` pueden desbloquear el teléfono y volverlo a bloquear si Jean lo encendió y están sus audífonos
   (`docs/pin.md`). El acuse llega cuando ya se bloqueó: puede tardar unos 15 s, y 35 como mucho.
 - Cada pendiente o recordatorio de `/board` puede traer `suggested` (la fecha la propuso Aurora; moverlo la quita) y `step`
-  (`{kind: message|call|navigate, who, text, label}` o null), el botón listo. Tocarlo es la aprobación: la pantalla llama a `Nativo.paso` y el
+  (`{kind: message|call|navigate|shop|appointment, who, text, label}` o null; los dos últimos los hace la pantalla), el botón listo. Tocarlo es la aprobación: la pantalla llama a `Nativo.paso` y el
   teléfono lo hace sin pasar por el hub. Un mensaje abre WhatsApp (o SMS) con el texto puesto, y él toca enviar ahí.
+
+Hub 0.34, lo que hace por su cuenta (hilo aparte, sin el candado de la conversación):
+- `hazlo.py` pone paso y fecha sugerida a los pendientes; `empujones.py` dice a lo mucho tres cosas al día; `dinero.py` avisa de cobros que no
+  alcanzan y del ahorro el día de pago; `tunnel.py` revisa el buzón de Duet; `bloqueos.py` manda los domingos lo que no se pudo.
+- Todo se calla de noche, en su trabajo (salvo un cobro de hoy o mañana) y mientras maneja. Ajustes en la tabla `settings`: `horario`, `empujones`,
+  `empujones_horas`, `duet_cada_min` (0 lo apaga).
+- Orden de los envoltorios de las herramientas en `main.py`: `guard` → `escucha` → `en_su_lugar` → `journal` → `bloqueos`.
 
 ## Variables del hub
 `ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `AURORA_SOLO_RED` (0.28; por omisión `1`: el hub solo contesta a direcciones privadas de tu casa, al propio equipo y a Tailscale, `100.64.0.0/10` y `fd7a:115c:a1e0::/48`; desde una dirección pública responde 403 sin leer nada; `0` lo apaga, p. ej. detrás de otro proxy); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web; `AURORA_MCP=0` apaga el servidor MCP en `/mcp` (0.31); `AURORA_MCP_FILE` (0.31; por omisión `hub/mcp.json`) es la lista de servidores MCP que Aurora usa como cliente; `AURORA_LOCAL_URL` (0.32; p. ej. `http://127.0.0.1:8081`) enciende el modelo local de llama.cpp para cuando Claude no contesta, y `AURORA_LOCAL_MODEL` (opcional) le dice qué modelo usar (`docs/modelo-local.md`).

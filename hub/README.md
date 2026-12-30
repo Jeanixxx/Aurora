@@ -65,6 +65,9 @@ Si el entorno se daña, borra `hub\.venv` y repite del paso 3: tus datos (`auror
 | `scheduler.py` | recordatorios: repetición (`next_due`), cuándo suenan, alarmas ya puestas en el teléfono |
 | `sync.py` | aplica en orden lo que se hizo sin conexión (`POST /sync`), todo o nada |
 | `lugar.py` | ¿recordatorio, pendiente, cita, compra, gasto, idea, nota o dato suyo? Red para que nada quede en el lugar equivocado |
+| `hazlo.py` | 0.34 «just do it»: tipo de cada pendiente, su paso listo y una fecha sugerida (no suena ni vence) |
+| `empujones.py` | 0.34: hasta tres avisos al día con una sola cosa por hacer; se calla si maneja o está en una cita |
+| `bloqueos.py` | 0.34: lo que pidió y no se pudo, en una nota por semana que el domingo le llega a Duet |
 | `similar.py` | ¿dos cosas son la misma? (texto sin acentos ni relleno); nunca borra (0.30.1: si se parece a algo abierto, Aurora pregunta antes de guardar) |
 | `repetidos.py` | pares de cosas apuntadas dos veces, para que la persona elija |
 | `compras.py` | lista de compras (0.28): separa la cantidad, adivina y aprende el pasillo, «lo de siempre», texto para compartir |
@@ -81,6 +84,9 @@ Si el entorno se daña, borra `hub\.venv` y repite del paso 3: tus datos (`auror
 | `inbox.py` | notificaciones guardadas (pendientes y vistas de hoy, tope 400) |
 | `bank.py`, `insights.py` | reconocen avisos (cargos del banco, entregas…) para **ofrecer** algo; nunca actúan solos |
 | `finance.py` | resume la copia de Ábaco (totales, categorías, movimientos) para Claude |
+| `dinero.py` | 0.34: cuánto puede gastar hoy, ¿me alcanza?, ¿cuándo?, metas y avisos; cuentas en centavos con la copia de Ábaco, solo lee |
+| `chats.py` | 0.34: a qué chat exacto va un mensaje, preguntándole al teléfono |
+| `hechas.py`, `buscar_apps.py` | 0.34: lo que Aurora hizo en las apps, para deshacerlo; y buscar entre sus muchas herramientas |
 | `eureka.py` | sugerencias sobre un mapa de Eureka y dónde acomodar sus ideas sueltas; sin herramientas de acción |
 | `app_links.py` | apps de Jean como herramientas al estilo MCP (`apps_conectadas`, `usar_app`); contrato en `docs/apps-conectadas.md` |
 | `mcp_servidor.py` | 0.31: Aurora como servidor MCP en `/mcp` (leer y anotar; nada que borre ni envíe); `docs/mcp.md` |
@@ -93,7 +99,7 @@ Si el entorno se daña, borra `hub\.venv` y repite del paso 3: tus datos (`auror
 | `connectors.py` | piezas comunes (`safe_id`: un id del modelo no puede traer rutas) |
 | `google.py`, `google_auth.py` | Gmail, Drive y Calendario: lee, crea borradores y citas, nunca envía correos; `python -m aurora.google_auth` autoriza una vez |
 | `notion.py` | busca, lee y crea páginas bajo una página padre; nunca edita ni borra |
-| `tunnel.py` | recados con Duet a través de Notion |
+| `tunnel.py` | recados con Duet a través de Notion; desde 0.34 revisa el buzón solo, cada 30 min |
 
 ## Herramientas que ve Claude, y dónde están
 Para encontrar una herramienta por su nombre, busca `Tool("<nombre>"` en estos archivos:
@@ -104,16 +110,16 @@ Para encontrar una herramienta por su nombre, busca `Tool("<nombre>"` en estos a
   `avisos_proactivos`, `contactos_prioritarios`), `draft_reply`, `add_event`, `historial`.
 - `phone_tools.py`: `call`, `play_music`, `media`, `navigate`, `open_app`, `consultar_agenda`, `mostrar_ventana`,
   `modo_coche`, `guardar_idea` (Eureka) y Ábaco (`consultar_abaco`, `anotar_en_abaco`, `pagar_tarjeta_en_abaco`,
-  `traspasar_en_abaco`, `deshacer_abaco`) y `ajuste_telefono` (0.32, Shizuku).
+  `traspasar_en_abaco`) y `ajuste_telefono` (0.32, Shizuku).
 - `google.py`: `gmail_search`, `gmail_read`, `gmail_draft`, `drive_search`, `drive_read`, `gcal_list`, `gcal_add`,
   `gcal_mover`, `gcal_borrar`.
 - `notion.py`: `notion_search`, `notion_read`, `notion_save_summary`. `tunnel.py`: `duet_*` y `para_duet`.
-- `app_links.py`: `apps_conectadas`, `usar_app`. `journal.py`: `que_hice`. `daily.py`: `set_daily_summary`.
+- `app_links.py`: `apps_conectadas`, `usar_app`, `deshacer_en_app`. `dinero.py`: `dinero`, `uso_de_suscripcion`. `empujones.py`: `empujones`. `bloqueos.py`: `no_pude`. `journal.py`: `que_hice`. `daily.py`: `set_daily_summary`.
 - `mcp_clientes.py`: una `mcp_<servidor>_<herramienta>` por cada herramienta de los servidores de `hub/mcp.json` (0.31).
 - Además, `web_search` (herramienta del servidor de Claude; `AURORA_WEB=0` la apaga).
 
 ## Pruebas (`tests/`)
-`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v032.py`); `test_stress.py`, `test_hardening.py`,
+`test_<módulo>.py` prueba un módulo; `test_v0XX.py` junta lo que trajo esa versión (la más nueva, `test_v034_*.py`); `test_ensamble.py` usa los catálogos reales de las cuatro apps y `test_lista_completa.py` corre la lista de Jean con todo armado (tabla en `docs/pruebas-lista.md`); `test_stress.py`, `test_hardening.py`,
 `test_privacy.py` y `test_audit.py` vienen de auditorías. `prompt_text.py` ayuda a revisar los textos del prompt.
 Las pruebas usan un Claude falso: nunca llaman a la API real.
 

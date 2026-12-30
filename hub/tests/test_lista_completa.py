@@ -4,9 +4,11 @@ las órdenes en /commands y contesta en /results, con los catálogos de verdad d
 Las pruebas de cada parte están en su archivo; aquí se comprueba que juntas siguen haciendo lo suyo. La tabla está en docs/pruebas-lista.md.
 """
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -224,3 +226,12 @@ def test_22_las_cuentas_salen_de_abaco_y_las_hace_el_programa(casa):
     casa.dice("¿me alcanza para unos tenis de 5000?", tool("dinero", consulta="me_alcanza", que="tenis", monto=5000), text("No los compre."))
     assert "No lo" in casa.lo_que_leyo_claude() or "No los" in casa.lo_que_leyo_claude()
     assert casa.salio("app_run") == [] and casa.salio("abaco_add") == []   # calcular no mueve nada
+
+
+def test_la_tabla_nombra_los_23_puntos_y_pruebas_que_existen():
+    raiz = Path(__file__).resolve().parents[2]
+    filas = [[c.strip() for c in l.strip("|\n").split("|")] for l in (raiz / "docs/pruebas-lista.md").read_text(encoding="utf-8").splitlines() if re.match(r"\| \d", l)]
+    assert [int(f[0]) for f in filas] == list(range(1, 24))
+    for f in filas:
+        pruebas = re.findall(r"`([^`]+)`", f[2])
+        assert pruebas and all((raiz / p).is_file() for p in pruebas), f[1]

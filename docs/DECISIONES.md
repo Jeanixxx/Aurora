@@ -40,7 +40,15 @@ Jean antes de hacerla. Cada línea dice de cuándo es; lo más nuevo manda.
   dentro de Agenda, deslizar recorre sus ventanas y fuera de ella, las principales. La entrada le encanta: solo se hace más fluida.
   Aurora y Filament Studio comparten el mismo concepto con colores distintos y las dos llevan la firma «Jean Environment».
 - Un solo «sí» por cosa (23 dic 2026, «Acabo de decir si 5 veces solo para que aurora anotara algo»): lo que ya aprobó no se pregunta otra vez.
-  Pagos, gastos y mover o entregar pedidos piden uno; ideas y recordatorios del taller, ninguno.
+  Pagos, gastos y mover o entregar pedidos piden uno; ideas y recordatorios del taller, ninguno. *Cambió el 29 dic 2026, ver abajo.*
+- En sus cuatro apps (29 dic 2026): agregar y cambiar se hace de una vez, se dice y se puede deshacer; borrar siempre pide su sí. Vale también
+  para gastos, pagos y pedidos si la app sabe deshacerlos. Si en ese turno Aurora leyó algo de fuera, todo pide el sí.
+- «Just do it» (29 dic 2026): Aurora deja el paso listo y sugiere fecha; enviar lo toca él. Tres empujones al día como mucho: 6:30 (9:00 en días
+  libres), 17:30 y 21:00. Lo que llegó de Duet o de un texto ajeno nunca trae botón de mensaje ni de llamada.
+- Dinero (29 dic 2026): tono directo («no lo compres») con la razón; colchón modificable; las cuentas las hace el programa, no el modelo; Aurora
+  nunca mueve dinero real. Los datos viven en Ábaco.
+- Lo que no se pueda hacer se anota en Notas y cada semana le llega a Duet (29 dic 2026).
+- El PIN para desbloquear con audífonos nace apagado; lo enciende él en Conexiones (`docs/pin.md`).
 - JeanLauncher (25 dic 2026, «Asegura también una compatibilidad con Jean Environment y Aurora»): Aurora cambia la pantalla de inicio sin
   preguntar, porque se ve al momento y se deshace igual. `actualizar.ps1` actualiza los dos juntos («junto a ella actualiza el launcher»).
 - El hub se actualiza solo (25 dic 2026, «para que tú actualices por completo el hub cada que se requiera»): la PC instala lo que llegue a
