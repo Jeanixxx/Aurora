@@ -773,6 +773,15 @@ class Store:
                     break
         return out
 
+    def reescribe_archivo(self, cambia) -> int:
+        """Pasa cada aviso archivado por [cambia](título, texto) → (título, texto) y guarda solo los que cambian (0.34: códigos viejos)."""
+        with self._lock:
+            rows = self._db.execute("SELECT key, chat, text FROM notif_archive").fetchall()
+            nuevos = [(*n, k) for k, c, t in rows if (n := cambia(c, t)) != (c, t)]
+            self._db.executemany("UPDATE notif_archive SET chat = ?, text = ? WHERE key = ?", nuevos)
+            self._commit()
+            return len(nuevos)
+
     def forget_archive_app(self, app: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM notif_archive WHERE app = ?", (app,))

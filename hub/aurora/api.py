@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from .agent import Agent
 from .bank import detect_charge
 from .clean import local_time, text as clean_text
-from .codes import has_code
+from .codes import en_aviso, has_code
 from .eureka import MAX_BODY, Proposer, Sorter
 from .finance import money
 from .connectors import Connector
@@ -384,7 +384,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def proactive(n: NotificationIn) -> tuple[str, str] | None:
         """(lo que Aurora dice, cómo se recuerda) si el aviso merece una oferta. Solo ofrece: hacerlo sigue pidiendo «sí»."""
-        if has_code(n.chat) or has_code(n.text) or (n.key in offered and offered[n.key] == n.text):
+        if any(en_aviso(n.chat, n.text)) or (n.key in offered and offered[n.key] == n.text):
             return None
         # con una pregunta esperando «sí», un «anótalo» por la oferta confirmaría ESA otra acción: mejor callar
         if gate.pending() is not None:

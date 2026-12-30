@@ -5,8 +5,10 @@ from types import SimpleNamespace as NS
 import pytest
 
 from aurora.agent import KEEP_TURNS, Agent
+from aurora.codes import HIDDEN, en_aviso, has_code
 from aurora.config import Config
 from aurora.guard import guard
+from aurora.inbox import Inbox, Notification
 from aurora.reply_gate import ReplyGate
 from aurora.store import Store
 from aurora.tools import Tool, memory_tools
@@ -155,3 +157,73 @@ def test_lo_demas_no_empieza_a_preguntar_de_mas(tmp_path):
     a, store, gate = con_memoria(tmp_path, tool("gmail_read"), text("Un correo."), tool("add_note", text="el filtro mide 20 cm", es_nota=True), text("Anotado."))
     a.handle("lee mi correo"); a.handle("anota que el filtro mide 20 cm")
     assert len(store.notes()) == 1 and gate.pending() is None
+
+
+# ---------------------------------------------------------------- 3. códigos de verificación
+
+@pytest.mark.parametrize("t", ["código:123456", "Código:4821", "Tu código es:482-913", "código: 123456", "token.482913 no lo compartas", "NIP:99812",
+                               "Tu código es 482913 10 min de vigencia", "482913 es tu código. Compra por $4,500", "Clave 482913 para el 30/12/2026"])
+def test_un_codigo_pegado_a_los_dos_puntos_se_reconoce(t):
+    assert has_code(t)
+
+
+@pytest.mark.parametrize("titulo,texto,esperado", [
+    ("Código de verificación", "482913", (False, True)),
+    ("Tu código de acceso", "Usa 123-456 para entrar. No lo compartas.", (False, True)),
+    ("Verificación en dos pasos", "4821", (False, True)),
+    ("482913", "es tu código de Google", (True, False)),
+    ("G-482913", "es tu código de verificación", (True, False)),
+])
+def test_la_palabra_en_el_titulo_y_el_numero_en_el_texto(titulo, texto, esperado):
+    assert en_aviso(titulo, texto) == esperado
+
+
+NO_SON = [("Banco", "Compra por $1,200.50 en la tienda, verifica tu saldo"), ("Verifica tu compra", "Cargo de $4500 a las 18:00"), ("Verifica tu compra", "Son 4500 pesos"),
+          ("Clave dinámica activada", "Hoy a las 10:45"), ("Token", "Nos vemos a las 18:30 el 30/12/2026"), ("Verificación vehicular", "Marca al 961 123 4567"),
+          ("Verificación vehicular", "Marca al 55 1234 5678 o al (961) 123-4567"), ("Verificación vehicular", "Marca al 9611234567"),
+          ("Paquetería", "Pedido 48291 en camino, verifica tu dirección"), ("Banco", "Cargo con tu tarjeta terminación 4821, verifica en la app"),
+          ("Vecinos", "el código postal es 29000"), ("Generación 2026", "¿cuál es el código?"), ("+52 1 961 123 4567", "¿me pasas la clave?"),
+          ("Grupo", "el código quedó listo en diciembre de 2026"), ("Token de la obra", "faltan 1500 kg"), (None, None), ("Ana", None)]
+
+
+@pytest.mark.parametrize("titulo,texto", NO_SON)
+def test_precios_horas_telefonos_y_folios_no_se_borran(titulo, texto):
+    assert en_aviso(titulo, texto) == (False, False)
+
+
+def aviso(titulo, texto, key="k"):
+    return Notification("com.banco", titulo, texto, key, AHORA)
+
+
+def test_un_aviso_nuevo_con_codigo_no_se_guarda_en_ningun_lado(tmp_path):
+    store = Store(str(tmp_path / "a.db"))
+    box = Inbox(Config(), store, now=lambda: AHORA)
+    box.ingest(aviso("Código de verificación", "482913", "1"))
+    box.sync([aviso("Código de verificación", "482913", "1"), aviso("Acceso", "código:771204", "2"), aviso("553311", "es tu código", "3")])
+    assert not any(c in "\n".join(store._db.iterdump()) for c in ("482913", "771204", "553311"))
+    assert [(n.chat, n.text) for n in box.unread()] == [("Código de verificación", HIDDEN), ("Acceso", HIDDEN), (HIDDEN, "es tu código")]
+
+
+def test_lo_viejo_se_limpia_una_vez_tambien_en_el_archivo_y_lo_demas_no_se_toca(tmp_path):
+    store = Store(str(tmp_path / "a.db"))
+    viejos = [aviso("Código de verificación", "482913", "1"), aviso("Acceso", "código:771204", "2")]
+    buenos = [aviso(t, x, f"b{i}") for i, (t, x) in enumerate(NO_SON)]
+    for n in viejos + buenos:
+        store.save_notification(n); store.archive_notification(n, AHORA)
+    Inbox(Config(), store, now=lambda: AHORA)
+    dump = "\n".join(store._db.iterdump())
+    assert "482913" not in dump and "771204" not in dump
+    archivo = {(chat, t) for _, chat, t, _ in store.search_archive("", limit=100)}
+    assert {(t, x) for t, x in NO_SON} <= archivo and ("Código de verificación", HIDDEN) in archivo
+    recorridos = []
+    store.reescribe_archivo = lambda cambia: recorridos.append(1)
+    Inbox(Config(), store, now=lambda: AHORA)
+    assert recorridos == []   # una sola vez
+
+
+def test_un_aviso_con_el_codigo_en_dos_partes_no_genera_ofertas(tmp_path):
+    from tests.test_phases import client
+    c, _, _, outbox = client(tmp_path)
+    c.post("/notifications", json={"app": "com.strava", "chat": "Código de acceso", "text": "482913. Completaste tu carrera de 10 km", "key": "1",
+                                   "ts": AHORA.isoformat()})
+    assert outbox.pop_all() == []
