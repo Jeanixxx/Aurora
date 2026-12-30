@@ -13,7 +13,7 @@ import time
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
@@ -34,7 +34,7 @@ from .sync import Sync, question as sync_question
 from .tools import EARLY_HOURS, REPEATS
 from .screens import screen_for, view_for
 from .throttle import AuthThrottle
-from .tunnel import asks_for_check
+from .tunnel import asks_for_check, hear_duet
 
 
 _WAKE = re.compile(r"^\s*aurora\b(?!\s+(boreal|austral)(es)?\b)[\s,.:;!¡¿?-]*", re.IGNORECASE)  # «aurora boreal» es tema, no llamado
@@ -322,7 +322,8 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None, respaldos=None, dinero=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, respaldos=None, dinero=None, hazlo=None, coche=None,
+               bloqueos=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -444,6 +445,17 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             finally:
                 lock.release()
 
+    def announce(text: str, note: str, remembered: str | None = None) -> None:
+        """0.34: algo que Aurora dice por su cuenta. Queda en la conversación (como [remembered], si no debe guardarse tal cual)."""
+        outbox.push({"type": "speak", "text": text})
+        if lock.acquire(blocking=False):   # si está contestando algo, no se espera
+            try:
+                agent.remember_turn(note, remembered or text)
+            finally:
+                lock.release()
+
+    api.state.announce = announce
+
     @api.post("/notifications")
     def notifications(n: NotificationIn):
         accepted = inbox.ingest(Notification(**n.model_dump()))
@@ -463,7 +475,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"seen": inbox.mark_seen(s.key)}
 
     @api.get("/commands")
-    def get_commands(wait: float = 0, ack: str | None = None):
+    def get_commands(wait: float = 0, ack: str | None = None, coche_on: bool | None = Query(default=None, alias="coche")):
+        # coche (0.34, opcional): si el modo coche está encendido; una app que no lo manda no estorba
+        if coche is not None:
+            coche.dice(coche_on)
         # ack (app 0.24.3+): ids de la vuelta anterior que sí llegaron; lo demás se reenvía. Sin ack: como antes.
         acked = None if ack is None else [a for a in ack.split(",") if a][:200]
         return outbox.pop_all(wait=max(0.0, min(wait, 25.0)), ack=acked)
@@ -659,10 +674,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             """Calendario y tablero juntos: lo vencido sin hacer, lo que viene y los pendientes por columna."""
             moment = datetime.now()
             span = max(1, min(days, 120))
+            if hazlo is not None:   # 0.34: una fecha sugerida que ya pasó se vuelve a sugerir; nunca se enseña como vencida
+                hazlo.al_dia()
+            coming = [{**r, "suggested": False, "step": store.ready_step("reminder", r["id"], r["text"])}
+                      for r in sched.upcoming(moment, days=span, limit=300)]
             late = [{"id": r.id, "due": r.due.isoformat(), "text": r.text, "repeat": r.repeat, "dur": r.dur, "note": r.note or "",
-                     "updated_at": r.updated_at} for r in sched.overdue()]
+                     "updated_at": r.updated_at, "suggested": False, "step": store.ready_step("reminder", r.id, r.text)} for r in sched.overdue()]
             week_ago = (moment - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
-            return {"overdue": late, "reminders": sched.upcoming(moment, days=span, limit=300),
+            return {"overdue": late, "reminders": coming,
                     "done_reminders": store.done_reminders(week_ago), "version": 2,
                     "tasks": store.task_board(moment), "today": moment.date().isoformat(), "now": moment.isoformat(timespec="seconds")}
 
@@ -936,6 +955,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     @api.post("/briefing")
     def briefing():
+        if coche is not None:   # se acaba de subir al coche
+            coche.subio()
         if not lock.acquire(timeout=busy_wait):
             return BUSY
         with _held(lock):
@@ -964,7 +985,17 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         with origen("voz"):   # 0.27: lo que cambie este turno queda en el historial como hecho por voz
-            return _answer_turn(u, on_text)
+            if bloqueos is None:
+                return _answer_turn(u, on_text)
+            bloqueos.abre()   # 0.34: lo que se pida en este turno y no se pueda queda en la nota de la semana
+            reply, asked = _answer_turn(u, on_text)
+            bloqueos.cierra(strip_wake(u.text), reply)
+            return reply, asked
+
+    def _no_se_pudo(question: str, reply: str) -> str:
+        if bloqueos is not None:
+            bloqueos.del_telefono(question, reply)
+        return reply
 
     def _answer_turn(u: Utterance, on_text=None) -> tuple[str, bool]:
         avisado: list[bool] = []   # 0.34: ya se dijo «un momento» en vivo: lo que sigue también se dice en vivo, o se quedaría sin voz
@@ -984,7 +1015,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         views.clear()
         if store is not None:
             store.ops.capture()   # solo lo que cambie este turno, en este hilo (también lo que haga un «sí» a un borrado)
-        u = u.model_copy(update={"text": strip_wake(u.text)})
+        u = u.model_copy(update={"text": hear_duet(strip_wake(u.text))})
         dropped = False
         pending = gate.pending()
         (ultima, para), preguntado[0] = preguntado[0], ("", "")
@@ -1015,7 +1046,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                                     recoge=min(gate.last_wait, 25.0))
                 if res is None:
                     record(f"{question} → pedido al teléfono, sin confirmación")
-                    return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
+                    return _noted(u, _no_se_pudo(question, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho.")), False
                 ok, detail = res
                 note = partial(detail) if ok else None
                 if note and note.startswith(NO_CERRO):   # 0.34: sí se hizo; lo que faltó es volver a bloquear el teléfono
@@ -1035,12 +1066,12 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                     return _noted(u, done), False
                 if pending.para:   # 0.32.1: la app pidió un dato o no lo encontró: al corregirlo no hace falta otro «sí»
                     gate.aprueba(question, pending.para)
-                return _noted(u, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}"), False
+                return _noted(u, _no_se_pudo(question, gate.last_fail(detail) if callable(gate.last_fail) else f"{gate.last_fail}: {detail}")), False
             dropped = True  # habló de otra cosa: el borrador se descarta y se atiende lo nuevo
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         if tunnel is not None and tunnel.ready and asks_for_check(u.text):
             # el código lee el buzón y hace lo que toca; en la conversación solo queda el conteo, no los recados
-            said, kept = tunnel.check()
+            said, kept = tunnel.answer(u.text)
             agent.remember_turn(u.text, kept)
             if on_text:
                 on_text(said)

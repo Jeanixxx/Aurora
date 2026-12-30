@@ -263,6 +263,9 @@ def _day(dia: str) -> str | None:
 _HOUR = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 
+_SIN_FECHA = re.compile(r"\bsin (?:fecha|d[ií]a)\b|\bno le pongas (?:fecha|d[ií]a)\b", re.IGNORECASE)
+
+
 def _hour(hora: str) -> str | None:
     """HH:MM válido (con cero a la izquierda), o None."""
     m = _HOUR.match((hora or "").strip())
@@ -319,8 +322,15 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
             extra = f" ({qty})" if qty else ""
             return _dicho(f"Lo puse en tu lista de compras (#{tid}): {name}{extra}, en {aisle}" + (f", para {tienda.strip()}" if tienda.strip() else "")
                           + (f", {_said(day, time)}" if day else "") + ".", aviso)
-        tid = store.add_task(text.strip()[:300], day, time)
-        return _dicho(f"Lo puse en tus pendientes (#{tid}), {_said(day, time)}. Dile al usuario ese día tal cual.", aviso)
+        tid = store.add_task(text.strip()[:300], day, time, sugerir=not _SIN_FECHA.search(heard() or ""))
+        item = store.task_item(tid)
+        if item["suggested"]:   # 0.34: no dijo cuándo; el código le propuso un día y él lo acepta o lo cambia
+            day, time = item["day"], item["time"]
+            when = f"sin fecha; le sugerí el {momento(datetime.fromisoformat(f'{day}T{time}')) if time else fecha(datetime.fromisoformat(day).date())}"
+        else:
+            when = _said(day, time)
+        listo = f" Quedó listo el botón «{item['step']['label']}»." if item["step"] else ""
+        return _dicho(f"Lo puse en tus pendientes (#{tid}), {when}.{listo} Dile al usuario ese día tal cual.", aviso)
 
     def reschedule_task(id: int, dia: str = "", hora: str = "", confirmado_madrugada: bool = False, confirmado_dia: bool = False) -> str:
         if store.task_item(int(id)) is None:
@@ -346,7 +356,7 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
 
         def line(t: dict) -> str:
             d = t["day"]
-            when = "" if not d else " (para hoy" + (f" a las {t['time']}" if t["time"] else "") + ")" if d == today else \
+            when = "" if not d else f" (sugerido, sin confirmar: {_said(d, t['time'])[9:].replace(' (sonará)', '')})" if t["suggested"] else " (para hoy" + (f" a las {t['time']}" if t["time"] else "") + ")" if d == today else \
                 f" (para el {_said(d, t['time'])[9:]})"
             return (f"#{t['id']} {t['text']}" + (" [en curso]" if t["status"] == "doing" else "")
                     + (" [compras]" if t.get("list") == "compras" and not only else "") + when)

@@ -21,11 +21,14 @@ from .app_links import Enlaces
 from .chats import Chats
 from .phone_calendar import PhoneCalendar
 from .backup import backup_before_upgrade, backup_if_due
+from .bloqueos import Bloqueos
 from .config import Config
 from .daily import DailySummary, daily_tools
 from .dinero import Dinero, dinero_tools
 from .prompts import MORNING_PROMPT
+from .empujones import Coche, Empujones
 from .env import load_env
+from .hazlo import Hazlo, Redactor, escucha
 from .google import GoogleConnector
 from .eureka import Proposer, Sorter
 from .guard import guard
@@ -72,13 +75,19 @@ def build_app(db_path: str = "aurora.db"):
     if health != "ok":   # no se arregla sola: que quede escrito y a la vista, con los respaldos al lado
         logging.error("La base %s tiene daños (%s). Hay copias en hub\\respaldos; pídele a Claude que te ayude a restaurar.",
                       db_path, health)
+    # 0.34 «just do it»: fecha sugerida y paso listo de cada pendiente (hazlo.py)
+    hazlo = Hazlo(store, redactor=Redactor(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model))
+    store.on_task = hazlo.propone
     inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
     sched = Scheduler(store, lambda r, done: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}, on_delivered=done))
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE") or "google_token.json", tz=cfg.timezone)
     api: dict = {}   # el resumen necesita el candado que vive en la API
-    daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
+    coche = Coche()
+    empujones = Empujones(store, sched, lambda *a: api["app"].state.announce(*a), en_cita=PhoneCalendar(outbox).busy,
+                          maneja=coche.maneja, espera_si=lambda: gate.pending() is not None)
+    daily = DailySummary(store, lambda: empujones.con_resumen(lambda: api["app"].state.brief(MORNING_PROMPT)),
                          lambda text: outbox.push({"type": "speak", "text": text}))
     dinero = Dinero(outbox, store)   # 0.34: cuánto puede gastar, si le alcanza y los avisos de dinero
     held: dict = {}
@@ -87,7 +96,7 @@ def build_app(db_path: str = "aurora.db"):
     # 0.34: las apps de Jean (Ábaco incluido) y lo que Aurora hizo en ellas, para deshacerlo
     di = lambda frase: held["agent"].di(frase)   # «un momento», si algo tarda y se contesta en vivo
     enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di)
-    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
+    tools = (daily_tools(daily) + empujones.tools() + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
              + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
              + enlaces.tools()
              + dinero_tools(dinero) + notion.tools() + google.tools() + google.edit_tools(gate))
@@ -99,9 +108,12 @@ def build_app(db_path: str = "aurora.db"):
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
+    tools = escucha(tools, dicho, lambda: held["agent"].read_outside())   # de quién es el texto de lo que se apunta
     tools = en_su_lugar(tools, lambda: held["agent"], dicho)   # 0.34: lo que va claramente en otro lado no se guarda como nota
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
+    bloqueos = Bloqueos(store, fuera=lambda: held["agent"].read_outside())   # 0.34: lo que pidió y no se pudo
+    tools = bloqueos.watch(tools) + bloqueos.tools()
     # 0.32: sin Claude, lo sencillo lo hacen reglas; lo demás, el modelo local de la PC si Jean lo encendió (AURORA_LOCAL_URL)
     local_url = os.environ.get("AURORA_LOCAL_URL", "").strip()
     local = ModeloLocal(local_url, os.environ.get("AURORA_LOCAL_MODEL", "").strip(),
@@ -137,6 +149,15 @@ def build_app(db_path: str = "aurora.db"):
                 logging.exception("fallo al revisar el dinero")
             time.sleep(30)
 
+    def rondas(*vueltas):   # 0.34: lo que Aurora hace por su cuenta. Aparte: puede esperar a Claude, al teléfono o a Notion
+        while True:
+            for vuelta in vueltas:
+                try:
+                    vuelta()
+                except Exception:
+                    logging.exception("falló una ronda de fondo")
+            time.sleep(30)
+
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=summaries, daemon=True).start()
     # 0.31: Aurora como servidor MCP en /mcp (AURORA_MCP=0 lo apaga). Sus herramientas tienen su propia puerta: lo que pediría
@@ -151,11 +172,14 @@ def build_app(db_path: str = "aurora.db"):
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
                       private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos, dinero=dinero,
+                      hazlo=hazlo, coche=coche, bloqueos=bloqueos,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
     dinero.avisa = api["app"].state.avisa
+    threading.Thread(target=rondas, args=(hazlo.tick, empujones.tick, lambda: tunnel.watch(api["app"].state.announce),
+                                             lambda: bloqueos.manda(tunnel)), daemon=True).start()
     return api["app"]
 
 

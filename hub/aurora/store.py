@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import hazlo
 from .inbox import Notification
 from .when import fecha, momento
 from .ops import Ops
@@ -19,12 +20,14 @@ TASK_ALARM = 1_000_000_000   # id de alarma de un pendiente con hora: no choca c
 
 # 0.27: desde dónde llegó un cambio, para el historial de cada cosa. La API lo fija por petición; por omisión, la pantalla.
 ORIGEN: ContextVar[str] = ContextVar("origen", default="pantalla")
+# 0.34: en un turno de voz, (lo que dijo la persona, si el turno ya leyó algo de fuera): de ahí se sabe si un pendiente es suyo
+DICHO: ContextVar[tuple[str, bool] | None] = ContextVar("dicho", default=None)
 ORIGENES = {"voz": "por voz", "pantalla": "en la pantalla", "sin_conexion": "en el teléfono sin conexión", "duet": "desde Duet",
             "programa": "solo (el programa)", "mcp": "desde otra IA (MCP)"}
 HISTORY_DAYS, HISTORY_CAP = 180, 5000
 LISTAS = frozenset({"compras"})
 # columnas de un pendiente, en el orden que lee _task_dict
-TASK_COLS = "id, text, day, time, dur, note, top, status, done_at, updated_at, list, qty, aisle, tienda"   # listas con su propio filtro dentro de Pendientes
+TASK_COLS = "id, text, day, time, dur, note, top, status, done_at, updated_at, list, qty, aisle, tienda, suggested"   # listas con su propio filtro dentro de Pendientes
 
 
 @contextmanager
@@ -35,6 +38,15 @@ def origen(name: str):
         yield
     finally:
         ORIGEN.reset(token)
+
+
+@contextmanager
+def dicho(text: str, fuera: bool = False):
+    token = DICHO.set((text, fuera))
+    try:
+        yield
+    finally:
+        DICHO.reset(token)
 
 
 class Limit(ValueError):
@@ -131,15 +143,23 @@ class Store:
                 self._db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
         if "grupo" not in [r[1] for r in self._db.execute("PRAGMA table_info(notifications)")]:
             self._db.execute("ALTER TABLE notifications ADD COLUMN grupo INTEGER NOT NULL DEFAULT 0")   # 0.34: ¿es el chat de un grupo?
+        # 0.34: fecha sugerida por Aurora (1) o «sin fecha» a propósito (2); y aparte, de quién es el texto de cada cosa y el
+        # mensaje que se le dejó redactado ([de]: huella del texto para el que se redactó). Aditivo, como todo lo anterior.
+        if "suggested" not in [r[1] for r in self._db.execute("PRAGMA table_info(tasks)")]:
+            self._db.execute("ALTER TABLE tasks ADD COLUMN suggested INTEGER")
+        self._db.execute("CREATE TABLE IF NOT EXISTS hazlo (kind TEXT NOT NULL, item INTEGER NOT NULL, ajeno INTEGER NOT NULL, "
+                         "de TEXT, borrador TEXT, PRIMARY KEY (kind, item))")
         self._db.execute("CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, "
                          "item INTEGER NOT NULL, what TEXT NOT NULL, origin TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS dup_distinct (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
         for name, sql in (("idx_changes_item", "changes (kind, item)"), ("idx_reminders_done_due", "reminders (done, due)"), ("idx_tasks_done", "tasks (done_at)"),
                           ("idx_archive_ts", "notif_archive (ts)"), ("idx_activity_at", "activity (at)")):
             self._db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {sql}")
+        self._de_quien_eran()
         self._commit()
         self._archived = 0   # altas al archivo desde el último recorte
         self._logged = 0     # cambios anotados desde el último recorte del historial
+        self.on_task = None   # 0.34: se llama con el id de cada pendiente nuevo sin fecha (hazlo.Hazlo.propone)
 
     # ---- lotes: varios cambios que se guardan juntos (o ninguno)
 
@@ -258,6 +278,19 @@ class Store:
             self.ops.add("added", "note", cur.lastrowid)
             return cur.lastrowid
 
+    def program_note(self, text: str, id: int | None = None) -> int:
+        """0.34: una nota que escribe o completa el programa (no un turno): no se anima en la pantalla como algo que pidió."""
+        with self._lock:
+            if id is None:
+                id = self._db.execute("INSERT INTO notes (text, created_at, updated_at) VALUES (?, ?, ?)",
+                                      (text, self._now().isoformat(), self._stamp())).lastrowid
+                with origen("programa"):
+                    self._log("note", id, f"anotada «{text[:120]}»")
+            else:
+                self._db.execute("UPDATE notes SET text = ?, updated_at = ? WHERE id = ?", (text, self._stamp(), id))
+            self._commit()
+        return id
+
     def note_items(self, limit: int = 300) -> list[dict]:
         """Las notas con id, fecha y si están fijadas (las más nuevas primero)."""
         with self._lock:
@@ -290,12 +323,14 @@ class Store:
                 self._db.execute("DELETE FROM notes WHERE id = ?", (id,))
                 self._log("note", id, f"pasada a pendientes «{row[0][:120]}»")
                 self._log("task", cur.lastrowid, f"creado desde una nota «{row[0][:120]}», sin fecha")
+                self._nace("task", cur.lastrowid, row[0][:300], nota=id)
                 self._commit()
             except sqlite3.Error:
                 self._rollback()
                 raise
         self.ops.add("deleted", "note", id)
         self.ops.add("added", "task", cur.lastrowid)
+        self._sin_fecha(cur.lastrowid)
         return cur.lastrowid
 
     def notes(self, limit: int = 30, find: str = "") -> list[str]:
@@ -380,7 +415,7 @@ class Store:
             self._db.execute("PRAGMA secure_delete=ON")   # lo borrado se sobrescribe con ceros
             self._db.execute("DELETE FROM notifications")
             self._db.execute("DELETE FROM activity")
-            self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
+            self._db.execute("DELETE FROM settings WHERE key IN ('conversation', 'bloqueos')")
             self._db.execute("DELETE FROM notif_archive")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
             self._commit()
@@ -488,6 +523,7 @@ class Store:
             cur = self._db.execute("INSERT INTO reminders (text, due, repeat, dur, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                                    (text, due.isoformat(), repeat, dur, note, self._stamp()))
             self._log("reminder", cur.lastrowid, f"creado «{text[:120]}» para el {momento(due)}" + (" (se repite)" if repeat else ""))
+            self._nace("reminder", cur.lastrowid, text)
             self._commit()
         self.ops.add("added", "reminder", cur.lastrowid)
         return cur.lastrowid
@@ -510,6 +546,8 @@ class Store:
                         self._log("reminder", id, f"cambiado «{text[:80]}»: " + "; ".join(parts))
             else:
                 self._db.execute("UPDATE reminders SET text = ?, due = ?, repeat = ?, done = 0 WHERE id = ?", (text, due.isoformat(), repeat, id))
+            if old is not None and old[0] != text:   # 0.34: el texto nuevo puede no ser de la persona
+                self._nace("reminder", id, text)
             self._commit()
         if record:
             self.ops.add("changed", "reminder", id, day=due.date().isoformat(), time=f"{due:%H:%M}")
@@ -547,17 +585,21 @@ class Store:
     # ---- pendientes (cosas por hacer, sin hora)
 
     def add_task(self, text: str, day: str | None = None, time: str | None = None, dur: int | None = None, note: str | None = None,
-                 list: str | None = None, qty: str | None = None, aisle: str | None = None, tienda: str | None = None) -> int:
+                 list: str | None = None, qty: str | None = None, aisle: str | None = None, tienda: str | None = None, sugerir: bool = True) -> int:
+        """[sugerir]=False: la persona dijo «sin fecha», así que Aurora no le propone una."""
         lst = list if list in LISTAS else None
         with self._lock:
-            cur = self._db.execute("INSERT INTO tasks (text, day, time, dur, note, updated_at, list, qty, aisle, tienda) "
-                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            cur = self._db.execute("INSERT INTO tasks (text, day, time, dur, note, updated_at, list, qty, aisle, tienda, suggested) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                    (text, day or None, (time or None) if day else None, dur, note, self._stamp(), lst,
-                                    qty or None, aisle or None, tienda or None))
+                                    qty or None, aisle or None, tienda or None, None if day or sugerir else hazlo.SIN_FECHA))
             where = " en compras" + (f" ({qty})" if qty else "") if lst == "compras" else ""
             self._log("task", cur.lastrowid, f"creado «{text[:120]}»{where}, {self._cuando(day, time if day else None)}")
+            self._nace("task", cur.lastrowid, text)
             self._commit()
         self.ops.add("added", "task", cur.lastrowid)
+        if not day and not lst and sugerir:
+            self._sin_fecha(cur.lastrowid)
         return cur.lastrowid
 
     def task_item(self, id: int) -> dict | None:
@@ -566,12 +608,109 @@ class Store:
             row = self._db.execute(f"SELECT {TASK_COLS} FROM tasks WHERE id = ?", (id,)).fetchone()
         return None if row is None else self._task_dict(row)
 
-    @staticmethod
-    def _task_dict(row) -> dict:
-        i, t, d, tm, du, n, top, st, done_at, u, lst, qty, aisle, tienda = row
+    def _task_dict(self, row) -> dict:
+        i, t, d, tm, du, n, top, st, done_at, u, lst, qty, aisle, tienda, sug = row
+        sug = sug == hazlo.SUGERIDA and bool(d)
         return {"id": i, "text": t, "day": d, "time": tm, "dur": du, "note": n or "", "top": bool(top),
                 "status": "done" if done_at else ("doing" if st == "doing" else "todo"), "done_at": done_at, "updated_at": u,
-                "list": lst, "qty": qty or "", "aisle": aisle or "", "tienda": tienda or ""}
+                "list": lst, "qty": qty or "", "aisle": aisle or "", "tienda": tienda or "", "suggested": sug,
+                "step": None if done_at or lst else self.ready_step("task", i, t, con_dia=bool(d) and not sug)}
+
+    # ---- 0.34: el paso listo y la fecha que propone Aurora (hazlo.py)
+
+    def _ajeno(self, text: str, nota: int | None = None) -> int:
+        """¿El texto lo puso la persona, o llegó de fuera? Lo de voz se compara con lo que de verdad dijo en el turno."""
+        source = ORIGEN.get()
+        if nota is not None:   # hecho desde una nota: cuenta de dónde salió la nota
+            row = self._db.execute("SELECT origin FROM changes WHERE kind = 'note' AND item = ? AND what LIKE 'anotada%' ORDER BY id DESC "
+                                   "LIMIT 1", (nota,)).fetchone()
+            return hazlo.PROPIO if row and row[0] in ("pantalla", "sin_conexion") else hazlo.AJENO
+        if source in ("pantalla", "sin_conexion"):
+            return hazlo.PROPIO
+        said, fuera = DICHO.get() or ("", True)
+        return hazlo.PROPIO if source == "voz" and not fuera and hazlo.lo_dijo(text, said) else hazlo.AJENO
+
+    def _nace(self, kind: str, id: int, text: str, nota: int | None = None) -> None:
+        self._db.execute("INSERT OR REPLACE INTO hazlo (kind, item, ajeno) VALUES (?, ?, ?)", (kind, id, self._ajeno(text, nota)))
+
+    def _de_quien_eran(self) -> None:
+        """Lo apuntado antes de la 0.34: según el historial. Sin historial no se sabe, y entonces cuenta como de fuera."""
+        for kind, table, abierto in (("task", "tasks", "done_at IS NULL"), ("reminder", "reminders", "done IN (0, 2)")):
+            self._db.execute(f"DELETE FROM hazlo WHERE kind = ? AND item NOT IN (SELECT id FROM {table})", (kind,))
+            self._db.execute(
+                f"INSERT OR IGNORE INTO hazlo (kind, item, ajeno) SELECT ?, t.id, CASE (SELECT origin FROM changes WHERE kind = ? AND "
+                "item = t.id AND what LIKE 'creado%' ORDER BY id DESC LIMIT 1) WHEN 'pantalla' THEN 0 WHEN 'sin_conexion' THEN 0 "
+                f"WHEN 'voz' THEN 2 ELSE 1 END FROM {table} t WHERE {abierto}", (kind, kind))
+
+    def ready_step(self, kind: str, id: int, text: str, con_dia: bool = True) -> dict | None:
+        """El botón listo de un pendiente o recordatorio (ver hazlo.paso). Se saca del texto cada vez: si cambia, cambia."""
+        with self._lock:
+            row = self._db.execute("SELECT ajeno, de, borrador FROM hazlo WHERE kind = ? AND item = ?", (kind, id)).fetchone()
+        ajeno, de, body = row or (hazlo.AJENO, None, None)
+        return hazlo.paso(text, ajeno, body if body and de == hazlo.huella(text) else None,
+                          lambda quien: self.best_habit("alias", _fold(quien), 2), con_dia)
+
+    def is_foreign(self, kind: str, id: int) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT ajeno FROM hazlo WHERE kind = ? AND item = ?", (kind, id)).fetchone()
+        return row is None or row[0] == hazlo.AJENO
+
+    def undrafted(self) -> list[tuple[str, int, str]]:
+        """(tipo, id, texto) de lo abierto que es de la persona y a lo que nadie le ha intentado redactar un mensaje."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT h.kind, h.item, COALESCE(t.text, r.text), h.de FROM hazlo h "
+                "LEFT JOIN tasks t ON h.kind = 'task' AND t.id = h.item AND t.done_at IS NULL AND t.list IS NULL "
+                "LEFT JOIN reminders r ON h.kind = 'reminder' AND r.id = h.item AND r.done IN (0, 2) "
+                "WHERE h.ajeno <> 1 AND COALESCE(t.text, r.text) IS NOT NULL ORDER BY h.rowid DESC").fetchall()
+        return [(k, i, t) for k, i, t, de in rows if de != hazlo.huella(t)]
+
+    def set_draft(self, kind: str, id: int, de: str, body: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE hazlo SET de = ?, borrador = ? WHERE kind = ? AND item = ?", (de, body, kind, id))
+            self._commit()
+
+    def _sin_fecha(self, id: int) -> None:
+        if self.on_task is not None:
+            try:
+                self.on_task(id)
+            except Exception:   # proponer una fecha nunca debe impedir que se apunte
+                logging.exception("no pude sugerir una fecha")
+
+    def suggest_task(self, id: int, day: str | None, time: str | None) -> bool:
+        """La fecha que propone Aurora (None: se la quita). No cuenta como cambio de la persona: no toca updated_at, para que lo que
+        ella haga sin conexión no choque con esto. Nunca pisa un día que ella eligió, ni un «sin fecha» a propósito."""
+        with self._lock:
+            n = self._db.execute("UPDATE tasks SET day = ?, time = ?, suggested = ?, rang = NULL WHERE id = ? AND done_at IS NULL "
+                                 "AND (day IS NULL OR suggested = 1) AND COALESCE(suggested, 0) <> ? AND day IS NOT ?",
+                                 (day, time if day else None, hazlo.SUGERIDA if day else None, id, hazlo.SIN_FECHA, day)).rowcount
+            if n:
+                with origen("programa"):
+                    self._log("task", id, f"fecha sugerida: {self._cuando(day, time)}")
+            self._commit()
+        return n > 0
+
+    def stale_suggestions(self, today: str) -> list[int]:
+        with self._lock:
+            return [i for (i,) in self._db.execute("SELECT id FROM tasks WHERE done_at IS NULL AND suggested = 1 AND day < ? ORDER BY id", (today,))]
+
+    def undated_tasks(self) -> list[int]:
+        """Pendientes sin fecha a los que se les puede proponer una, del más viejo al más nuevo."""
+        with self._lock:
+            return [i for (i,) in self._db.execute("SELECT id FROM tasks WHERE done_at IS NULL AND day IS NULL AND list IS NULL "
+                                                   "AND COALESCE(suggested, 0) = 0 ORDER BY id")]
+
+    def busy_days(self, now: datetime, menos: int = 0) -> dict[str, list[str | None]]:
+        """Lo que ya hay por día desde hoy: {día: [horas o None]}. Sin las compras, lo que se repite ni el pendiente [menos]."""
+        today, out = now.date().isoformat(), {}
+        with self._lock:
+            rows = self._db.execute("SELECT day, time FROM tasks WHERE done_at IS NULL AND list IS NULL AND day >= ? AND id <> ?",
+                                    (today, menos)).fetchall()
+            rows += self._db.execute("SELECT substr(due, 1, 10), substr(due, 12, 5) FROM reminders WHERE done = 0 AND repeat IS NULL "
+                                     "AND due >= ?", (today,)).fetchall()
+        for day, time in rows:
+            out.setdefault(day, []).append(time)
+        return out
 
     @staticmethod
     def _cuando(day: str | None, time: str | None) -> str:
@@ -586,8 +725,8 @@ class Store:
     def schedule_task(self, id: int, day: str | None, time: str | None = None, dur: int | None = None) -> bool:
         """Cambia día, hora y duración. Sin día no hay hora (queda «sin fecha»). Hecho o no, se puede reprogramar."""
         with self._lock:
-            n = self._db.execute("UPDATE tasks SET day = ?, time = ?, dur = COALESCE(?, dur), rang = NULL, updated_at = ? WHERE id = ?",
-                                 (day or None, (time or None) if day else None, dur, self._stamp(), id)).rowcount
+            n = self._db.execute("UPDATE tasks SET day = ?, time = ?, dur = COALESCE(?, dur), rang = NULL, updated_at = ?, suggested = ? WHERE id = ?",
+                                 (day or None, (time or None) if day else None, dur, self._stamp(), None if day else hazlo.SIN_FECHA, id)).rowcount
             if n:
                 self._log("task", id, f"movido a {self._cuando(day, time if day else None)}")
             self._commit()
@@ -714,8 +853,9 @@ class Store:
 
     def set_task_day(self, id: int, day: str | None) -> bool:
         with self._lock:
-            n = self._db.execute("UPDATE tasks SET day = ?, time = CASE WHEN ? IS NULL THEN NULL ELSE time END, updated_at = ? "
-                                 "WHERE id = ? AND done_at IS NULL", (day, day, self._stamp(), id)).rowcount
+            n = self._db.execute("UPDATE tasks SET day = ?, time = CASE WHEN ? IS NULL THEN NULL ELSE time END, updated_at = ?, "
+                                 "suggested = ? WHERE id = ? AND done_at IS NULL",
+                                 (day, day, self._stamp(), None if day else hazlo.SIN_FECHA, id)).rowcount
             if n:
                 self._log("task", id, f"movido a {self._cuando(day, None)}")
             self._commit()
@@ -726,10 +866,10 @@ class Store:
     # ---- alarmas de pendientes con hora (también suenan, como los recordatorios)
 
     def timed_tasks(self) -> list[dict]:
-        """Pendientes sin hacer con día y hora: los que deben sonar."""
+        """Pendientes sin hacer con día y hora: los que deben sonar. Una hora sugerida no suena: él no la puso."""
         with self._lock:
             rows = self._db.execute("SELECT id, text, day, time, rang FROM tasks WHERE done_at IS NULL AND day IS NOT NULL "
-                                    "AND time IS NOT NULL ORDER BY day, time").fetchall()
+                                    "AND time IS NOT NULL AND COALESCE(suggested, 0) <> 1 ORDER BY day, time").fetchall()
         out = []
         for i, t, d, tm, rang in rows:
             try:
@@ -926,9 +1066,10 @@ class Store:
     # ---- 0.27: una sola lista (pares repetidos)
 
     def open_items(self) -> list[dict]:
-        """Pendientes sin hacer y recordatorios pendientes o vencidos: {"kind", "id", "text", "when"}."""
+        """Pendientes sin hacer y recordatorios pendientes o vencidos: {"kind", "id", "text", "when"}. Una fecha sugerida no es de él: sin fecha."""
         with self._lock:
-            tasks = self._db.execute("SELECT id, text, day, time FROM tasks WHERE done_at IS NULL ORDER BY id").fetchall()
+            tasks = self._db.execute("SELECT id, text, CASE WHEN suggested = 1 THEN NULL ELSE day END, time FROM tasks "
+                                     "WHERE done_at IS NULL ORDER BY id").fetchall()
         out = [{"kind": "task", "id": i, "text": t, "when": (f"{d}T{tm}" if tm else d) if d else None} for i, t, d, tm in tasks]
         out += [{"kind": "reminder", "id": r.id, "text": r.text, "when": r.due.isoformat(timespec="minutes")}
                 for r in self._reminders("done IN (0, 2)")]
