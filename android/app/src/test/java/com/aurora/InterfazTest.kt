@@ -78,6 +78,21 @@ class InterfazTest {
         assertEquals(70, AgendaEdit.created(s, s.copy(notes = listOf(Note(70, "nueva")) + s.notes), Change("add", Change.NOTE, -5, mapOf("text" to "nueva"))))
     }
 
+    /** 0.35: al ordenar se puede estirar el bloque: la duración llega al hub, se ve en la pantalla y «Regresar» la devuelve. */
+    @Test fun laDuracionVaYRegresa() {
+        for ((kind, op, id) in listOf(Triple("task", "schedule", 41), Triple("reminder", "reschedule", 5))) {
+            val c = Interfaz.cambios("""[{"op":"$op","kind":"$kind","id":$id,"data":{"day":"2026-12-24","time":"18:15","dur":75}}]""") { -1 }.single()
+            assertEquals(75, JSONObject(AgendaEdit.request(c).third!!).getInt("dur"))
+            val k = if (kind == "task") Item.Kind.TASK else Item.Kind.REMINDER
+            val n = AgendaEdit.apply(s, c, ahora)
+            assertEquals(75, Interfaz.item(n.find(k, id)!!).getInt("dur"))
+            val v = AgendaEdit.inverse(s, c).fold(n) { a, x -> AgendaEdit.apply(a, x, ahora) }.find(k, id)!!
+            assertEquals("2026-12-23", v.day); assertEquals(30, v.minutes)
+        }
+        // sin tocar la duración no se manda ninguna
+        assertFalse(AgendaEdit.inverse(s, Change("schedule", "task", 41, mapOf("day" to hoy))).single().data.containsKey("dur"))
+    }
+
     @Test fun gemeloIgnoraComprasYLoHecho() {
         assertEquals(5, Interfaz.gemelo(s, "cambiar el filtro")?.id)
         assertNull(Interfaz.gemelo(s, "tortilla"))

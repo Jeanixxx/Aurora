@@ -86,6 +86,7 @@ class Puente(private val act: MainActivity) {
     /** Las citas del calendario del teléfono de un mes («2026-12»). */
     @JavascriptInterface fun citas(mes: String): String {
         val d = LocalDate.parse("$mes-01")
+        CalendarReader.forget()   // 0.35: la pantalla guarda el mes y solo pregunta cuando pudo cambiar: nada de copias de hace 30 s
         return Interfaz.citas(mes, CalendarReader.between(act, d, d.lengthOfMonth()).orEmpty()).toString()
     }
 
