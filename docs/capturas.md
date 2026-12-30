@@ -25,6 +25,9 @@ Para ver los cambios de una rama antes de unirla a main, usa su carpeta (`actual
 
 - `acciones.py`: toca cada botón, arrastra, escribe y habla; revisa qué le pide al teléfono, con qué datos, y que «Deshacer» regrese.
   Con el nombre de una parte corre solo esa: `python3 acciones.py calendario`.
+- `ordenar.py` (mover y estirar el bloque, la rueda, los choques, los gestos), `limpiar.py` (notas una por una; compara «parece hecha» con
+  `hub/aurora/similar.py`), `proactiva.py` (fecha sugerida, siguiente paso, cuánto gastar) y `ventanas.py` (cambia una cosa y lee, sin
+  recargar, que Hoy, Calendario, Recordatorios y Pendientes digan lo mismo).
 - `capturas.py <carpeta>`: cada ventana de noche, de día, sin datos y en una pantalla chica (360 × 640), más hojas, voz y la entrada cuadro por cuadro.
 
 En tu PC: `pip install playwright` y Google Chrome (`CHROME=<ruta>` si no está en `/usr/bin/google-chrome`).

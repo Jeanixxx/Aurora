@@ -6,15 +6,21 @@ const sw = (id, on, name) => `<button type="button" class="sw" role="switch" ari
 const group = (t, n = '', bad) => `<div class="group ${bad ? 'badg' : ''}" data-key="g-${esc(t)}"><h2>${t}</h2><span class="small mist">${n}</span></div>`;
 
 /** Renglón: la casilla lo marca, tocarlo lo abre y mantenerlo lo levanta para llevarlo a la papelera. */
-function row({ id, t, right, bad, done, doing, big, rep, what = 'done' }) {
+function row({ id, t, right, bad, done, doing, big, rep, sug, what = 'done' }) {
   return `<div class="wrap" data-key="${id}"><div class="row ${big ? 'big' : ''} ${done ? 'on' : ''}">${ck(id, done, t + (doing ? ', en curso' : ''), what).replace('class="ck"', `class="ck ${doing ? 'doing' : ''}"`)}
     <button type="button" class="mid press" data-drag="${id}" data-a="${what === 'cart' ? 'cart' : 'item'}:${id}"><b><span class="strike ${done ? 'on' : ''}">${esc(t)}</span></b></button>
-    ${rep ? `<span class="mist" title="${rep}">${icon('rep', 17, 2)}</span>` : ''}${what === 'cart' && !done ? `<button type="button" class="num press qty" data-a="buy:${id}" aria-label="Cantidad y tienda: ${esc(t)}">${right || icon('pen', 18)}</button>` : right ? `<span class="num" style="font-size:15px;color:var(${bad ? '--bad' : '--mist'})">${right}</span>` : ''}</div></div>`;
+    ${rep ? `<span class="mist" title="${rep}">${icon('rep', 17, 2)}</span>` : ''}${what === 'cart' && !done ? `<button type="button" class="num press qty" data-a="buy:${id}" aria-label="Cantidad y tienda: ${esc(t)}">${right || icon('pen', 18)}</button>` : sug && right ? sugBtn(id, right) : right ? `<span class="num" style="font-size:15px;color:var(${bad ? '--bad' : '--mist'})">${right}</span>` : ''}</div></div>`;
 }
+/** La fecha la puso Aurora: se ve distinta y tocarla la acepta; para cambiarla se abre la cosa, como siempre. */
+const sugBtn = (id, t) => `<button type="button" class="sug press" data-a="sugiere:${id}" aria-label="Aceptar la fecha sugerida: ${t}"><span class="num">${t}</span><small>sugerida ${icon('check', 13, 2.6)}</small></button>`;
 const foldbox = (k, t, n, html) => `<div class="${AG.fold[k] ? 'open' : ''}" data-key="f-${k}"><button type="button" class="foldrow press" data-a="foldbox:${k}" aria-expanded="${!!AG.fold[k]}">${t} ${n}<span class="chev">${icon('chev', 20)}</span></button><div class="fold"><div>${html}</div></div></div>`;
 
 // ---------------------------------------------------------------- Hoy
-const loose = () => uno(D.items).filter(i => !i.done && i.day && (i.day < HOY || (i.day === HOY && i.time && mins(i.time) < AHORA))).sort((a, b) => (a.k === 'rem' ? 0 : 1) - (b.k === 'rem' ? 0 : 1) || (b.day || '').localeCompare(a.day || ''));
+/** Lo que falta ordenar: primero lo atrasado (los recordatorios antes) y luego los pendientes sin fecha, menos los que hoy dejaste para después. */
+const loose = () => {
+  const L = uno(D.items).filter(i => !i.done), tarde = L.filter(i => i.day && (i.day < HOY || (i.day === HOY && i.time && mins(i.time) < AHORA))).sort((a, b) => (a.k === 'rem' ? 0 : 1) - (b.k === 'rem' ? 0 : 1) || (b.day || '').localeCompare(a.day || ''));
+  return [...tarde, ...L.filter(i => i.k === 'task' && !i.day && !pospuesto(i.id)).sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || (a.doing ? 1 : 0) - (b.doing ? 1 : 0))];
+};
 const todayCards = () => [...uno(D.items).filter(i => !i.done && i.k === 'rem' && i.day && i.day < HOY), ...onDay(HOY).filter(i => !fin(i))];
 const HO = { sel: null, now: null, from: null, t0: 0, grow: 1 };
 function count() { const t = onDay(HOY), l = uno(D.items).filter(i => !i.done && i.k === 'rem' && i.day < HOY).length; return [t.filter(fin).length, t.length + l]; }
@@ -34,23 +40,24 @@ const offline = () => !D.hub ? '' : !D.online ? `sin conexión${D.queued ? `, ${
 function renderHoy(animate) {
   $('#hoy-d').textContent = [`${cap(DN[dow(HOY)])} ${dnum(HOY)}`, offline()].filter(Boolean).join(' · '); $('#hoy-h').textContent = `${hello()}, señor.`;
   const [a, b] = count(); rollTo($('#c-done'), a); rollTo($('#c-all'), b); $('#c-all').parentElement.style.visibility = b ? '' : 'hidden';
-  const next = onDay(HOY).find(i => !fin(i) && i.time && mins(i.time) >= AHORA), n = loose().length, box = $('#hoy-say');
+  const next = onDay(HOY).find(i => !fin(i) && i.time && mins(i.time) >= AHORA), n = tanda().length, box = $('#hoy-say');
   if (box.dataset.v !== String(n)) { box.dataset.v = n; box.innerHTML = n ? `<div class="leadbar">${btn(n === 1 ? 'Ordenar una cosa' : `Ordenar ${n} cosas`, 'lead', 'pri')}</div>` : ''; if (animate) anim(box, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 260); }
   const list = todayCards(), cards = $('#cards'), keep = cards.scrollLeft;
   if (!list.find(i => i.id === HO.sel)) HO.sel = ((next && list.find(i => i.id === next.id)) || list[0] || {}).id;
   flip(cards, () => {
     cards.innerHTML = list.map(i => {
       const m = i.time && i.day === HOY ? mins(i.time) - AHORA : null, side = m !== null && m >= 0 && m < 60 ? `en ${m} min` : '';
-      return `<article class="card" data-key="${i.id}" data-card="${i.id}"><button type="button" data-a="item:${i.id}" aria-label="${esc(i.t)}, ${kindName(i)}" style="display:block;width:100%"><span style="display:flex;align-items:center;justify-content:space-between;height:22px">${mark(i, 19)}<span class="num" style="font-size:15px;font-weight:500;color:var(${isLate(i) ? '--bad' : '--ink'})">${i.day < HOY ? rel(i.day) + ' ' : ''}${i.time ? h12(i.time) : ''}</span></span><span class="cut" style="display:block;font-size:20px;line-height:26px;font-weight:500;margin-top:4px">${esc(i.t)}</span></button>
-        <div style="display:flex;align-items:center;justify-content:space-between">${i.k === 'ev' ? `<span class="small mist cut">${esc(i.note || '')}</span>` : btn('Hecho', 'done:' + i.id, 'pri')}<span class="small mist" style="flex:none">${side}</span></div></article>`;
+      return `<article class="card" data-key="${i.id}" data-card="${i.id}"><button type="button" data-a="item:${i.id}" aria-label="${esc(i.t)}, ${kindName(i)}" style="display:block;width:100%"><span style="display:flex;align-items:center;justify-content:space-between;height:22px">${mark(i, 19)}<span class="num" style="font-size:15px;font-weight:500;color:var(${isLate(i) ? '--bad' : '--ink'})">${i.suggested ? '<small class="mist" style="font-size:14px;font-weight:400">sugerida</small> ' : ''}${i.day < HOY ? rel(i.day) + ' ' : ''}${i.time ? h12(i.time) : ''}</span></span><span class="cut" style="display:block;font-size:20px;line-height:26px;font-weight:500;margin-top:4px">${esc(i.t)}</span></button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">${i.k === 'ev' ? `<span class="small mist cut">${esc(i.note || '')}</span>` : btn('Hecho', 'done:' + i.id, 'pri')}${i.step && pasoBtn(i, 'ghost') || (i.suggested ? btn(`Aceptar${i.time ? '' : ' hoy'}`, 'sugiere:' + i.id, 'ghost') : `<span class="small mist" style="flex:none">${side}</span>`)}</div></article>`;
     }).join('') || `<article class="card" data-key="nada" style="width:100%;justify-content:center"><span class="serif" style="font-size:24px;line-height:32px">${!D.hub ? 'Falta conectarme con su PC.' : !D.loaded ? 'Aún no llega su agenda.' : count()[1] ? 'Terminó por hoy, señor.' : 'Día libre, señor.'}</span>${!D.hub ? `<div style="margin-top:14px">${btn('Conectar', 'con:hub', 'pri')}</div>` : ''}</article>`;
     cards.scrollLeft = keep;
   }, animate);
   markCard(); setDay(animate);
   const M = D.msg, last = M.l[M.l.length - 1] || '', who = last.split(': ')[0], says = last.slice(who.length + 2), top = D.items.filter(i => i.top && !i.done).slice(0, 3), left = D.shop.filter(s => !s.done), mini = (t, v, x) => `<span class="small mist">${t}</span><b class="num" style="display:block;font-size:22px;line-height:30px;font-weight:500;white-space:nowrap">${v}</b>`;
   $('#tiles').innerHTML = `${M.n && last ? `<div class="tile" data-key="msg" style="display:flex;align-items:center;gap:12px;padding-right:10px"><button type="button" class="grow press" data-a="inbox" aria-label="Mensajes sin leer: ${M.n}"><span class="small mist cut" style="display:block">${esc(who)}${M.n > 1 ? ` · ${M.n - 1} más` : ''}</span><span class="cut2" style="font-size:17px;font-weight:500">${esc(says)}</span></button><button type="button" class="ib press" data-a="reply" aria-label="Responder a ${esc(who)}" style="color:var(--lilac)">${icon('reply', 25)}</button></div>` : ''}
+    ${D.gasto && D.gasto.line ? `<button type="button" class="tile press" data-key="gasto" data-a="money"><span class="small mist num" style="display:flex;justify-content:space-between"><span>Dinero</span><span>${D.money ? esc(D.money.v) : ''}</span></span><span class="num" style="display:block;font-size:17px;line-height:24px;font-weight:500;text-wrap:balance">${esc(D.gasto.line)}</span></button>` : ''}
     <div style="display:flex;gap:10px"><div class="tile grow"><p class="small mist" style="margin-bottom:4px">Mis 3</p>${top.map(i => `<div data-key="top-${i.id}" style="display:flex;align-items:center;gap:12px;min-height:48px">${ck(i.id, false, i.t)}<button type="button" class="grow" data-a="item:${i.id}" style="font-size:15px;line-height:20px;min-height:44px">${esc(i.t)}</button></div>`).join('')}${top.length < 3 ? `<button type="button" class="press" data-a="pick3" aria-label="Elegir otra para hoy" style="display:block;height:44px;color:var(--lilac)">${icon('plus', 24)}</button>` : ''}</div>
-    <div style="width:min(130px,34%);display:flex;flex-direction:column;gap:10px;flex:none"><button type="button" class="tile press grow" data-a="goto:com">${mini('Compras', left.length)}</button><button type="button" class="tile press grow" data-a="money">${mini('Dinero', !D.money ? '—' : D.money.v.length > 8 ? `<span style="font-size:17px">${esc(D.money.v)}</span>` : esc(D.money.v))}</button></div></div>`;
+    <div style="width:min(130px,34%);display:flex;flex-direction:column;gap:10px;flex:none"><button type="button" class="tile press grow" data-a="goto:com">${mini('Compras', left.length)}</button>${D.gasto && D.gasto.line ? '' : `<button type="button" class="tile press grow" data-a="money">${mini('Dinero', !D.money ? '—' : D.money.v.length > 8 ? `<span style="font-size:17px">${esc(D.money.v)}</span>` : esc(D.money.v))}</button>`}</div></div>`;
 }
 
 // la cortina: sube donde hay más que hacer y se acomoda sola cuando el día cambia
@@ -167,7 +174,7 @@ function tabMark() {
 function setTab(k) { if (k === AG.tab && cur === 3) { agS().scrollTo({ top: 0, behavior: still() ? 'instant' : 'smooth' }); return; } go('agenda', { sub: SUB.indexOf(k) }); }
 /** Dos cosas que parecen la misma (las encuentra el hub): Aurora pregunta, tú eliges. */
 const pairs = k => D.pairs.filter(p => p.a.id[0] === k || p.b.id[0] === k).slice(0, 1).map(p => `<button type="button" class="late press" data-key="p-${esc(p.key)}" data-a="pair:${esc(p.key)}" style="width:calc(100% - 40px);padding-right:12px;background:var(--surf)"><span style="color:var(--lilac)">${icon('copy', 18, 2)}</span><span class="grow cut">¿Es lo mismo? ${esc(p.a.t)}</span><span class="mist">${icon('chev', 20)}</span></button>`).join('');
-const lateRow = l => row({ id: l.id, t: l.t, right: `${rel(l.day)}${l.time ? ' ' + h12(l.time) : ''}`, bad: true, doing: l.doing });
+const lateRow = l => row({ id: l.id, t: l.t, sug: l.suggested, right: `${rel(l.day)}${l.time ? ' ' + h12(l.time) : ''}`, bad: true, doing: l.doing });
 const none = t => `<p class="serif" data-key="nada" style="font-size:22px;line-height:30px;padding:56px 20px;text-align:center">${t}</p>`;
 const VIEW = {
   cal: () => CAL.html(),
@@ -185,7 +192,7 @@ const VIEW = {
       const col = (k, n, l) => `<section class="bc" data-drop="col:${k}"><h2>${n}<span>${l.length}</span></h2>${l.map(i => `<button type="button" class="bcard press" data-key="${i.id}" data-drag="${i.id}" data-a="item:${i.id}" ${i.done ? 'style="color:var(--done)"' : ''}>${esc(i.t)}</button>`).join('')}</section>`;
       return `${chips}<div class="board">${col('todo', 'Por hacer', un.filter(i => !i.doing))}${col('doing', 'En curso', un.filter(i => i.doing))}${col('done', 'Hecho', dn)}</div>`;
     }
-    const r = i => row({ id: i.id, t: i.t, done: i.done, doing: i.doing, right: i.done ? '' : i.day === HOY ? h12(i.time || '') : i.day ? rel(i.day) : '' }), list = F[AG.filter];
+    const r = i => row({ id: i.id, t: i.t, done: i.done, doing: i.doing, sug: i.suggested && !i.done, right: i.done ? '' : i.day === HOY ? h12(i.time || '') || (i.suggested ? 'hoy' : '') : i.day ? rel(i.day) : '' }), list = F[AG.filter];
     if (AG.filter !== 'todos') return `${chips}<div class="pad" style="padding-top:6px">${list.map(r).join('') || none('Nada aquí, señor.')}</div>`;
     const top = list.filter(i => i.top), rest = list.filter(i => !i.top), g = (t, l, f = r, bad) => l.length ? group(t, '', bad) + l.map(f).join('') : '';
     return `${chips}${pairs('t')}<div class="pad">${top.length ? `<div class="inbox" data-key="g-top" style="margin-top:8px;padding:12px 16px 4px;border-radius:20px;background:var(--surf)"><h2 style="font-size:15px;line-height:20px;font-weight:500;color:var(--lilac)">Mis 3</h2>${top.map(r).join('')}</div>` : ''}
@@ -202,7 +209,7 @@ const VIEW = {
       ${inn.length ? foldbox('com', 'En el carrito', inn.length, inn.map(r).join('')) : ''}
       ${D.usual.length ? `<div class="bag" style="padding:16px 0 0">${D.usual.map((u, k) => `<button type="button" class="pillx press" data-key="u-${esc(u.t)}" data-a="usual:${k}"><span style="color:var(--lilac)">${icon('plus', 18, 2.2)}</span>${esc(u.t)}</button>`).join('')}</div>` : ''}</div>`;
   },
-  not: () => !D.notes.length ? none('Sin notas, señor.') : `<div class="notes">${[...D.notes].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0)).map(n => `<button type="button" class="note press ${n.pin ? 'pin' : ''}" data-key="${n.id}" data-drag="${n.id}" data-drop="note:${n.id}" data-a="note:${n.id}"><span class="nt">${esc(n.t)}</span>${n.pin ? `<small style="justify-content:flex-end;margin-top:4px;color:var(--peach)">${icon('pin', 17, 2)}</small>` : ''}</button>`).join('')}</div>`,
+  not: () => !D.notes.length ? none('Sin notas, señor.') : `${limpiaBtn()}<div class="notes">${[...D.notes].sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0)).map(n => `<button type="button" class="note press ${n.pin ? 'pin' : ''}" data-key="${n.id}" data-drag="${n.id}" data-drop="note:${n.id}" data-a="note:${n.id}"><span class="nt">${esc(n.t)}</span>${n.pin ? `<small style="justify-content:flex-end;margin-top:4px;color:var(--peach)">${icon('pin', 17, 2)}</small>` : ''}</button>`).join('')}</div>`,
 };
 let cartWas = null;
 function renderTab(k, animate) {
@@ -210,4 +217,4 @@ function renderTab(k, animate) {
   if (k === 'com') { const n = D.shop.filter(s => s.done).length / Math.max(1, D.shop.length); if (animate && cartWas !== null && cartWas !== n) anim($('#cartbar'), [{ transform: `scaleX(${cartWas})` }, { transform: `scaleX(${n})` }], 440); cartWas = n; }
 }
 const renderAgenda = animate => TABS.forEach(([k]) => renderTab(k, animate && k === AG.tab));
-function refresh() { renderHoy(cur === 2); renderAgenda(cur === 3); renderTu(cur === 4); hint(); }
+function refresh() { renderHoy(cur === 2); renderAgenda(cur === 3); renderTu(cur === 4); hint(); fichaViva(); }

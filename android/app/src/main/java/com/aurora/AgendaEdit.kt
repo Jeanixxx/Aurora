@@ -122,9 +122,8 @@ object AgendaEdit {
         }
         val i = before.find(kind(c), c.id) ?: return emptyList()
         return when (c.op) {
-            "reschedule" -> listOf(Change("reschedule", c.kind, c.id, mapOf("day" to i.day, "time" to i.time, "confirm_early" to true)))
-            "schedule" -> listOf(Change("schedule", c.kind, c.id, mapOf("day" to i.day, "time" to i.time, "dur" to i.dur.takeIf { it > 0 },
-                                                                       "confirm_early" to true)))
+            "reschedule" -> listOf(Change("reschedule", c.kind, c.id, mapOf("day" to i.day, "time" to i.time, "confirm_early" to true) + duraba(i, c)))
+            "schedule" -> listOf(Change("schedule", c.kind, c.id, mapOf("day" to i.day, "time" to i.time, "confirm_early" to true) + duraba(i, c)))
             "complete" -> listOf(Change("reopen", c.kind, c.id))
             "reopen" -> listOf(Change("complete", c.kind, c.id))
             "status" -> listOf(c.with("status", when (i.status) { Item.Status.DOING -> "doing"; Item.Status.DONE -> "done"; else -> "todo" }))
@@ -134,6 +133,9 @@ object AgendaEdit {
             else -> emptyList()
         }
     }
+
+    /** 0.35: cuánto duraba, si el cambio lo tocó. El hub no sabe borrar una duración: sin ella regresa a 30 min, que es como se dibuja. */
+    private fun duraba(i: Item, c: Change): Map<String, Any?> = if (i.dur > 0 || c.int("dur") != null) mapOf("dur" to i.minutes) else emptyMap()
 
     /**
      * 0.32: el número definitivo de algo que se creó aquí con número provisional, buscándolo entre lo que ahora dice el hub y antes no
