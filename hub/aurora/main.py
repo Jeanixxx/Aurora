@@ -89,7 +89,7 @@ def build_app(db_path: str = "aurora.db"):
                           maneja=coche.maneja, espera_si=lambda: gate.pending() is not None)
     daily = DailySummary(store, lambda: empujones.con_resumen(lambda: api["app"].state.brief(MORNING_PROMPT)),
                          lambda text: outbox.push({"type": "speak", "text": text}))
-    dinero = Dinero(outbox, store)   # 0.34: cuánto puede gastar, si le alcanza y los avisos de dinero
+    dinero = Dinero(outbox, store, maneja=coche.maneja)   # 0.34: cuánto puede gastar, si le alcanza y los avisos de dinero
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
