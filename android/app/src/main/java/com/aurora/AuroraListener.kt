@@ -28,6 +28,7 @@ class AuroraListener : NotificationListenerService() {
     private fun sync() {
         val bar = try { activeNotifications } catch (e: Exception) { null } ?: return
         val items = JSONArray()
+        ReplyExecutor.barra(bar.map { it.key }.toSet())
         // de la más vieja a la más nueva: así también se puede responder a lo que llegó antes de conectarse
         bar.sortedBy { it.postTime }.mapNotNull { sbn -> item(sbn)?.also { ReplyExecutor.remember(sbn) } }
             .takeLast(300).forEach { items.put(it) }
@@ -91,6 +92,7 @@ class AuroraListener : NotificationListenerService() {
             .put("app", sbn.packageName)
             .put("chat", chat)
             .put("text", text ?: JSONObject.NULL)
+            .put("group", ReplyExecutor.esGrupo(extras))
             .put("key", sbn.key)
             // la hora en que llegó de verdad, no la hora en que Aurora la mandó
             .put("ts", LocalDateTime.ofInstant(Instant.ofEpochMilli(sbn.postTime), ZoneId.systemDefault()).withNano(0).toString())
@@ -122,6 +124,7 @@ class AuroraListener : NotificationListenerService() {
 
     /** La abriste o la quitaste: para Aurora pasa a «ya vista» (no se borra: «¿qué me escribieron hoy?» la encuentra). */
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        ReplyExecutor.quita(sbn.key)
         if (sbn.packageName == packageName || HubClient.token.isEmpty()) return
         Thread { if (!HubClient.call("POST", "/notifications/seen", JSONObject().put("key", sbn.key).toString()).ok) needSync = true }.start()
     }

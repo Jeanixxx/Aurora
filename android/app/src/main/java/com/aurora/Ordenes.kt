@@ -55,7 +55,9 @@ object Ordenes {
 
     private fun execute(ctx: Context, c: JSONObject) {
         val result: Pair<Boolean, String> = when (c.optString("type")) {
-            "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"))
+            "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"), c.optString("app"))
+            // 0.35: qué chats se pueden contestar ahora mismo, para que el hub proponga el nombre exacto
+            "chats" -> true to ReplyExecutor.chats(ctx)
             "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
             "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
             "call" -> PhoneActions.call(ctx, c.getString("contact"))

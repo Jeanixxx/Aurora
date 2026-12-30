@@ -107,7 +107,8 @@ object PhoneActions {
         val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!canLaunch(ctx)) return false to "Android no deja llamar con la pantalla apagada. Activa «Abrir apps con la pantalla apagada» en el panel de Aurora, o abre Aurora y vuelve a pedirlo"
-        val who2 = matched?.let { "|nombre=$it" }.orEmpty()
+        // el nombre va al final y completo; «parcial» avisa que no era exactamente lo que se dijo, para que Aurora aclare a quién llama
+        val who2 = matched?.let { (if (ContactMatch.exact(who, it)) "" else "|parcial=1") + "|nombre=$it" }.orEmpty()
         return runCatching { ctx.startActivity(intent); true to ((if (direct) "ok" else "ok, abrí el marcador: toca llamar") + who2) }
             .getOrElse { false to "Android no me dejó iniciar la llamada" }
     }
