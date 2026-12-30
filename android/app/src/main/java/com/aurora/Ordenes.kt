@@ -54,6 +54,17 @@ object Ordenes {
     }
 
     private fun execute(ctx: Context, c: JSONObject) {
+        // 0.35: las que necesitan la pantalla pueden desbloquear con sus audífonos y vuelven a bloquear; las demás pasan de largo
+        val result = Desbloqueo.con(ctx, c.optString("type")) { hacer(ctx, c) ?: CALLADA }
+        if (result === CALLADA) return
+        report(c.getString("id"), result.first, result.second)
+        if (result.first) Gasto.hecha(c.optString("type"), c.optString("app"))   // lo anotado en Ábaco cambia cuánto se puede gastar hoy
+    }
+
+    private val CALLADA = true to ""   // la orden no espera acuse
+
+    /** Hace la orden: (ok, detalle), o null si no espera acuse. */
+    private fun hacer(ctx: Context, c: JSONObject): Pair<Boolean, String>? {
         val result: Pair<Boolean, String> = when (c.optString("type")) {
             "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"))
             "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
@@ -88,12 +99,11 @@ object Ordenes {
                     AuroraVoice.init(ctx)
                     AuroraVoice.say(text)
                 }
-                return   // un recordatorio no espera acuse
+                return null   // un recordatorio no espera acuse
             }
             // hub más nuevo que la app: se dice en vez de callar, para que el hub no espere en vano
             else -> false to "esta versión de Aurora no sabe hacer «${c.optString("type")}»; actualiza la app"
         }
-        report(c.getString("id"), result.first, result.second)
-        if (result.first) Gasto.hecha(c.optString("type"), c.optString("app"))   // lo anotado en Ábaco cambia cuánto se puede gastar hoy
+        return result
     }
 }

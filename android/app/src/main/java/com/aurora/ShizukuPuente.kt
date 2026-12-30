@@ -3,10 +3,14 @@ package com.aurora
 import android.content.Context
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 0.31 (fase 4 del plan): Shizuku, las llaves de mantenimiento sin root. Shizuku (app aparte) corre con los permisos de la
- * depuración y le presta a Aurora el poder de correr comandos de sistema, solo los de [AjustesTelefono]. Hay que
+ * depuración y le presta a Aurora el poder de correr comandos de sistema: solo los de [AjustesTelefono] y, desde 0.35, los de
+ * desbloquear y volver a bloquear ([Desbloqueo]). Hay que
  * encenderlo otra vez después de cada reinicio del teléfono (así funciona Shizuku sin root).
  */
 object ShizukuPuente {
@@ -56,13 +60,34 @@ object ShizukuPuente {
      * Shizuku 13 dejó privado newProcess (pide usar un servicio propio); para comandos de una línea basta con llamarlo
      * directo. Si una versión futura lo quita, esto falla con un mensaje claro y nada más.
      */
-    private fun correr(cmd: List<String>): Pair<Int, String> = try {
+    private fun proceso(cmd: List<String>): Process {
         val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
         m.isAccessible = true
-        val p = m.invoke(null, cmd.toTypedArray(), null, null) as Process
+        return m.invoke(null, cmd.toTypedArray(), null, null) as Process
+    }
+
+    private fun correr(cmd: List<String>): Pair<Int, String> = try {
+        val p = proceso(cmd)
         val salida = (p.inputStream.bufferedReader().readText() + p.errorStream.bufferedReader().readText()).trim()
         p.waitFor() to salida
     } catch (e: Exception) {
         -1 to (e.cause?.message ?: e.message ?: e.javaClass.simpleName)
+    }
+
+    /**
+     * 0.35: le pasa [texto] a un `sh` por su entrada, no como argumento: así no sale en `ps` ni en el registro de Shizuku (que apunta los
+     * argumentos de cada proceso). Devuelve lo que imprimió si salió bien antes de [limiteMs]; si no, null y nada más: el porqué podría
+     * traer dentro lo que se le pasó.
+     */
+    fun guion(texto: String, limiteMs: Long = 4000): String? {
+        val p = AtomicReference<Process?>()
+        val t = FutureTask {
+            val sh = proceso(listOf("sh")).also { p.set(it) }
+            sh.outputStream.use { it.write((texto + "\n").toByteArray()) }
+            val salida = sh.inputStream.bufferedReader().readText()
+            if (sh.waitFor() == 0) salida else null
+        }
+        Thread(t).start()
+        return try { t.get(limiteMs, TimeUnit.MILLISECONDS) } catch (e: Exception) { Thread { runCatching { p.get()?.destroy() } }.start(); null }
     }
 }
