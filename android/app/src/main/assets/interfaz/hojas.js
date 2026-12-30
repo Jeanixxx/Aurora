@@ -8,13 +8,13 @@ function openSheet(html, { keep, name = '' } = {}) {
   if (!was) sheetBack = document.activeElement;
   s.style.transform = ''; s.classList.remove('drag');
   s.innerHTML = `<div class="grab" data-grab></div>${html}`; s.scrollTop = same ? top : 0; if (same) return;
-  app.classList.add('veiled'); s.classList.add('on'); pager.inert = true; $('#dock').inert = !keep;
+  app.classList.add('veiled'); s.classList.add('on'); pager.inert = true; $('#dock').inert = !keep; $('#lead').inert = true; app.classList.toggle('encima', LEAD.on);
   if (was) anim(s.children[1], [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 240);
   s.tabIndex = -1; s.focus({ preventScroll: true });
 }
 function closeSheet(quiet) {
   const s = $('#sheet'); if (!s.classList.contains('on')) return;
-  s.classList.remove('on', 'drag'); s.style.transform = ''; SHEET = ''; if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur(); if (!EAR.on) app.classList.remove('veiled'); pager.inert = false; $('#dock').inert = false; awake();
+  s.classList.remove('on', 'drag'); s.style.transform = ''; SHEET = ''; if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur(); if (!EAR.on) app.classList.remove('veiled'); $('#lead').inert = false; if (!LEAD.on) { pager.inert = false; $('#dock').inert = false; awake(); }
   if (sheetBack && sheetBack.isConnected && sheetBack.focus) sheetBack.focus({ preventScroll: true });
 }
 
@@ -22,23 +22,28 @@ function closeSheet(quiet) {
 const when = i => !i.day ? 'Sin fecha' : `${cap(rel(i.day))}${i.time ? `, ${h12(i.time)}${i.dur ? ' – ' + h12(hhmm(mins(i.time) + i.dur)) : ''}` : ''}`;
 let DR = null; // lo que llevas cambiado antes de soltar
 function openItem(id, keep) {
-  const i = get(id); if (!i) return; if (!keep) { hap('toque'); DR = { id: i.id, day: i.day || null, time: i.time || null }; } const rem = i.k === 'rem';
+  const i = get(id); if (!i) return; if (!keep) { hap('toque'); DR = { id: i.id, day: i.day || null, time: i.time || null }; } DR.was = JSON.stringify(i); DR.d0 = i.day || null; DR.t0 = i.time || null; const rem = i.k === 'rem';
   const head = `<div style="display:flex;gap:12px;align-items:flex-start"><span style="width:26px;height:29px;display:grid;place-items:center">${mark(i, 22)}</span><div class="grow"><h1>${esc(i.t)}</h1>${i.note ? `<p class="mist" style="margin-top:4px;white-space:pre-line">${esc(i.note)}</p>` : ''}</div>${i.rep ? `<span class="mist" style="padding-top:3px" title="${i.rep}">${icon('rep', 22, 2)}</span>` : ''}</div>`;
-  if (i.k === 'ev') { openSheet(`<div>${head}<p class="num" style="font-size:18px;margin:14px 0 4px 38px">${when(i)}${i.time ? '' : ', todo el día'}</p><p class="small mist" style="margin:0 0 8px 38px">Del calendario del teléfono</p></div>`); return; }
+  if (i.k === 'ev') { openSheet(`<div>${head}<p class="num" style="font-size:18px;margin:14px 0 4px 38px">${when(i)}${i.time ? '' : ', todo el día'}</p><p class="small mist" style="margin:0 0 8px 38px">Del calendario del teléfono</p></div>`, { name: 'item' }); return; }
   // otra vez de algo que se repite: marcarla es marcar la que sigue, así que se dice
-  if (i.occ) { openSheet(`<div>${head}<p class="num" style="font-size:18px;margin:14px 0 20px 38px">${when(i)}<span class="mist">, ${lc(i.rep || '')}</span></p>${btn('Abrir la que sigue', 'item:' + i.id.split('@')[0], 'pri big fillw')}</div>`); return; }
+  if (i.occ) { openSheet(`<div>${head}<p class="num" style="font-size:18px;margin:14px 0 20px 38px">${when(i)}<span class="mist">, ${lc(i.rep || '')}</span></p>${btn('Abrir la que sigue', 'item:' + i.id.split('@')[0], 'pri big fillw')}</div>`, { name: 'item' }); return; }
   const step = (ic, k, n1, n2) => `<div class="steprow">${icon(ic, 21)}<button type="button" class="ib press" data-a="dr:${k}|-1" aria-label="${n1}">${icon('back', 26, 2.1)}</button><button type="button" class="val num press" id="dr-${k}" data-a="${k === 'day' ? 'pickday' : 'picktime'}:${i.id}"></button><button type="button" class="ib press" data-a="dr:${k}|1" aria-label="${n2}">${icon('chev', 26, 2.1)}</button></div>`, q = (t, a) => `<button type="button" class="b ghost press" data-a="dr:${a}">${t}</button>`;
   openSheet(`<div>${head}
     <div style="height:8px"></div>${step('cal', 'day', 'Un día antes', 'Un día después')}${step('clock', 'time', 'Una hora antes', 'Una hora después')}
     <div class="quick">${q('Hoy', 'set|' + HOY)}${q('Mañana', 'set|' + add(HOY, 1))}${rem ? q('En 10 min', 'soon') : (i.time ? q('Sin hora', 'nohour') : '') + (i.day ? q('Sin fecha', 'none') : '')}</div>
-    <div style="display:flex;gap:8px" id="dr-go"></div></div>`);
+    ${i.step ? `<div style="margin-bottom:8px">${pasoBtn(i, 'soft big fillw')}</div>` : ''}<div style="display:flex;gap:8px" id="dr-go"></div></div>`, { name: 'item' });
   drawDR();
+}
+/** Lo que está abierto cambió por otro lado (la voz, la PC): la hoja dice lo mismo que las ventanas, sin perder lo que llevas movido. */
+function fichaViva() {
+  if (SHEET !== 'item' || !DR) return; const i = get(DR.id); if (!i) { closeSheet(); return; } if (JSON.stringify(i) === DR.was) return;
+  DR.id = i.id; if (DR.day === DR.d0 && DR.time === DR.t0) { DR.day = i.day || null; DR.time = i.time || null; } openItem(i.id, true);
 }
 function drawDR(k, n) {
   const i = get(DR.id), put = (e, v, on) => { if (e.dataset.v === v) return; const was = e.dataset.v; e.dataset.v = v; e.innerHTML = `<span>${v}</span>`; if (was !== undefined && on) anim(e.firstChild, [{ opacity: 0, transform: `translateX(${n * 22}px)` }, { opacity: 1, transform: 'none' }], 220); };
-  put($('#dr-day'), DR.day ? cap(rel(DR.day)) : 'Sin fecha', n); put($('#dr-time'), DR.time ? h12(DR.time) : 'Sin hora', n);
+  put($('#dr-day'), DR.day ? cap(rel(DR.day)) + (i.suggested && DR.day === i.day ? ' <small>sugerida</small>' : '') : 'Sin fecha', n); put($('#dr-time'), DR.time ? h12(DR.time) : 'Sin hora', n);
   const ch = DR.day !== (i.day || null) || DR.time !== (i.time || null), g = $('#dr-go'); if (g.dataset.v === String(ch)) return; g.dataset.v = ch;
-  g.innerHTML = (ch ? btn('Mover', 'mv:' + i.id, 'pri big grow') : btn(i.done ? 'Reabrir' : 'Hecho', 'done:' + i.id, 'pri big grow')) + `<button type="button" class="b ghost sq press" data-a="hist:${i.id}" aria-label="Historial">${icon('hist', 23)}</button><button type="button" class="b ghost sq press" data-a="del:${i.id}" aria-label="Borrar">${icon('bin', 23)}</button>`;
+  g.innerHTML = (ch ? btn('Mover', 'mv:' + i.id, 'pri big grow') : (i.suggested && !i.done ? btn('Aceptar', 'sugiere:' + i.id, 'pri big grow') : '') + btn(i.done ? 'Reabrir' : 'Hecho', 'done:' + i.id, i.suggested && !i.done ? 'ghost big grow' : 'pri big grow')) + `<button type="button" class="b ghost sq press" data-a="hist:${i.id}" aria-label="Historial">${icon('hist', 23)}</button><button type="button" class="b ghost sq press" data-a="del:${i.id}" aria-label="Borrar">${icon('bin', 23)}</button>`;
   if (n !== undefined) anim(g.firstChild, [{ transform: 'scale(.95)' }, { transform: 'none' }], 260, SPRING);
 }
 function stepDR(a) {
@@ -48,6 +53,37 @@ function stepDR(a) {
   else if (k === 'set') { n = v < (DR.day || HOY) ? -1 : 1; DR.day = v; } else if (k === 'soon') { const m = AHORA + 10; DR.day = m >= 1440 ? add(HOY, 1) : HOY; DR.time = hhmm(m % 1440); DR.sure = true; } else if (k === 'nohour') { DR.time = null; } else { DR.day = DR.time = null; } if (k !== 'soon' && k !== 'day') DR.sure = false;
   drawDR(k, n);
 }
+
+// ---------------------------------------------------------------- el paso que Aurora ya dejó listo: escribir, llamar, ir, comprar o agendar
+const PASOS = { message: 'send', call: 'phone', navigate: 'map', shop: 'cart', appointment: 'cal' };
+/** Con su nombre («Enviar a Rosa»). Lo que esta versión no sabe hacer no se ofrece. */
+function pasoBtn(i, k) {
+  const s = i.step, p = s && PASOS[s.kind]; if (!p || i.done) return '';
+  return `<button type="button" class="b ${k}" style="min-width:0;flex-shrink:1" data-a="paso:${i.id}">${icon(p, 19)}<span class="cut">${esc(s.label || 'Hacerlo')}</span></button>`;
+}
+function paso(id) {
+  const i = get(id), s = i && i.step; if (!s) return; hap('toque');
+  if (s.kind === 'message') return pasoMensaje(i); if (s.kind === 'shop') return pasoCompra(i, s); if (s.kind !== 'appointment') return pasoHaz(i, s.text || '');
+  DR = { id: i.id, day: i.day || null, time: i.time || null, cadena: true }; pickDay(i.id);
+}
+/** A quién y qué, completo, y se puede corregir. De aquí se abre su chat con el texto puesto (Paso.kt): enviarlo se toca allá. */
+function pasoMensaje(i) {
+  openSheet(`<div><h1>Para ${esc(i.step.who)}</h1><label class="sr" for="pasotext">Mensaje para ${esc(i.step.who)}</label><textarea id="pasotext" class="papel" rows="4" style="margin-top:12px">${esc(i.step.text || '')}</textarea><p id="pasono" role="alert"></p><div class="moves">${btn('Cancelar', 'closesheet', 'ghost big grow')}${btn('Abrir el chat', 'pasoenvia:' + i.id, 'pri big grow')}</div></div>`, { name: 'paso' });
+  const t = $('#pasotext'), alto = () => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, app.clientHeight * .42) + 'px'; }; t.addEventListener('input', alto); alto();
+}
+function pasoEnvia(id) { const i = get(id), t = $('#pasotext').value.trim(); if (!i) return; if (!t) { hap('no'); $('#pasotext').focus(); return; } pasoHaz(i, t); }
+/** El teléfono contesta "" si se hizo, o por qué no; solo entonces se dice. */
+function pasoHaz(i, text) {
+  const { kind, who = '' } = i.step, no = N.paso ? N.paso(JSON.stringify({ kind, who, text })) : 'Falta actualizar la app.', e = $('#pasono');
+  if (no) { hap('pide'); if (e) { e.textContent = no; anim(e, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200); } else toast(no); return; }
+  closeSheet(); hap('listo'); toast(kind === 'message' ? 'Falta tocar enviar en el chat' : kind === 'call' ? `Llamando a ${who}` : 'Ahí está el mapa');
+}
+/** Pasa a la lista de compras y sale de los pendientes; «Deshacer» regresa las dos cosas. */
+function pasoCompra(i, s) {
+  const t = s.text || i.t, w = plano(t), ya = D.shop.find(x => !x.done && plano(x.t) === w); closeSheet();
+  act(ya ? `Ya estaba en la lista: ${ya.t}` : `En la lista: ${t}`, [...(ya ? [] : [C.nuevo('shop', { text: t })]), C.borra(i)], { key: null, late: true });
+}
+
 let pickMonth = '';
 function pickDay(id, m) {
   const i = get(id); pickMonth = m || (i.day && i.day >= HOY ? i.day : HOY).slice(0, 7);
@@ -72,7 +108,7 @@ function pickTime(id) {
 }
 function openNote(id) {
   const n = D.notes.find(x => x.id === id), b = (ic, t, a) => `<button type="button" class="b ghost sq press" data-a="${a}:${id}" aria-label="${t}">${icon(ic, 23)}</button>`; hap('toque');
-  openSheet(`<div><label class="sr" for="notetext">Texto de la nota</label><textarea id="notetext" rows="4" style="width:100%;padding:14px 16px;border-radius:18px;border:1px solid var(--edge);background:var(--bg);font-size:18px;line-height:26px;resize:none;user-select:text;-webkit-user-select:text">${esc(n.t)}</textarea><div class="moves">${btn('Guardar', 'savenote:' + id, 'pri big grow')}${b('pin', n.pin ? 'Quitar de arriba' : 'Fijar arriba', 'pinnote')}${b('check', 'Hacerla pendiente', 'noteto')}${b('bin', 'Borrar', 'delnote')}</div></div>`);
+  openSheet(`<div><label class="sr" for="notetext">Texto de la nota</label><textarea id="notetext" class="papel" rows="4">${esc(n.t)}</textarea><div class="moves">${btn('Guardar', 'savenote:' + id, 'pri big grow')}${b('pin', n.pin ? 'Quitar de arriba' : 'Fijar arriba', 'pinnote')}${b('check', 'Hacerla pendiente', 'noteto')}${b('bin', 'Borrar', 'delnote')}</div></div>`);
 }
 const wave = h => `<span style="width:36px;height:28px;display:flex;align-items:center;gap:2px;color:var(--mint);flex:none">${h.p.map((v, n) => n % 2 ? `<i style="width:${Math.min(5, v / 14)}px"></i>` : `<i style="width:3px;border-radius:2px;background:currentColor;height:${clamp(5 + v * .7, 6, 28)}px"></i>`).join('')}</span>`;
 function hapticsSheet() { openSheet(`<div><h1>Toca y siente</h1><div class="vibs">${Object.entries(HAP).map(([k, h]) => `<button type="button" class="press" data-hap="${k}" aria-label="${h.n}. ${h.w}">${wave(h)}<span>${h.n}</span></button>`).join('')}</div></div>`); }

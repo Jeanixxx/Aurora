@@ -1,4 +1,4 @@
-// 0.32: Aurora: escuchar, preguntar al hub y contestar por frases; agregar desde la Agenda; ordenar el día; la entrada y el coche.
+// 0.32: Aurora: escuchar, preguntar al hub y contestar por frases; agregar desde la Agenda; la entrada y el coche. Ordenar el día vive en ordenar.js.
 // Lo que se dice o se escribe va al hub (Charla.kt); aquí solo se dibuja. Nada se manda sin el sí de la persona: el hub pregunta
 // y los botones «Sí» y «No» son esa respuesta.
 
@@ -143,67 +143,6 @@ function put(p, ok) {
 }
 function send(text) { text = text.trim(); if (!text) return; if (PAGES[cur] === 'agenda' && !EAR.on && !paraAurora(text)) agrega(text); else turn(text, false); }
 
-// ---------------------------------------------------------------- ordenar mi día: Aurora propone, tú decides
-const LEAD = { on: false };
-/** Huecos libres de verdad: de 15 en 15, sin encimar nada y con 10 minutos de aire. */
-function freeSlots(dur, max = 4, skip) {
-  const out = [];
-  for (let d = 0; d < 4 && out.length < max; d++) {
-    const day = add(HOY, d), busy = onDay(day).filter(i => i.time && !fin(i) && i.id !== skip && !(day === HOY && mins(i.time) < AHORA - 10)).map(i => [mins(i.time) - 10, mins(i.time) + (i.dur || 20) + 10]);
-    let t = d ? (dow(day) % 6 === 0 ? 600 : 1050) : Math.ceil((AHORA + 20) / 30) * 30; let n = 0; const end = 21 * 60 + 30;
-    for (; t + dur <= end && n < (d ? 1 : 3) && out.length < max; t += 30) { const hit = busy.find(b => t < b[1] && t + dur > b[0]); if (hit) { continue; } out.push({ day, t }); n++; t += Math.max(0, Math.ceil(dur / 30) * 30 - 30) + 30; }
-  }
-  return out;
-}
-function lead() {
-  const q = loose(); hideToast(); closeSheet(true); if (EAR.on) closeEar();
-  if (!q.length) { saySelf('Todo está en orden, señor.', '', 'habla'); return; }
-  Object.assign(LEAD, { on: true, q: q.map(i => i.id), n: 0, undo: [], did: [], back: document.activeElement });
-  const L = $('#lead'); L.innerHTML = `<button type="button" class="ib press" data-a="leadend" aria-label="Dejarlo aquí" style="position:absolute;right:12px;top:calc(var(--st) + 2px);z-index:2">${icon('x', 26, 2.1)}</button><div id="leadspot"></div><div class="steps">${q.map(() => '<i></i>').join('')}</div><div id="leadbody" class="grow" style="display:flex;flex-direction:column;overflow-y:auto;scrollbar-width:none"></div>`;
-  L.classList.add('on'); app.classList.add('nodock', 'lifted-toast'); pager.inert = true; $('#dock').inert = true;
-  orb.state = 'talk'; orbGo(spotOf($('#leadspot')), { up: true }); hap('habla'); L.tabIndex = -1; L.focus({ preventScroll: true });
-  leadStep();
-}
-const saidDur = i => i.dur || 30;
-function leadStep() {
-  const id = LEAD.q[LEAD.n]; if (!id) return leadDone(); const i = get(id); if (!i || i.done) { LEAD.n++; return leadStep(); } const dur = saidDur(i), s = LEAD.slots = freeSlots(dur, 4, id); LEAD.pick = 0;
-  const body = $('#leadbody'), at = p => `${p.day === HOY ? 'hoy' : p.day === add(HOY, 1) ? 'mañana' : 'el ' + DN[dow(p.day)]} a las ${h12(hhmm(p.t))}`;
-  LEAD.draw = () => { const p = s[LEAD.pick]; return p ? `<p class="serif" id="leadsay" style="font-size:32px;line-height:41px;text-align:center;text-wrap:balance">¿${cap(at(p))}?</p>` : `<p class="serif" id="leadsay" style="font-size:32px;line-height:41px;text-align:center">¿Ya está?</p>`; };
-  body.innerHTML = `<div style="margin:auto 0;padding:4px 0 10px"><p style="font-size:19px;line-height:26px;text-align:center;color:var(--mist);text-wrap:balance;margin-bottom:8px">${esc(i.t)}</p><div id="leadsaybox">${LEAD.draw()}</div>
-      <div class="slots" id="slots" style="margin-top:26px"></div>
-      <div class="asks" style="margin-top:10px">${s.map((p, n) => `<button type="button" class="b press" style="height:44px;padding:0 16px;font-size:15px" data-a="leadpick:${n}" aria-label="${at(p)}">${p.day === HOY ? h12(hhmm(p.t)) : cap(p.day === add(HOY, 1) ? 'mañana' : DN[dow(p.day)])}</button>`).join('')}</div></div>
-    <div style="display:flex;flex-direction:column;gap:10px;flex:none;padding-top:8px">${s.length ? '<button type="button" class="b pri big fillw" style="height:62px;border-radius:20px;font-size:20px" data-a="leadyes">Sí</button>' : ''}<div style="display:flex;gap:10px">${btn('Ya está', 'leaddid', 'ghost big grow')}${btn('Después', 'leadskip', 'ghost big grow')}</div></div>`;
-  drawSlots(true); markPick();
-  stagger([...body.firstElementChild.children, ...body.lastElementChild.children], 18); setTimeout(() => { if (LEAD.on && orb.state === 'talk') orb.state = 'idle'; }, 1900);
-}
-function markPick() { $$('[data-a^="leadpick"]').forEach((b, n) => { b.setAttribute('aria-pressed', n === LEAD.pick); b.style.background = n === LEAD.pick ? 'var(--surf2)' : ''; b.style.boxShadow = n === LEAD.pick ? 'inset 0 0 0 1.5px var(--fill)' : ''; }); }
-function drawSlots() {
-  const p = LEAD.slots[LEAD.pick], i = get(LEAD.q[LEAD.n]), box = $('#slots'); if (!p) { box.innerHTML = ''; return; }
-  const a = p.day === HOY ? Math.min(17.5, Math.floor(AHORA / 30) / 2) : Math.min(17, Math.floor(p.t / 60) - 1), b = Math.max(22, a + 4), x = t => clamp((t / 60 - a) / (b - a)) * 100;
-  const had = $('.new', box), html = onDay(p.day).filter(e => e.time && e.id !== i.id && !fin(e) && mins(e.time) / 60 >= a).map(e => `<div class="bl" style="left:${x(mins(e.time))}%;width:max(${x(mins(e.time) + (e.dur || 30)) - x(mins(e.time))}% - 3px, 46px)">${mark(e, 16)}</div>`).join('') + [...Array(Math.floor(b - a) + 1)].map((_, n) => Math.ceil(a) + n).filter(h => h < b).map(h => `<span class="hh" style="left:${x(h * 60)}%${x(h * 60) < 4 ? ';transform:none' : ''}">${h}</span>`).join('');
-  $$('.bl:not(.new), .hh', box).forEach(e => e.remove()); box.insertAdjacentHTML('afterbegin', html);
-  if (!had) box.insertAdjacentHTML('beforeend', `<div class="bl new"></div>`); const n = $('.new', box); n.classList.remove('set'); n.style.left = x(p.t) + '%'; n.style.width = `max(${x(p.t + saidDur(i)) - x(p.t)}% - 3px, 44px)`; n.innerHTML = `<b class="num" style="font-weight:500;font-size:13px">${h12(hhmm(p.t))}</b>`;
-}
-function leadPick(n) { LEAD.pick = n; hap('tac'); drawSlots(); markPick(); const b = $('#leadsaybox'); b.innerHTML = LEAD.draw(); anim(b, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 240); }
-async function leadNext(what) {
-  if (LEAD.busy) return; LEAD.busy = true; const i = get(LEAD.q[LEAD.n]), p = LEAD.slots[LEAD.pick], save = ops => { const r = manda(ops); if (r.no) { toast(r.no); hap('pide'); return false; } LEAD.undo.push(...r.n); return true; };
-  if (what === 'yes' && p) { if (save(C.mueve(i, p.day, hhmm(p.t)))) { LEAD.did.push([i.t, `${rel(p.day)} ${h12(hhmm(p.t))}`]); hap('listo'); const n = $('#slots .new'); n.classList.add('set'); anim(n, [{ transform: 'scale(1)' }, { transform: 'scale(1.09)' }, { transform: 'none' }], 320); } else LEAD.did.push([i.t, 'después']); }
-  else if (what === 'did') { if (save(C.hecho(i, true))) { LEAD.did.push([i.t, 'hecho']); hap('listo'); } } else { LEAD.did.push([i.t, 'después']); hap('tac'); }
-  const st = $$('.steps i')[LEAD.n]; if (st) st.classList.add('on'); await wait(what === 'yes' ? 380 : 180);
-  const a = anim($('#leadbody'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-30px)' }], 170); if (a) await a.finished;
-  LEAD.n++; LEAD.busy = false; orb.state = 'talk'; if (LEAD.on) leadStep();
-}
-function leadDone() {
-  refresh();
-  $('#leadbody').innerHTML = `<div style="margin:auto 0"><p class="serif" style="font-size:34px;line-height:43px;text-align:center">Listo, señor.</p><div style="margin-top:24px">${LEAD.did.map(([t, w]) => `<div style="display:flex;gap:12px;min-height:50px;align-items:center;border-top:1px solid var(--line)"><span class="grow">${esc(t)}</span><span class="mist num" style="font-size:15px">${w}</span></div>`).join('')}</div></div>
-    <div style="display:flex;gap:10px;flex:none">${btn('Regresar', 'leadundo', 'ghost big grow')}${btn('Ver', 'leadsee', 'pri big grow')}</div>`;
-  hap('habla'); stagger([...$('#leadbody').firstElementChild.children, $('#leadbody').lastElementChild], 18); setTimeout(() => { if (LEAD.on) orb.state = 'idle'; }, 1600);
-}
-function leadClose(undo) {
-  if (!LEAD.on) return; LEAD.on = false; LEAD.busy = false; if (undo) { regresa(LEAD.undo); LEAD.undo = []; hap('sale'); }
-  $('#lead').classList.remove('on'); app.classList.remove('nodock', 'lifted-toast'); pager.inert = false; $('#dock').inert = false; awake(); orb.state = 'idle'; orbGo(pagerSpot); HO.sel = null; refresh(); if (HO.sel) toCard(HO.sel, false);
-  if (cur === 2 && HO.now) { HO.from = crests().map(r => r.map(v => v * .55)); HO.to = crests(); HO.t0 = performance.now(); }
-}
 // ---------------------------------------------------------------- la entrada
 let entering = 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));

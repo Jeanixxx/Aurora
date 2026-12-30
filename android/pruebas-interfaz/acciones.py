@@ -106,7 +106,9 @@ async def hablar(t):
 
 async def ordenar(t):
     await t.abre(); await t.toca('[data-a="lead"]', 900); ok("empieza por el vencido", await t.js("$('#leadbody').textContent.includes('reporte semanal')")); await t.toca('[data-a="leadyes"]', 1300); await cambio(t, "acepta el hueco", "reschedule", id=20, day="2026-12-22")
-    await t.toca('[data-a="leaddid"]', 1100); c = (await t.pidio("cambiar"))[-1][0][0]; ok("ya está", c["op"] == "status" and c["data"]["status"] == "done", c); await t.toca('[data-a="leadskip"]', 1200); ok("termina", await t.js("$('#leadbody').textContent.includes('Listo, señor')")); await t.toca('[data-a="leadundo"]', 900); ok("regresar deshace todo", await t.js("get('r20').day==='2026-12-21'&&!LEAD.on"))
+    await t.toca('[data-a="leaddid"]', 1100); c = (await t.pidio("cambiar"))[-1][0][0]; ok("ya está", c["op"] == "status" and c["data"]["status"] == "done", c); 
+    for _ in range(4): await t.toca('[data-a="leadskip"]', 1000)   # 0.35: después de lo atrasado siguen los que no tienen fecha
+    ok("termina", await t.js("$('#leadbody').textContent.includes('Listo, señor')")); await t.toca('[data-a="leadundo"]', 900); ok("regresar deshace todo", await t.js("get('r20').day==='2026-12-21'&&!LEAD.on"))
 
 
 async def tu(t):

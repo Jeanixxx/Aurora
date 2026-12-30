@@ -36,6 +36,20 @@ async def detalles(t):
     await t.manten('.ev[data-key="t36"]'); await t.lleva(250, 560); await toma(t, "arrastre", g, "Llevar una cosa a otra hora", 300); await t.lleva(220, 930); await toma(t, "papelera", g, "La papelera", 500); await t.lleva(220, 400); await t.dedo("touchCancel"); await t.pg.wait_for_timeout(600)
 
 
+async def mazo(t, pre="", grupo="Ordenar y limpiar"):
+    await t.abre(1200); p = t.pg.wait_for_timeout
+    await t.js("lead()"); await toma(t, pre + "ordenar-1", grupo, "Ordenar: una pregunta y una barra", 1300); await t.js("leadDias()"); await toma(t, pre + "ordenar-dias", grupo, "Al tocar el día", 500); await t.js("leadPon({t:20*60+15,dur:60})"); await toma(t, pre + "ordenar-choca", grupo, "Choca, y ofrece el hueco más cercano", 600); await t.js("leadRueda()"); await toma(t, pre + "ordenar-hora", grupo, "La hora exacta", 600); await t.js("closeSheet()"); await p(400)
+    t.x, t.y, _, _ = await t.caja(".leadt"); await t.dedo("touchStart", t.x, t.y); await t.lleva(t.x + 110, t.y, 8, 14); await toma(t, pre + "ordenar-gesto", grupo, "Llevarla a la derecha es sí"); await t.lleva(t.x - 110, t.y); await t.suelta()
+    await t.js("leadAll()"); await toma(t, pre + "ordenar-todos", grupo, "Acomodar todos", 900); await t.js("leadAllYes()"); await toma(t, pre + "ordenar-listo", grupo, "Cómo quedaron", 900); await t.js("leadClose(true)"); await p(500)
+    await ir(t, 4); await t.js("limpiar()"); await toma(t, pre + "limpiar-1", grupo, "Limpiar notas, una por una", 1200)
+    for k in ["borra", "pend", "borra", "queda"]: await t.js(f"limpiaDecide('{k}')"); await p(700)
+    await toma(t, pre + "limpiar-repaso", grupo, "El repaso, antes de borrar", 700); await t.js("limpiaDeja()"); await p(400)
+
+
+async def propone(t, pre="", grupo="Lo que Aurora deja listo"):
+    await t.abre(1200); await t.js("toCard('t61',false)"); await toma(t, pre + "propone-hoy", grupo, "Fecha sugerida, siguiente paso y cuánto gastar", 400); await t.js("openItem('t61')"); await toma(t, pre + "propone-abierta", grupo, "Una cosa con su paso listo", 500); await t.js("paso('t61')"); await toma(t, pre + "propone-mensaje", grupo, "El mensaje, antes de mandarlo", 600); await ir(t, 2); await toma(t, pre + "propone-pendientes", grupo, "Fechas sugeridas en Pendientes", 500)
+
+
 async def voz(t):
     await t.abre(1200); g = "Hablar con Aurora"
     await t.js("window.__cfg.mudo=true;listen()"); await toma(t, "escucha", g, "Te escucho", 900); await t.js("heard('Recuérdame cambiar la banda');orb.level=.7"); await toma(t, "entiende", g, "Lo que va entendiendo", 500)
@@ -52,6 +66,9 @@ async def entrada(t):
 async def main():
     err = await con(lambda t: ventanas(t), SALIDA); err += await con(detalles, SALIDA); err += await con(voz, SALIDA); err += await con(entrada, SALIDA)
     err += await con(lambda t: ventanas(t, "dia-", "De día"), SALIDA, cfg={"oscuro": False}, dpr=1.5); err += await con(lambda t: ventanas(t, "vacio-", "Sin datos"), SALIDA, cfg={"vacio": True}, dpr=1.5)
+    con_todo = {"propone": True, "gasto": {"today": 120.5, "until": "2027-01-14", "line": "Hoy puedes gastar $120.50, hasta el jueves 14"}}
+    for pre, g, cfg, kw in (("", "", {}, {}), ("dia-", ", de día", {"oscuro": False}, dict(dpr=1.5)), ("chico-", ", pantalla chica", {}, dict(w=360, h=640))):
+        err += await con(lambda t: mazo(t, pre, "Ordenar y limpiar" + g), SALIDA, cfg=cfg, **kw); err += await con(lambda t: propone(t, pre, "Lo que Aurora deja listo" + g), SALIDA, cfg={**cfg, **con_todo}, **kw)
     err += await con(lambda t: ventanas(t, "chico-", "Pantalla chica (360 × 640)"), SALIDA, w=360, h=640)
     with open(os.path.join(SALIDA, "lista.txt"), "w") as f: f.writelines(f"{n}.png\t{g}\t{q}\n" for n, g, q in LISTA)
     if err: print("La interfaz dio errores:", err[:5]); sys.exit(1)
