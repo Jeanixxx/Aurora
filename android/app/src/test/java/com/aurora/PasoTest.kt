@@ -106,6 +106,19 @@ class PasoTest {
         assertFalse(Interfaz.item(movida).has("suggested"))
     }
 
+    /** Sin la PC, el teléfono pone sus propias alarmas: una fecha que solo sugirió Aurora no debe sonar como si él la hubiera puesto. */
+    @Test fun loSugeridoNoSuenaSinConexion() {
+        val s = Agenda.parse(board, null)
+        assertTrue(AgendaEdit.alarms(s, "2026-12-30T08:00:00", "2027-01-05").isEmpty())
+        val suya = AgendaEdit.apply(s, Change("schedule", Change.TASK, 7, mapOf("day" to "2026-12-31", "time" to "11:00")), ahora)
+        assertEquals(1, AgendaEdit.alarms(suya, "2026-12-30T08:00:00", "2027-01-05").size)
+    }
+
+    @Test fun alRecogerOrdenesDiceSiVaManejando() {
+        assertTrue(Ordenes.ruta(20, coche = true).let { it.startsWith("/commands?wait=20&ack=") && it.endsWith("&coche=true") })
+        assertTrue(Ordenes.ruta(0, coche = false).endsWith("&coche=false"))
+    }
+
     @Test fun unRecordatorioTambienLosTrae() {
         val s = Agenda.parse("""{"reminders":[{"id":3,"text":"Taller","due":"${hoy}T18:00:00","suggested":true,"step":{"kind":"navigate","who":"Taller Ruiz"}}]}""", null)
         val r = s.find(Item.Kind.REMINDER, 3)!!
