@@ -51,6 +51,7 @@ Aurora es un asistente personal por voz. El **hub** (Python, en tu PC de casa) p
 | `POST /reminders`, `POST /reminders/{id}/reschedule`, `/reopen`, `/complete`, `DELETE /reminders/{id}`, `POST /reminders/overdue/tomorrow` | Agenda | crear, mover, reabrir, marcar, borrar; vencidos a mañana |
 | `POST /tasks`, `POST /tasks/{id}/schedule`, `/status`, `/top`, `DELETE /tasks/{id}` | Agenda | pendientes (3 en curso y 3 prioridades: 409) |
 | `POST /notes`, `POST /notes/{id}/pin`, `/to-task`, `DELETE /notes/{id}` | Agenda | notas |
+| `GET /finanzas` | `Hoy` (app 0.35) | cuánto se puede gastar hoy: `{today, until, line}`. La app lo pide cada 15 min a lo mucho, o tras anotar en Ábaco; con 404 no enseña nada |
 | `POST /sync` | Agenda al reconectar | aplica lo hecho sin conexión; si algo chocó, devuelve la pregunta de Aurora |
 | `GET /duplicates`, `POST /duplicates/resolve` | Pendientes (0.26) | pares de pendientes y recordatorios que parecen la misma cosa; la persona elige con cuál quedarse o dice que son distintos |
 | `GET /history/{kind}/{id}` | hojas de la Agenda (0.26) | lo que le pasó a una cosa: creada, movida, hecha, borrada, y desde dónde (voz, pantalla, sin conexión, Duet) |
@@ -74,11 +75,18 @@ Desde 0.31, cuando una orden lleva 1.5 s sin que el teléfono la recoja, el hub 
 una dirección) y la app pide `GET /commands?wait=0`. El timbre no lleva nada de la orden.
 Orden nueva en 0.32: `ajuste` (`{ajuste, valor}`; Shizuku, `docs/shizuku.md`).
 
+App 0.35:
+- `music`, `open_app`, `navigate` y `call` pueden desbloquear el teléfono y volverlo a bloquear si Jean lo encendió y están sus audífonos
+  (`docs/pin.md`). El acuse llega cuando ya se bloqueó: puede tardar unos 15 s, y 35 como mucho.
+- Cada pendiente o recordatorio de `/board` puede traer `suggested` (la fecha la propuso Aurora; moverlo la quita) y `step`
+  (`{kind: message|call|navigate, who, text, label}` o null), el botón listo. Tocarlo es la aprobación: la pantalla llama a `Nativo.paso` y el
+  teléfono lo hace sin pasar por el hub. Un mensaje abre WhatsApp (o SMS) con el texto puesto, y él toca enviar ahí.
+
 ## Variables del hub
 `ANTHROPIC_API_KEY`, `AURORA_TOKEN` (obligatorias); `AURORA_HOST` (en qué red escucha; por omisión todas, `0.0.0.0`; con la IP de Tailscale solo se le llega por Tailscale); `AURORA_SOLO_RED` (0.28; por omisión `1`: el hub solo contesta a direcciones privadas de tu casa, al propio equipo y a Tailscale, `100.64.0.0/10` y `fd7a:115c:a1e0::/48`; desde una dirección pública responde 403 sin leer nada; `0` lo apaga, p. ej. detrás de otro proxy); `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`; `GOOGLE_TOKEN_FILE` (por defecto `google_token.json`, se crea con `python -m aurora.google_auth`); `AURORA_WEB=0` apaga la búsqueda web; `AURORA_MCP=0` apaga el servidor MCP en `/mcp` (0.31); `AURORA_MCP_FILE` (0.31; por omisión `hub/mcp.json`) es la lista de servidores MCP que Aurora usa como cliente; `AURORA_LOCAL_URL` (0.32; p. ej. `http://127.0.0.1:8081`) enciende el modelo local de llama.cpp para cuando Claude no contesta, y `AURORA_LOCAL_MODEL` (opcional) le dice qué modelo usar (`docs/modelo-local.md`).
 
 ## Datos en el teléfono
-Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio.
+Detector de «Aurora»: Vosk por defecto (sin cuenta, offline, modelo español de 40 MB descargado una vez a `filesDir`); Picovoice si hay clave y `.ppn` (`WakeEngines.create`). Contraseña y URL del hub, clave de Picovoice, archivo `aurora.ppn` y voz elegida: todo local, nada en el repositorio. El PIN de «Desbloquear con mis audífonos» (0.35) se guarda cifrado con el Keystore y nunca sale del teléfono.
 
 ## Pruebas
 - Hub: `cd hub && python -m pytest` (CI: `.github/workflows/hub.yml`).

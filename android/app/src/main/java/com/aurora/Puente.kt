@@ -109,6 +109,12 @@ class Puente(private val act: MainActivity) {
 
     @JavascriptInterface fun actualizar() = ui { act.alDia() }
 
+    /**
+     * 0.35: el botón listo de un pendiente: {kind, who, text}. Lo tocó la persona viendo a quién y qué dice: esa es su aprobación.
+     * Devuelve "" si se hizo, o por qué no.
+     */
+    @JavascriptInterface fun paso(texto: String): String = runCatching { PasoTelefono.haz(act, texto) }.getOrElse { "No pude hacerlo (${it.javaClass.simpleName})." }
+
     // ---------------------------------------------------------------- hablar con Aurora
 
     @JavascriptInterface fun escucha(): String = enPantalla { act.charla.escucha() }

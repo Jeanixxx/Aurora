@@ -30,6 +30,8 @@ data class Item(
     val qty: String = "",             // 0.27: compras: «2 kg», «3»
     val aisle: String = "",           // 0.27: compras: el pasillo (lo pone el hub; vacío = aún sin pasillo)
     val store: String = "",           // 0.27: compras: la tienda, si se dijo
+    val suggested: Boolean = false,   // 0.35: el día y la hora los propuso Aurora; al moverlo la persona, ya son suyos
+    val step: Paso? = null,           // 0.35: lo que Aurora dejó listo para hacerlo de un toque
 ) {
     /** EVENT (0.26): una cita del calendario del teléfono. Solo se ve (Hoy, Calendario); no se mueve ni se marca desde aquí. */
     enum class Kind { REMINDER, TASK, EVENT }
@@ -329,7 +331,8 @@ object Agenda {
         if (!o.has("id") || due.length < 16 || due[10] != 'T') return null
         return Item(o.optInt("id"), Item.Kind.REMINDER, o.optString("text"), due.substring(0, 10), due.substring(11, 16),
                     dur = o.optInt("dur", 0), note = str(o, "note").orEmpty(), done = done || o.optBoolean("done"),
-                    repeat = str(o, "repeat"), late = late, updatedAt = str(o, "updated_at"))
+                    repeat = str(o, "repeat"), late = late, updatedAt = str(o, "updated_at"),
+                    suggested = o.optBoolean("suggested"), step = Paso.de(o.optJSONObject("step")))
     }
 
     private fun task(o: JSONObject, column: Item.Status): Item? {
@@ -339,7 +342,8 @@ object Agenda {
         return Item(o.optInt("id"), Item.Kind.TASK, o.optString("text"), day, if (day == null) null else timeOf(str(o, "time")),
                     dur = o.optInt("dur", 0), note = str(o, "note").orEmpty(), status = status, doneAt = str(o, "done_at"),
                     top = o.optBoolean("top"), updatedAt = str(o, "updated_at"), list = str(o, "list"),
-                    qty = str(o, "qty").orEmpty(), aisle = str(o, "aisle").orEmpty(), store = str(o, "tienda").orEmpty())
+                    qty = str(o, "qty").orEmpty(), aisle = str(o, "aisle").orEmpty(), store = str(o, "tienda").orEmpty(),
+                    suggested = o.optBoolean("suggested"), step = Paso.de(o.optJSONObject("step")))
     }
 
     /** /board y /notes del hub. Un hub viejo (sin los campos de 0.24) sirve igual: lo que falta queda vacío. */
@@ -383,7 +387,8 @@ object Agenda {
                 .put("done", i.done).put("repeat", i.repeat ?: JSONObject.NULL).put("late", i.late).put("status", i.status.name)
                 .put("doneAt", i.doneAt ?: JSONObject.NULL).put("top", i.top).put("updatedAt", i.updatedAt ?: JSONObject.NULL)
                 .put("occ", i.occurrence).put("list", i.list ?: JSONObject.NULL)
-                .put("qty", i.qty).put("aisle", i.aisle).put("store", i.store))
+                .put("qty", i.qty).put("aisle", i.aisle).put("store", i.store)
+                .put("suggested", i.suggested).put("step", i.step?.json() ?: JSONObject.NULL))
         }
         val notes = JSONArray()
         s.notes.forEach { n ->
@@ -401,7 +406,8 @@ object Agenda {
                 Item(j.getInt("id"), if (j.getString("k") == "r") Item.Kind.REMINDER else Item.Kind.TASK, j.getString("title"),
                      str(j, "day"), str(j, "time"), j.optInt("dur"), j.optString("note"), j.optBoolean("done"), str(j, "repeat"),
                      j.optBoolean("late"), Item.Status.valueOf(j.optString("status", "TODO")), str(j, "doneAt"), j.optBoolean("top"),
-                     str(j, "updatedAt"), j.optInt("occ"), str(j, "list"), j.optString("qty"), j.optString("aisle"), j.optString("store"))
+                     str(j, "updatedAt"), j.optInt("occ"), str(j, "list"), j.optString("qty"), j.optString("aisle"), j.optString("store"),
+                     j.optBoolean("suggested"), Paso.de(j.optJSONObject("step")))
             }.getOrNull()
         }
         val notes = objects(o.optJSONArray("notes")).mapNotNull { j ->

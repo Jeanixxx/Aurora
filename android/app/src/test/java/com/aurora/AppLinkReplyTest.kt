@@ -25,12 +25,24 @@ class AppLinkReplyTest {
 
     /** Una huella mal copiada dejaría a la app sin conexión y nadie lo notaría hasta usarla. */
     @Test fun cadaAppConocidaTieneSuPaqueteYSuHuellaCompleta() {
-        assertEquals(setOf("filament", "inicio", "eureka"), AppLinks.KNOWN.keys)
+        assertEquals(setOf("filament", "inicio", "eureka", "abaco"), AppLinks.KNOWN.keys)
         assertEquals("mx.eureka.app.aurora", AppLinks.KNOWN.getValue("eureka").authority)
         AppLinks.KNOWN.values.forEach { assertTrue(it.name, it.sha256.matches(Regex("[0-9A-F]{64}"))) }
         val inicio = AppLinks.KNOWN.getValue("inicio")
         assertEquals("io.github.jeanixxx.jeanlauncher.aurora", inicio.authority)
         assertEquals(null, AppLinkReply.distrust(inicio.name, inicio.pkg, inicio.sha256, inicio.pkg, listOf(inicio.sha256.lowercase())))
+    }
+
+    /** 0.35: la Ábaco de antes contesta «No sé hacer «tools».»; Aurora dice qué hacer. Sus otros errores pasan tal cual. */
+    @Test fun unaAbacoViejaPideActualizarse() {
+        val abaco = AppLinks.KNOWN.getValue("abaco")
+        assertEquals("mx.abaco.app.aurora", abaco.authority)
+        for (m in listOf("tools", "run")) {
+            val (ok, motivo) = AppLinkReply.interpret(abaco.name, m, """{"ok": false, "error": "No sé hacer «$m»."}""")
+            assertFalse(ok); assertTrue(motivo, motivo.contains("actualiza Ábaco"))
+        }
+        val apagada = "Activa «Compartir con Aurora» en los Ajustes de Ábaco."
+        assertEquals(false to apagada, AppLinkReply.interpret(abaco.name, "tools", """{"ok": false, "error": "$apagada"}"""))
     }
 
     // 0.28: solo se le habla a la app si es la dueña del proveedor y tiene la firma de sus APK publicadas.

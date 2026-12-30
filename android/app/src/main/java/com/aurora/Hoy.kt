@@ -1,5 +1,7 @@
 package com.aurora
 
+import android.content.Context
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,13 +12,17 @@ import org.json.JSONObject
 class Hoy(private val act: MainActivity) {
     private var mensajes = JSONObject().put("n", 0).put("l", JSONArray())
     private var dinero: JSONObject? = null
+    private val guardado get() = act.getSharedPreferences("aurora", Context.MODE_PRIVATE)
     private var sabe: List<PageItem> = emptyList()
     private val olvidos = LinkedHashMap<String, Runnable>()
 
     fun estado(): JSONObject = JSONObject().put("msg", mensajes).put("money", dinero ?: JSONObject.NULL)
+        .put("gasto", Gasto.deHoy(guardado.getString("gasto", null), AgendaStore.today()) ?: JSONObject.NULL)   // sin conexión se ve el último, si es de hoy
     fun sabido(): JSONArray = JSONArray().also { a -> sabe.forEach { a.put(JSONObject().put("id", it.key).put("t", it.text)) } }
 
     fun pide() {
+        Gasto.alCambiar = { pideGasto() }
+        pideGasto()
         Thread {
             val (ok, copia) = AbacoReader.read(act)
             val m = if (ok) TodayCards.moneyTile(copia) else null
@@ -29,6 +35,23 @@ class Hoy(private val act: MainActivity) {
                 act.decir("hoy", estado())
             }
         }
+    }
+
+    /**
+     * 0.35: cuánto se puede gastar hoy. Va en su propio hilo porque puede tardar medio minuto: para contestar, el hub le pide a este mismo
+     * teléfono la copia de Ábaco. Un hub viejo contesta 404 y no se enseña nada.
+     */
+    private fun pideGasto() {
+        if (HubClient.token.isEmpty() || !Gasto.turno.toca(SystemClock.elapsedRealtime(), AgendaStore.today())) return
+        Thread {
+            val r = try { HubClient.call("GET", "/finanzas", readTimeout = 40_000) } catch (e: Exception) { Resp(false, "", 0) }
+            Gasto.turno.llego(SystemClock.elapsedRealtime(), r.ok || r.code == 404)
+            if (r.ok) Gasto.lee(r.body, AgendaStore.today())?.let { g ->
+                guardado.edit().putString("gasto", g.toString()).apply()
+                act.decir("gasto", g)
+            }
+            if (Gasto.alCambiar != null) act.runOnUiThread { if (Gasto.turno.pendiente) pideGasto() }   // se anotó algo mientras tanto
+        }.start()
     }
 
     // ---------------------------------------------------------------- lo que sé de ti
@@ -52,7 +75,7 @@ class Hoy(private val act: MainActivity) {
     fun recuerda(id: String) { olvidos.remove(id)?.let { act.espera.removeCallbacks(it) } }
 
     /** Al salir de la pantalla: lo que esperaba su «Deshacer» se pide ya. */
-    fun pausa() { olvidos.values.toList().forEach { act.espera.removeCallbacks(it); it.run() } }
+    fun pausa() { Gasto.alCambiar = null; olvidos.values.toList().forEach { act.espera.removeCallbacks(it); it.run() } }
 
     private fun borra(ruta: String) = HubClient.request("DELETE", ruta) { r ->
         if (!r.ok) act.decir("aviso", "No pude olvidarlo. ${HubClient.explain(r)}")

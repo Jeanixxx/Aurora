@@ -44,7 +44,7 @@ object AgendaEdit {
                     val day = c.str("day")
                     val time = if (day == null) null else c.str("time") ?: if (c.data.containsKey("time")) null else it.time
                     it.copy(day = day, time = time, dur = c.int("dur") ?: it.dur, late = false, done = if (it.isReminder) false else it.done,
-                            updatedAt = now)
+                            updatedAt = now, suggested = false)   // 0.35: la fecha que elige la persona ya no es una sugerencia
                 }
             })
             "complete" -> edit { it.copy(done = true, late = false, updatedAt = now) }

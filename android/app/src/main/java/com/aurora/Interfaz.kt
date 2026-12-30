@@ -22,6 +22,8 @@ object Interfaz {
         Agenda.repeatLabel(i.repeat)?.let { put("rep", it) }
         if (i.occurrence > 0) put("occ", i.occurrence)
         if (i.late) put("late", true)
+        if (i.suggested) put("suggested", true)   // 0.35: fecha propuesta por Aurora
+        i.step?.let { put("step", it.json()) }     // 0.35: el botón listo; al tocarlo la pantalla llama a N.paso
     }
 
     /** Una compra. «o»: el lugar de su pasillo en la tienda, para ordenar la lista. */

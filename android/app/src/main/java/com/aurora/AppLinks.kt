@@ -24,6 +24,9 @@ object AppLinks {
         "inicio" to Link("io.github.jeanixxx.jeanlauncher", "JeanLauncher", "DD019E576906D6C2ECC54B49A5B3AFA4B940521F7AA16996723DB855DCF28029"),
         // 0.34: Eureka, los mapas de ideas: releases de Jeanixxx/Eureka. Es el mismo certificado que «eurekaPublicada» en build.gradle.kts.
         "eureka" to Link("mx.eureka.app", "Eureka", "66436E11B838832DB0EA65F418A113CDAD5875F0B04DC95659FFA6E5955777D3"),
+        // 0.35: Ábaco, sus finanzas: release «ultima» de Jeanixxx/-baco-app. La huella salió del bloque de firma v2 de ese APK y es la
+        // misma del certificado de app/abaco-fija.jks, la llave fija de su repo.
+        "abaco" to Link("mx.abaco.app", "Ábaco", "62B847A74E04108A99C0C4099F8242FC10EEA7B379C92ECDF4A45438941D7C5D"),
     )
 
     fun tools(ctx: Context, app: String): Pair<Boolean, String> = call(ctx, app, "tools", "", JSONObject())

@@ -5,8 +5,8 @@ herramientas** y Aurora lo usa con dos herramientas genéricas del hub, `apps_co
 `usar_app` (como `tools/call`). Están conectadas **Filament Studio** (`mx.taller.app`, desde hub 0.29 / app 0.28; su lado en
 `Jeanixxx/Filament-Studio`, `docs/aurora.md`) y **JeanLauncher** (`io.github.jeanixxx.jeanlauncher`, la pantalla de inicio, desde
 hub 0.32.2 / app 0.33.1; su lado en `Jeanixxx/JeanLauncher`, `docs/aurora.md`)
-y **Eureka** (`mx.eureka.app`, los mapas de ideas, desde hub 0.33 / app 0.34; su lado en `Jeanixxx/Eureka`, `docs/aurora.md`). Ábaco sigue con su
-puente propio, que ya funciona; puede pasarse a este contrato más adelante.
+y **Eureka** (`mx.eureka.app`, los mapas de ideas, desde hub 0.33 / app 0.34; su lado en `Jeanixxx/Eureka`, `docs/aurora.md`). Desde app 0.35
+también **Ábaco** (`mx.abaco.app`), además de su puente propio de siempre; una Ábaco que aún no conoce `tools` contesta que hay que actualizarla.
 
 ```
 Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResolver.call--> mx.taller.app.aurora

@@ -69,6 +69,8 @@ class Conexiones(private val act: MainActivity) {
         fila("eureka", "Eureka (ideas)", { copiaHuella() })
         fila("timbre", "Avisos al instante (ntfy)", { timbre() })
         fila("shizuku", "Ajustes del teléfono (Shizuku)", { shizuku() })
+        // 0.35: el PIN se escribe en una ventana de Android ([PinHoja]), no aquí: la interfaz nunca lo ve
+        fila("pin", "Desbloquear con mis audífonos", forma = { listOf(if (PinGuardado(act).encendido) boton("apagar", "Apagar y borrar el PIN", true) else boton("poner", "Escribir mi PIN", true)) })
     }
 
     fun json(): JSONArray = JSONArray().also { a ->
@@ -111,6 +113,8 @@ class Conexiones(private val act: MainActivity) {
             "palabra.llamadas" -> permiso("calls", PERMISO_LLAMADAS, Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
             "oido.bajar" -> { if (!OwnEarModel.ready(act) && !OwnEarModel.downloading) OwnEarModel.download(act.applicationContext); sigue({ OwnEarModel.downloading }) { oido() } }
             "musica.copiarMusica" -> copiaMusica()
+            "pin.poner" -> PinHoja.abre(act) { estadoPin() }
+            "pin.apagar" -> { PinGuardado(act).borra(""); estadoPin(); act.decir("aviso", "Apagado. Borré el PIN") }
             "oido.modo" -> { AuroraEars.setMode(act, EarRoute.next(AuroraEars.mode(act))); oido() }
         }
     }
@@ -214,7 +218,7 @@ class Conexiones(private val act: MainActivity) {
             EurekaIdentity.Verdict.NOT_EUREKA -> pon("eureka", "off", "No está instalada, o su firma no es la esperada")
             EurekaIdentity.Verdict.NO_FINGERPRINT -> pon("eureka", "warn", "Falta su huella. Toca para copiarla")
         }
-        palabra(); oido(); seguir(); voz(); ntfy(); estadoShizuku(); abaco(); hub()
+        palabra(); oido(); seguir(); voz(); ntfy(); estadoShizuku(); estadoPin(); abaco(); hub()
     }
 
     private fun hub() {
@@ -286,6 +290,7 @@ class Conexiones(private val act: MainActivity) {
 
     private fun tono(t: TimbreElige.Tono) = when (t) { TimbreElige.Tono.ON -> "on"; TimbreElige.Tono.WARN -> "warn"; TimbreElige.Tono.OFF -> "off" }
     private fun ntfy() { val (t, d) = Timbre.estado(act); pon("timbre", tono(t), d) }
+    private fun estadoPin() { val (s, d) = Desbloqueo.fila(act); pon("pin", s, d) }
     private fun estadoShizuku() { val (t, d) = AjustesTelefono.texto(ShizukuPuente.estado(act)); pon("shizuku", if (tono(t) == "on") "on" else "warn", d) }
 
     /** 0.33: hace lo mismo que el botón de los audífonos: Aurora escucha, o Android pregunta a quién darle el botón. Si es de otra app, se le quita ahí. */

@@ -13,6 +13,8 @@ Android y le presta a Aurora el poder de cambiar algunos ajustes, sin root. Auro
 | girar la pantalla sola | «quita el giro de pantalla» | no |
 | brillo | «baja el brillo al 30» | no |
 
+Desde 0.35 Shizuku también sirve para «Desbloquear con mis audífonos», que viene apagado: `docs/pin.md`.
+
 Lo que no está en la lista no corre, pida lo que pida el hub (`AjustesTelefono.kt`). Aurora dice «Listo» solo cuando el
 teléfono confirma que el comando salió bien.
 
