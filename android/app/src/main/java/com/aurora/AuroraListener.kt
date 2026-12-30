@@ -116,6 +116,7 @@ class AuroraListener : NotificationListenerService() {
         extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }.orEmpty()
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) MusicaTelefono.mira(applicationContext)   // 0.35: qué app de música suena
         val body = item(sbn) ?: return
         ReplyExecutor.remember(sbn)
         if (HubClient.token.isEmpty()) { needSync = true; return }   // sin contraseña cada envío sería un 401 y el hub bloquearía el teléfono

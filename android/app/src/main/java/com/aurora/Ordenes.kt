@@ -61,9 +61,10 @@ object Ordenes {
             "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
             "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
             "call" -> PhoneActions.call(ctx, c.getString("contact"))
-            "music" -> PhoneActions.music(ctx, c.getString("query"), c.optString("app", "spotify"))
+            // 0.35: tardan (hasta 15 s, mientras se comprueba que suene): van en su propio hilo y mandan su acuse al terminar
+            "music" -> { val id = c.getString("id"); MusicaTelefono.pon(ctx, c.getString("query"), c.optString("app", "spotify")) { (ok, d) -> report(id, ok, d) }; return }
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
-            "media" -> PhoneActions.media(ctx, c.getString("action"))
+            "media" -> { val id = c.getString("id"); MusicaTelefono.boton(ctx, c.getString("action")) { (ok, d) -> report(id, ok, d) }; return }
             // 0.31: un ajuste del teléfono con Shizuku (lista cerrada en AjustesTelefono; lo que corta la red ya se preguntó)
             "ajuste" -> ShizukuPuente.aplicar(ctx, c.getString("ajuste"), c.optString("valor"))
             // «apaga el modo coche»; si no estaba encendido no hay servicio que detener (y arrancarlo desde aquí fallaría)
