@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (faltan.isNotEmpty()) requestPermissions(faltan.toTypedArray(), 1)
         AuroraVoice.init(this)
-        AuroraVoice.onSpeaking = { si -> decir("habla", si) }
+        AuroraVoice.onSpeaking = { si -> if (si) charla.hablaElla(); decir("habla", si) }
         AgendaStore.listen(agendaCambio)
         AgendaStore.onError = { decir("aviso", it) }
         AgendaStore.onQuestion = { charla.pregunta(it) }

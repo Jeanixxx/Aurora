@@ -35,13 +35,16 @@ class AuroraEars(private val ctx: Context) {
     private var gen = 0
     private val own by lazy { OwnEar(ctx) }
     private var usingOwn = false
+    private var espera = 0L   // 0.35: si no empiezas a hablar en esto, se cierra (0: lo de siempre)
 
     init { Vocabulary.words(ctx) }   // se va leyendo desde ya para que la primera frase lo tenga
 
     private fun onMain(block: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) }
 
-    fun listen(c: Callbacks) = onMain {
+    /** [espera]: 0.35, para seguir escuchando después de contestar: milisegundos para empezar a hablar; 0 = lo de siempre. */
+    fun listen(c: Callbacks, espera: Long = 0) = onMain {
         cb = c
+        this.espera = espera
         gen++
         val online = hasNetwork()
         when (EarRoute.first(mode(ctx), online, OwnEarModel.ready(ctx))) {
@@ -75,7 +78,7 @@ class AuroraEars(private val ctx: Context) {
             override fun onPartial(t: String) { if (g == gen) c.onPartial(t) }
             override fun onText(t: String?) { if (g == gen) { usingOwn = false; c.onText(t) } }
             override fun onError(code: Int, message: String) { if (g == gen) { usingOwn = false; c.onError(code, message) } }
-        })
+        }, espera)
     }
 
     private fun hasNetwork(): Boolean {
@@ -103,10 +106,12 @@ class AuroraEars(private val ctx: Context) {
         var oido: String? = null
         val corta = Runnable { if (g == gen) { cancel(); c.onText(oido) } }
         val hasta = { ms: Long -> main.removeCallbacks(corta); main.postDelayed(corta, ms); Unit }
-        hasta(SIN_PALABRAS)
+        val corto = espera
+        hasta(if (corto > 0) corto else SIN_PALABRAS)
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() { if (oido == null) hasta(2 * SIN_PALABRAS) }
+            override fun onReadyForSpeech(params: Bundle?) { if (corto > 0 && oido == null) hasta(corto) }
+            // al seguir escuchando, un ruido no lo deja abierto medio minuto: si no llegan palabras pronto, se cierra
+            override fun onBeginningOfSpeech() { if (oido == null) hasta(if (corto > 0) maxOf(corto, SIN_PALABRAS_CORTO) else 2 * SIN_PALABRAS) }
             override fun onRmsChanged(rmsdB: Float) { if (g == gen) c.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { if (g == gen) c.onLevel(0f) }
@@ -153,6 +158,7 @@ class AuroraEars(private val ctx: Context) {
     companion object {
         private const val PREFS = "aurora"
         private const val SIN_PALABRAS = 15_000L
+        private const val SIN_PALABRAS_CORTO = 6_000L
 
         /** 0.29: qué oído usar (panel, «Oído sin internet»). */
         fun mode(ctx: Context): EarMode = EarRoute.parse(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ear_mode", null))

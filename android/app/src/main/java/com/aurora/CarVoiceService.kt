@@ -68,9 +68,13 @@ class CarVoiceService : Service() {
             override fun stop() { real?.stop() }
         }
         ruta = r
-        return CarSession(palabra, AndroidSpeech(this), HubAdapter(), TtsSpeaker(this, r::falta), FocusAdapter(this, r::disponible), ToneCue { r.enLlamada }, r) { state -> update(state) }
+        return CarSession(palabra, AndroidSpeech(this), HubAdapter(), TtsSpeaker(this, r::falta), FocusAdapter(this, r::disponible), ToneCue { r.enLlamada }, r, { sigue(r.hay()) }) { state -> update(state) }
             .also { session = it }
     }
+
+    /** 0.35: cuánto se queda escuchando después de contestar. Con música en la bocina del teléfono, o recién puesta, no: oiría la canción. */
+    private fun sigue(audifonos: Boolean) =
+        Seguir.ms(CarPrefs.seguir(this), running, audifonos, MusicaTelefono.reciente() || (!running && !audifonos && MusicaTelefono.suena(this)))
 
     /** 0.33: el botón de encendido o el de los audífonos. Si el modo coche está encendido, solo ahorra decir la palabra. */
     private fun presionado() {

@@ -59,6 +59,7 @@ class Conexiones(private val act: MainActivity) {
             (if (OwnEarModel.ready(act)) emptyList() else listOf(boton("bajar", if (OwnEarModel.downloading) "Descargando, ${OwnEarModel.progress} %" else "Descargar (160 MB, con Wi-Fi)", true))) +
                 boton("modo", "Usar: " + EarRoute.label(AuroraEars.mode(act)))
         })
+        fila("seguir", "Seguir escuchando", { CarPrefs.setSeguir(act, !CarPrefs.seguir(act)); seguir() })
         fila("encima", "Abrir apps con la pantalla apagada", { abre(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.packageName))) })
         fila("musica", "Música", forma = { listOf(boton("copiarMusica", "Copiar los últimos intentos")) })
         fila("boton", "Botón de encendido", { abre(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)) })
@@ -213,7 +214,7 @@ class Conexiones(private val act: MainActivity) {
             EurekaIdentity.Verdict.NOT_EUREKA -> pon("eureka", "off", "No está instalada, o su firma no es la esperada")
             EurekaIdentity.Verdict.NO_FINGERPRINT -> pon("eureka", "warn", "Falta su huella. Toca para copiarla")
         }
-        palabra(); oido(); voz(); ntfy(); estadoShizuku(); abaco(); hub()
+        palabra(); oido(); seguir(); voz(); ntfy(); estadoShizuku(); abaco(); hub()
     }
 
     private fun hub() {
@@ -279,6 +280,9 @@ class Conexiones(private val act: MainActivity) {
         })
         else -> pon("oido", "warn", "Sin descargar: sin internet se usa el del teléfono")
     }
+
+    private fun seguir() = if (CarPrefs.seguir(act)) pon("seguir", "on", "Encendido: tras contestarte te oye ${Seguir.EN_LA_MANO / 1000} segundos más, ${Seguir.MANOS_LIBRES / 1000} con audífonos o en el coche")
+        else pon("seguir", "wait", "Apagado: solo sigue oyendo si te preguntó algo")
 
     private fun tono(t: TimbreElige.Tono) = when (t) { TimbreElige.Tono.ON -> "on"; TimbreElige.Tono.WARN -> "warn"; TimbreElige.Tono.OFF -> "off" }
     private fun ntfy() { val (t, d) = Timbre.estado(act); pon("timbre", tono(t), d) }

@@ -11,7 +11,7 @@ import kotlin.random.Random
  * en «pensando» o «hablando» cuando ya no queda nada pendiente.
  */
 class CarSessionFuzzTest {
-    private class World(seed: Int) {
+    private class World(val seed: Int) {
         val rnd = Random(seed)
         val log = mutableListOf<String>()
         var wakeCb: (() -> Unit)? = null
@@ -48,6 +48,7 @@ class CarSessionFuzzTest {
                 override fun abre(listo: () -> Unit) { if (rnd.nextBoolean()) listo() else ruta = listo }
                 override fun cierra() { ruta = null }
             },
+            { if (seed % 2 == 0) 5000L else 0L },   // 0.35: la mitad de las veces se queda escuchando después de contestar
         ) { log += it.name }
 
         fun step() {
@@ -72,7 +73,7 @@ class CarSessionFuzzTest {
                 val abre = ruta; ruta = null; abre?.invoke()   // el micrófono de los audífonos siempre termina por abrir (RutaAudifonos)
                 done?.let { d -> done = null; d("Respuesta.", false) }
                 val fin = sayDone.removeFirstOrNull()
-                if (fin == null && abre == null) return
+                if (fin == null && abre == null && ruta == null) return   // el cierre pudo abrir otra vez el micrófono
                 fin?.invoke()
             }
         }
