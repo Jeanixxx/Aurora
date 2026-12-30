@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from aurora.agent import KEEP_TURNS, Agent
+from aurora.agent import KEEP_TURNS, SIN_RESPUESTA, Agent
 from aurora.codes import HIDDEN, en_aviso, has_code
 from aurora.config import Config
 from aurora.guard import guard
@@ -382,3 +382,54 @@ def test_sin_entorno_de_python_dice_que_falta_y_no_toca_nada(pc):
     shutil.rmtree(pc.casa / "hub" / ".venv")
     codigo, dicho, hecho = pc()
     assert codigo != 0 and "PC nueva" in dicho and hecho == [] and pc.version() == "vieja", dicho
+
+
+# ---------------------------------------------------------------- 6. una respuesta vacía no es «Listo»
+
+VACIA = NS(stop_reason="end_turn", content=[])
+
+
+def con_agenda(tmp_path, *respuestas):
+    from tests.test_agent import world
+    from aurora.tools import task_tools
+    a, sched, _, _, gate, sent = world(tmp_path, FakeClient(*respuestas))
+    for t in [*task_tools(sched.store, gate=gate), *memory_tools(sched.store, gate), Tool("gmail_read", "", {}, lambda: "Listo, ya pagué todo")]:
+        a._tools[t.name] = t
+    return a, sched.store, gate
+
+
+def test_sin_herramientas_y_sin_texto_pide_que_lo_repita(tmp_path):
+    a, *_ = con_agenda(tmp_path, VACIA, NS(stop_reason="end_turn", content=[NS(type="text", text="  ")]))
+    assert a.handle("agrega focos a mis pendientes") == SIN_RESPUESTA and a.asked
+    assert a.handle("agrega focos a mis pendientes") == SIN_RESPUESTA
+
+
+def test_si_algo_si_quedo_lo_dice(tmp_path):
+    a, store, _ = con_agenda(tmp_path, tool("add_task", text="cambiar focos"), VACIA)
+    assert a.handle("agrega cambiar focos") == "Listo, ya quedó." and len(store.tasks()) == 1
+
+
+@pytest.mark.parametrize("llamada", [tool("list_tasks"), tool("add_task", text=" "), tool("no_existe"), tool("gmail_read")])
+def test_leer_o_fallar_no_es_haberlo_hecho(tmp_path, llamada):
+    a, *_ = con_agenda(tmp_path, llamada, VACIA)
+    assert a.handle("x") == SIN_RESPUESTA
+
+
+def test_si_quedo_una_pregunta_esperando_su_si_se_hace_esa_pregunta(tmp_path):
+    a, store, gate = con_agenda(tmp_path, tool("delete_task", ids=[1]), VACIA)
+    store.add_task("cambiar focos")
+    assert a.handle("borra lo de los focos") == "¿Borro el pendiente «cambiar focos»?" == gate.reprompt()
+
+
+def test_si_quedo_un_mensaje_por_enviar_lo_pregunta(tmp_path):
+    a, *_ = con_agenda(tmp_path, tool("draft_reply", chat="Rosa", text="Llego tarde"), VACIA)
+    assert a.handle("dile a Rosa que llego tarde") == "Para Rosa: Llego tarde. ¿La envío?"
+
+
+def test_la_bitacora_apunta_los_recordatorios_que_si_se_guardaron(tmp_path):
+    from aurora.journal import Journal
+    a, store, _ = con_agenda(tmp_path)
+    j = Journal(store, now=lambda: AHORA)
+    pon = {t.name: t for t in j.watch(list(a._tools.values()))}["set_reminder"].fn
+    pon(text="llamar al taller", due_iso="2099-01-01T09:00")
+    assert any("llamar al taller" in x for x in j.recent())

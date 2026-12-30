@@ -16,7 +16,7 @@ SAYS = {
     "usar_app": ("HECHO", lambda a: f"{ {'inicio': 'Cambié', 'eureka': 'Propuse'}.get(a.get('app'), 'Anoté')} en {APPS.get(a.get('app', ''), 'tu app')}: {a.get('herramienta', '').replace('_', ' ')} "
                                     f"{', '.join(str(v) for v in (a.get('datos') or {}).values())}".rstrip()),
     "anotar_en_abaco": ("HECHO", lambda a: f"Anoté en Ábaco: {a.get('tipo', '')} de {a.get('monto', '')} {a.get('descripcion', '')}".rstrip()),
-    "set_reminder": ("Recordatorio creado", lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
+    "set_reminder": (("Recordatorio #", "Recordatorio creado"), lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
     "edit_reminder": ("Cambiado", lambda a: f"Cambié el recordatorio #{a.get('id')}"),
     "add_event": ("Cita agendada", lambda a: f"Agendé «{a.get('title', '')}»"),
     "add_task": ("Lo puse", lambda a: f"Agregué el pendiente «{a.get('text', '')}»"),
