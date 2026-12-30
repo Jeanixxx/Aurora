@@ -179,10 +179,15 @@ class TtsSpeaker(ctx: Context, private val falta: () -> Long = { 0L }) : Speaker
 class FocusAdapter(ctx: Context, private val pausa: () -> Boolean = { false }) : AudioFocusPort {
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var req: AudioFocusRequest? = null
+    private var detuvo = false
 
     override fun acquire() {
         if (req != null) return
-        val r = AudioFocusRequest.Builder(if (pausa()) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        val detiene = pausa()
+        // 0.35: Aurora la detuvo para oírte y seguirá sola al terminar: «pausa» o «siguiente» tienen que saberlo
+        detuvo = detiene && am.isMusicActive
+        if (detuvo) MusicaTelefono.enPausa = true
+        val r = AudioFocusRequest.Builder(if (detiene) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -196,6 +201,8 @@ class FocusAdapter(ctx: Context, private val pausa: () -> Boolean = { false }) :
 
     override fun release() {
         req?.let { am.abandonAudioFocusRequest(it) }
+        if (detuvo) MusicaTelefono.enPausa = false
+        detuvo = false
         req = null
     }
 }

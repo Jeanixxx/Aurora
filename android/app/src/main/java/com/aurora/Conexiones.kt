@@ -60,6 +60,7 @@ class Conexiones(private val act: MainActivity) {
                 boton("modo", "Usar: " + EarRoute.label(AuroraEars.mode(act)))
         })
         fila("encima", "Abrir apps con la pantalla apagada", { abre(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.packageName))) })
+        fila("musica", "Música", forma = { listOf(boton("copiarMusica", "Copiar los últimos intentos")) })
         fila("boton", "Botón de encendido", { abre(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"), Intent(Settings.ACTION_SETTINGS)) })
         fila("audifonos", "Botón de los audífonos", { pruebaAudifonos() })
         fila("rapidos", "Botón en ajustes rápidos", { ajustesRapidos() })
@@ -108,6 +109,7 @@ class Conexiones(private val act: MainActivity) {
             }
             "palabra.llamadas" -> permiso("calls", PERMISO_LLAMADAS, Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
             "oido.bajar" -> { if (!OwnEarModel.ready(act) && !OwnEarModel.downloading) OwnEarModel.download(act.applicationContext); sigue({ OwnEarModel.downloading }) { oido() } }
+            "musica.copiarMusica" -> copiaMusica()
             "oido.modo" -> { AuroraEars.setMode(act, EarRoute.next(AuroraEars.mode(act))); oido() }
         }
     }
@@ -157,6 +159,14 @@ class Conexiones(private val act: MainActivity) {
         act.decir("aviso", "Copié la huella de Eureka")
     }
 
+    /** 0.35: qué se intentó las últimas veces que se pidió música, para saber qué falla en este teléfono. */
+    private fun copiaMusica() {
+        val t = MusicaTelefono.bitacora(act).texto()
+        if (t.isEmpty()) { act.decir("aviso", "Todavía no me has pedido música"); return }
+        act.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Música en Aurora", t))
+        act.decir("aviso", "Copié los últimos intentos")
+    }
+
     private fun tienda(paquete: String) = abre(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$paquete")), Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$paquete")))
 
     private fun timbre() {
@@ -197,6 +207,7 @@ class Conexiones(private val act: MainActivity) {
         if (filas["rapidos"]?.s != "on") pon("rapidos", "wait", "Abre Aurora escuchando desde el panel de arriba")
         val encima = Settings.canDrawOverlays(act)
         pon("encima", if (encima) "on" else "warn", if (encima) "Puede abrir Maps o Spotify con la pantalla apagada" else "Falta «Mostrar sobre otras apps»")
+        MusicaTelefono.bitacora(act).fila(acceso).let { (t, d) -> pon("musica", t, d) }
         when (EurekaIdentity.provider(act)) {
             EurekaIdentity.Verdict.TRUSTED -> pon("eureka", "on", "Ve tus mapas y te propone ideas")
             EurekaIdentity.Verdict.NOT_EUREKA -> pon("eureka", "off", "No está instalada, o su firma no es la esperada")
