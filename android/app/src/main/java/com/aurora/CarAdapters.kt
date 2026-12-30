@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 
@@ -25,6 +26,10 @@ object CarPrefs {
     /** ¿Aurora da un resumen al encender el modo coche? Encendido por defecto. */
     fun briefing(ctx: Context) = prefs(ctx).getBoolean("briefing", true)
     fun setBriefing(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("briefing", on).apply()
+
+    /** 0.35: ¿sigue escuchando unos segundos después de contestarte por voz? Encendido por defecto. */
+    fun seguir(ctx: Context) = prefs(ctx).getBoolean("seguir", true)
+    fun setSeguir(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("seguir", on).apply()
 
     /** Qué falta para encender el modo coche, o null si todo está listo (con Picovoice o con Vosk). */
     fun missing(ctx: Context): String? = when {
@@ -73,13 +78,18 @@ class PorcupineWake(private val ctx: Context, private val onProblem: (String) ->
 class AndroidSpeech(ctx: Context) : SpeechInput {
     private val ears = AuroraEars(ctx)
 
-    override fun listen(onText: (String?) -> Unit, onError: (String) -> Unit) {
+    override fun listen(onText: (String?) -> Unit, onError: (String) -> Unit) = oye(0, onText, onError)
+    override fun listenCorto(ms: Long, onText: (String?) -> Unit, onError: (String) -> Unit) = oye(ms, onText, onError)
+
+    private fun oye(ms: Long, onText: (String?) -> Unit, onError: (String) -> Unit) {
+        val desde = SystemClock.elapsedRealtime()
         ears.listen(object : AuroraEars.Callbacks {
             override fun onLevel(v: Float) {}
             override fun onPartial(t: String) {}
-            override fun onText(t: String?) = onText(t)
+            // un recordatorio leído en voz alta mientras seguía escuchando: eso lo dijo ella, no tú
+            override fun onText(t: String?) = onText(if (ms > 0 && AuroraVoice.sonoDesde(desde)) null else t)
             override fun onError(code: Int, message: String) = onError(message)
-        })
+        }, ms)
     }
 
     override fun cancel() = ears.cancel()

@@ -27,10 +27,10 @@ class OwnEar(private val ctx: Context) {
     @Volatile private var stopAsked = false
 
     /** Empieza a escuchar. */
-    fun listen(c: AuroraEars.Callbacks) {
+    fun listen(c: AuroraEars.Callbacks, espera: Long = 0) {
         val g = ++gen
         stopAsked = false
-        Thread({ run(g, c) }, "oido-propio").start()
+        Thread({ run(g, c, espera) }, "oido-propio").start()
     }
 
     /** Termina de escuchar y entiende lo dicho hasta ahora. */
@@ -42,7 +42,7 @@ class OwnEar(private val ctx: Context) {
     private fun post(g: Int, block: () -> Unit) { main.post { if (g == gen) block() } }
 
     @SuppressLint("MissingPermission")   // quien llama ya revisó el permiso del micrófono
-    private fun run(g: Int, c: AuroraEars.Callbacks) {
+    private fun run(g: Int, c: AuroraEars.Callbacks, espera: Long) {
         val rec: AudioRecord
         val vad: Vad
         try {
@@ -69,7 +69,7 @@ class OwnEar(private val ctx: Context) {
         }
         // Whisper tarda en cargar (1 o 2 s la primera vez): se carga mientras ya estás hablando
         val loader = Thread({ runCatching { recognizer(ctx) } }, "oido-propio-carga").apply { start() }
-        val gate = UtteranceGate()
+        val gate = if (espera > 0) UtteranceGate(startTimeoutMs = espera.toInt()) else UtteranceGate()
         val pre = ArrayDeque<FloatArray>()   // lo de antes de que empezaras (~300 ms), para no comerse la primera sílaba
         val said = ArrayList<FloatArray>()
         val frame = ShortArray(WINDOW)

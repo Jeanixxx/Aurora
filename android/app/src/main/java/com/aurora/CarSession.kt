@@ -5,7 +5,12 @@ enum class CarState { STOPPED, WAITING, LISTENING, THINKING, SPEAKING }
 interface WakeEngine { fun start(onWake: () -> Unit); fun stop() }
 
 /** [onText] recibe null si no se oyó nada. */
-interface SpeechInput { fun listen(onText: (String?) -> Unit, onError: (String) -> Unit); fun cancel() }
+interface SpeechInput {
+    fun listen(onText: (String?) -> Unit, onError: (String) -> Unit)
+    /** 0.35: igual, pero si no empiezas a hablar en [ms] se cierra. */
+    fun listenCorto(ms: Long, onText: (String?) -> Unit, onError: (String) -> Unit) = listen(onText, onError)
+    fun cancel()
+}
 
 /** [done] recibe la respuesta (o un error ya legible) y si el hub espera una contestación (p. ej. "¿lo envío?"). */
 interface HubPort {
@@ -32,6 +37,7 @@ object SinRuta : RutaMic { override fun abre(listo: () -> Unit) = listo(); overr
  * Un turno de manos libres: palabra o botón -> tono -> escuchar -> hub -> hablar -> volver a esperar (o apagarse, si empezó con el botón).
  * Sin dependencias de Android para poder probarla en la JVM. Cada callback lleva la "generación"
  * en que nació: si se apagó o reinició el modo coche, sus resultados tardíos se descartan.
+ * 0.35: después de contestar sigue escuchando [sigue] milisegundos, sin tono, por si quieres decir algo más ([Seguir]); 0 = no.
  */
 class CarSession(
     private val wake: WakeEngine,
@@ -41,6 +47,7 @@ class CarSession(
     private val focus: AudioFocusPort,
     private val cue: Cue,
     private val ruta: RutaMic = SinRuta,
+    private val sigue: () -> Long = { 0L },
     private val onState: (CarState) -> Unit,
 ) {
     var state: CarState = CarState.STOPPED
@@ -58,6 +65,11 @@ class CarSession(
     private var turn = 0
     private var answered = false
     private var palabra = false    // modo coche: al terminar se queda esperando «Aurora»; con el botón, al terminar se apaga
+    // 0.35: seguir escuchando después de contestar
+    private var sueltas = 0        // cuántas veces seguidas lo ha hecho en esta conversación
+    private var suelta = 0L        // lo que se oye ahora es eso: los milisegundos que espera (0: te toca hablar a ti)
+    private var hablaste = false   // la respuesta contesta algo que dijiste (y no un saludo, un error o una despedida)
+    private var preguntaba = false // Aurora terminó preguntando: «ya» o «listo» son la respuesta, no una despedida
     private var abriendo = false   // el micrófono de los audífonos todavía no está listo
 
     private fun resetStream() { queue.clear(); streamed = false; talking = false; replyDone = false }
@@ -95,6 +107,7 @@ class CarSession(
                 followUps = if (awaitingNext) maxOf(1, followUps) else 0   // si preguntaba algo, un silencio no abandona la pregunta
                 awaitingNext = false
                 silences = 0
+                sueltas = 0
             }
         }
         focus.acquire()
@@ -118,7 +131,8 @@ class CarSession(
     }
 
     /** Abre el micrófono (el de los audífonos tarda un poco) y, cuando ya se oye, avisa con el tono y escucha. */
-    private fun escucha(g: Int) {
+    private fun escucha(g: Int, ms: Long = 0) {
+        suelta = ms
         abriendo = true
         ruta.abre { onRuta(g) }
         if (abriendo) set(CarState.THINKING)
@@ -127,9 +141,11 @@ class CarSession(
     @Synchronized private fun onRuta(g: Int) {
         if (g != gen || !abriendo) return
         abriendo = false
-        cue.beep() // aviso sonoro: con los ojos en el camino hay que saber que el micrófono se abrió
+        // aviso sonoro: con los ojos en el camino hay que saber que el micrófono se abrió. Al seguir escuchando no suena otra vez
+        if (suelta == 0L) cue.beep()
         set(CarState.LISTENING)
-        input.listen({ text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
+        if (suelta == 0L) input.listen({ text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
+        else input.listenCorto(suelta, { text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
     }
 
     private fun onWakeFor(g: Int): () -> Unit = { onWake(g) }
@@ -144,7 +160,9 @@ class CarSession(
     @Synchronized private fun onText(g: Int, text: String?) {
         if (g != gen || state != CarState.LISTENING) return
         ruta.cierra()   // ya no se oye: los audífonos vuelven al sonido bueno para la respuesta
+        if (suelta > 0 && (text.isNullOrBlank() || (!preguntaba && Seguir.despedida(text)))) { descansa(); return }   // se cierra callada
         if (text.isNullOrBlank()) { onSilence(g); return }
+        hablaste = true
         silences = 0
         resetStream()
         val t = ++turn
@@ -155,6 +173,7 @@ class CarSession(
 
     /** Si Aurora esperaba tu respuesta, no se rinde al primer silencio: pregunta si sigues ahí y espera otra vez. */
     private fun onSilence(g: Int) {
+        hablaste = false
         if (followUps == 0) { if (palabra) descansa() else speak(g, "No te oí. Presiona otra vez."); return }
         silences++
         if (silences == 1) {
@@ -181,12 +200,15 @@ class CarSession(
         wake.stop()
         focus.acquire()
         awaitingNext = false
+        hablaste = false
         speak(gen, text)
     }
 
     @Synchronized private fun onSpeechError(g: Int, msg: String) {
         if (g != gen || state != CarState.LISTENING) return
         ruta.cierra()
+        if (suelta > 0) { descansa(); return }   // no se entendió y nadie esperaba nada: sin quejarse
+        hablaste = false
         speak(g, msg)
     }
 
@@ -215,6 +237,7 @@ class CarSession(
         if (g != gen || t != turn || answered || (state != CarState.THINKING && state != CarState.SPEAKING)) return
         answered = true
         awaitingNext = awaiting
+        preguntaba = Seguir.pregunta(reply, awaiting)
         if (!streamed) { speak(g, reply); return }   // sin frases en vivo (error, confirmación): se lee completa
         replyDone = true
         if (!talking && queue.isEmpty()) finishSpeaking(g)
@@ -236,9 +259,10 @@ class CarSession(
             awaitingNext = false
             followUps++
             escucha(g)
-        } else {
-            descansa()
+            return
         }
+        val ms = if (hablaste && followUps + sueltas < MAX_FOLLOW_UPS) sigue() else 0L
+        if (ms > 0) { awaitingNext = false; sueltas++; escucha(g, ms) } else descansa()
     }
 
     /** Se acabó la conversación: en modo coche vuelve a esperar la palabra; si empezó con el botón, se apaga. */
@@ -246,6 +270,9 @@ class CarSession(
         awaitingNext = false
         followUps = 0
         silences = 0
+        sueltas = 0
+        suelta = 0
+        hablaste = false
         ruta.cierra()
         focus.release()
         if (palabra) { set(CarState.WAITING); wake.start(onWakeFor(gen)) } else { gen++; set(CarState.STOPPED) }

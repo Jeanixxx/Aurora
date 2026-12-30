@@ -49,7 +49,8 @@ class RutaAudifonos(ctx: Context, private val seFueron: () -> Unit) : RutaMic {
 
     init { am.registerAudioDeviceCallback(conectados, espera) }
 
-    private fun hay() = Audifonos.hay(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+    /** ¿Hay audífonos Bluetooth puestos? */
+    fun hay() = Audifonos.hay(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
 
     @TargetApi(31)
     private fun conMicrofono(): AudioDeviceInfo? {

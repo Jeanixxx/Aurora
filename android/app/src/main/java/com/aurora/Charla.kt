@@ -3,6 +3,7 @@ package com.aurora
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.SystemClock
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -21,20 +22,29 @@ class Charla(private val act: MainActivity) {
     private var oyendo = false
     private var nivelEn = 0L
     private var ultimo: Pair<String, Boolean>? = null
+    // 0.35: seguir escuchando después de contestar
+    private var siguiendo = false                  // se quedó escuchando por su cuenta: si no oye nada, se cierra callada
+    private var sueltas = 0                        // cuántas veces seguidas
+    private var preguntaba = false                 // terminó preguntando: «ya» o «listo» son la respuesta
+    private var repinta: (() -> Unit)? = null      // vuelve a poner en pantalla la última respuesta, sin decirla
     /** Lo que se veía en pantalla al llamarla con el botón de encendido; viaja con el siguiente mensaje y se olvida. */
     var pantalla: String? = null
 
     // ---------------------------------------------------------------- oír
 
     /** Abre el micrófono. "" si ya escucha; "permiso" si lo está pidiendo; si no, por qué no se puede. */
-    fun escucha(): String {
+    fun escucha(): String { sueltas = 0; return abre(0) }
+
+    private fun abre(ms: Long): String {
         if (act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERMISO_HABLAR)
             return "permiso"
         }
         if (CarVoiceService.activo) return if (CarVoiceService.running) "El modo coche está usando el micrófono" else "Ya te estoy escuchando"
-        AuroraVoice.stop()   // no escucharse a sí misma
+        if (ms == 0L) AuroraVoice.stop()   // no escucharse a sí misma
         oyendo = true
+        siguiendo = ms > 0
+        val desde = SystemClock.elapsedRealtime()
         ears.listen(object : AuroraEars.Callbacks {
             override fun onLevel(v: Float) {
                 val t = SystemClock.uptimeMillis()
@@ -43,26 +53,44 @@ class Charla(private val act: MainActivity) {
             override fun onPartial(t: String) = act.decir("parcial", t)
             override fun onText(t: String?) {
                 act.runOnUiThread { oyendo = false }
-                if (t.isNullOrBlank()) act.decir("nada", AuroraEars.describe(SpeechRecognizer.ERROR_NO_MATCH)) else act.decir("dijo", t)
+                if (ms > 0) {
+                    if (t.isNullOrBlank() || AuroraVoice.sonoDesde(desde) || (!preguntaba && Seguir.despedida(t))) cierraCallada() else { siguiendo = false; act.decir("dijo", t) }
+                } else if (t.isNullOrBlank()) act.decir("nada", AuroraEars.describe(SpeechRecognizer.ERROR_NO_MATCH)) else act.decir("dijo", t)
             }
             override fun onError(code: Int, message: String) {
                 act.runOnUiThread {
                     oyendo = false
-                    if (!AuroraEars.worthDialog(code) || !vozDeGoogle()) act.decir("nada", message)
+                    if (ms > 0) cierraCallada()
+                    else if (!AuroraEars.worthDialog(code) || !vozDeGoogle()) act.decir("nada", message)
                 }
             }
-        })
+        }, ms)
         return ""
     }
 
+    /** 0.35: ya contestó y nadie preguntó nada: se queda escuchando un poco, con la respuesta a la vista, por si quieres decir algo más. */
+    private fun sigue(respuesta: String) {
+        val audifonos = Audifonos.hay(act.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+        val ms = if (sueltas >= Seguir.TOPE || AuroraVoice.ocupada) 0L
+                 else Seguir.ms(CarPrefs.seguir(act), false, audifonos, MusicaTelefono.reciente() || (!audifonos && MusicaTelefono.suena(act)))
+        if (ms == 0L) return
+        sueltas++
+        if (abre(ms).isEmpty()) act.decir("escucha", respuesta)
+    }
+
+    private fun cierraCallada() { siguiendo = false; repinta?.invoke() }
+
+    /** Aurora empieza a hablar (un recordatorio) mientras seguía escuchando: suelta el micrófono para no oírse. */
+    fun hablaElla() { if (siguiendo && oyendo) { oyendo = false; ears.cancel(); cierraCallada() } }
+
     /** Aurora empieza a escuchar por su cuenta (preguntó algo en voz alta, o acaban de dar el permiso). */
-    fun escuchaSola(pregunta: String = "") { if (escucha().isEmpty()) act.decir("escucha", pregunta) }
+    fun escuchaSola(pregunta: String = "") { if (abre(0).isEmpty()) act.decir("escucha", pregunta) }
 
     /** «Ya terminé»: entrega lo que entendió hasta ahora. */
     fun termina() { if (oyendo) ears.stop() }
 
     /** Cerrar la hoja: deja de oír y de hablar. Lo que ya se mandó al hub sigue su camino. */
-    fun calla() { if (oyendo) { oyendo = false; ears.cancel() }; AuroraVoice.stop() }
+    fun calla() { siguiendo = false; if (oyendo) { oyendo = false; ears.cancel() }; AuroraVoice.stop() }
 
     /** Último recurso: la pantalla de voz de Google (la misma de «Hey Google»). */
     private fun vozDeGoogle(): Boolean = runCatching {
@@ -82,6 +110,9 @@ class Charla(private val act: MainActivity) {
         val dicho = texto.trim()
         if (dicho.isEmpty()) return
         ultimo = dicho to voz
+        if (siguiendo && oyendo) { oyendo = false; ears.cancel() }   // prefirió escribir
+        siguiendo = false
+        repinta = null
         Conversation.add(Conversation.Msg(true, dicho))
         val body = JSONObject().put("text", dicho).put("voice", voz)
         pantalla?.let { body.put("screen", it.take(3900)) }
@@ -98,17 +129,25 @@ class Charla(private val act: MainActivity) {
         val ui = UiCommand.parse(json)
         val ventana = json?.optString("show").orEmpty()
         Conversation.add(Conversation.Msg(false, respuesta, r.ok))
-        act.decir("cierra", JSONObject().put("n", n).put("ok", r.ok).put("reply", respuesta).put("confirm", siONo).put("awaiting", espera)
+        val cierre = JSONObject().put("n", n).put("ok", r.ok).put("reply", respuesta).put("confirm", siONo).put("awaiting", espera)
             .put("show", ventana).put("stay", json?.optBoolean("stay", false) == true).put("voice", voz)
             .put("again", r.code != HubClient.CUT)   // si el hub sí lo recibió, repetirlo podría hacerlo dos veces
-            .put("view", JSONObject().apply { ui?.view?.let { v -> v.calendar?.let { put("calendar", it) }; v.date?.let { put("date", it) }; v.tasks?.let { put("tasks", it) }; v.filter?.let { put("filter", it) } } }))
+            .put("view", JSONObject().apply { ui?.view?.let { v -> v.calendar?.let { put("calendar", it) }; v.date?.let { put("date", it) }; v.tasks?.let { put("tasks", it) }; v.filter?.let { put("filter", it) } } })
+        act.decir("cierra", cierre)
+        var recibo: JSONObject? = null
+        preguntaba = Seguir.pregunta(respuesta, espera)
+        repinta = { act.decir("cierra", JSONObject(cierre.toString()).put("voice", false)); recibo?.let { act.decir("recibo", it) } }
         // lo que se anotó en este turno, con sus datos ya al día
         val ops = ui?.ops.orEmpty()
-        if (ops.isNotEmpty()) AgendaStore.refresh { act.decir("recibo", JSONObject().put("n", n).put("l", Interfaz.recibo(ops, AgendaStore.state, AgendaStore.today()))) }
+        if (ops.isNotEmpty()) AgendaStore.refresh { recibo = JSONObject().put("n", n).put("l", Interfaz.recibo(ops, AgendaStore.state, AgendaStore.today())).also { act.decir("recibo", it) } }
         else if (ventana.isNotEmpty()) AgendaStore.refresh()
         if (r.ok) act.hoy.pide()
         // si Aurora pregunta «¿lo envío?», escucha la contestación sin que toques el micrófono
-        if (voz) AuroraVoice.say(respuesta) { if (espera && !oyendo && MainActivity.visible && !act.isDestroyed) escuchaSola(respuesta) }
+        val seVa = ventana.isNotEmpty() && json?.optBoolean("stay", false) == true   // abrió la ventana que le pediste: no se le pone encima
+        if (voz) AuroraVoice.say(respuesta) {
+            if (oyendo || !MainActivity.visible || act.isDestroyed) return@say
+            if (espera) escuchaSola(respuesta) else if (r.ok && !seVa) sigue(respuesta)
+        }
     }
 
     /** Al volver la conexión, algo de lo que cambiaste sin red chocó con la PC: Aurora lo pregunta. En el coche, además, lo dice. */
@@ -119,6 +158,6 @@ class Charla(private val act: MainActivity) {
     }
 
     /** La pantalla se va: el micrófono se suelta. */
-    fun pausa() { if (oyendo) { oyendo = false; ears.cancel(); act.decir("nada", "Dejé de escuchar al salir.") } }
+    fun pausa() { if (oyendo && siguiendo) { oyendo = false; ears.cancel(); cierraCallada() } else if (oyendo) { oyendo = false; ears.cancel(); act.decir("nada", "Dejé de escuchar al salir.") } }
     fun fin() { if (earsLazy.isInitialized()) ears.cancel() }   // no crear un reconocedor solo para cancelarlo
 }

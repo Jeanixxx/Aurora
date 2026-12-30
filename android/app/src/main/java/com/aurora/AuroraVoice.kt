@@ -28,6 +28,12 @@ object AuroraVoice {
     @Volatile var speaking = false
         private set
 
+    @Volatile private var sono = 0L
+    /** 0.35: ¿dijo algo después de [t] (elapsedRealtime)? Lo oído entonces pudo ser su propia voz. */
+    fun sonoDesde(t: Long) = speaking || sono > t
+    /** Está diciendo algo o tiene algo por decir. */
+    val ocupada get() = current != null || queue.isNotEmpty()
+
     /** Avisa a la pantalla cuando empieza o termina de hablar (se llama en el hilo principal). */
     var onSpeaking: ((Boolean) -> Unit)? = null
 
@@ -89,6 +95,7 @@ object AuroraVoice {
     private fun setSpeaking(v: Boolean) {
         if (speaking == v) return
         speaking = v
+        sono = android.os.SystemClock.elapsedRealtime()
         onSpeaking?.invoke(v)
     }
 
