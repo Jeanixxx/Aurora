@@ -41,6 +41,8 @@ class MainActivity : Activity() {
 
         /** Verdadero mientras la pantalla está abierta (los recordatorios se leen en voz alta solo entonces o en modo coche). */
         @Volatile var visible = false
+        /** 0.35: avisa a la pantalla, si está a la vista, que Aurora agendó una cita ([Ordenes]). */
+        @Volatile var citasNuevas: (() -> Unit)? = null
         private var salio = -10_000L
         /** 0.33: ¿Aurora está a la vista, o lo estaba hace un instante (otra pantalla se le acaba de poner encima)? */
         fun recien() = visible || android.os.SystemClock.elapsedRealtime() - salio < 1500
@@ -318,6 +320,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         visible = true
+        citasNuevas = { decir("citas", true) }
         if (!::web.isInitialized) return
         web.onResume()
         CarBus.listener = delCoche
@@ -329,6 +332,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         visible = false
+        citasNuevas = null
         salio = android.os.SystemClock.elapsedRealtime()
         if (::web.isInitialized) {
             AgendaStore.sendDelayed()   // lo que esperaba su «Deshacer» se manda ya

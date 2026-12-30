@@ -223,6 +223,8 @@ class Sync:
                     return False
                 when = datetime.fromisoformat(f"{data['day']}T{data['time']}")
                 s.edit(id, due=when)
+                if data.get("dur"):   # 0.34: moverlo sin conexión no le quita lo que dura
+                    store.set_reminder_details(id, data["dur"])
                 r = s.get(id)
                 if r is not None and r.repeat is None and when <= now:
                     store.mark_overdue(id)

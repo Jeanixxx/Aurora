@@ -61,6 +61,14 @@ class PasoTest {
         assertNull(Paso.de(null))
     }
 
+    /** Comprar y agendar los hace la pantalla (la lista de compras, elegir el día): pasan, y no necesitan a nadie. */
+    @Test fun comprarYAgendarLleganALaPantallaPeroNoSonDelTelefono() {
+        assertEquals("shop", Paso.de(JSONObject("""{"kind":"shop","text":"Leche","label":"A la lista"}"""))?.kind)
+        assertEquals("appointment", Paso.de(JSONObject("""{"kind":"appointment","label":"Elegir día"}"""))?.kind)
+        assertFalse(Paso("shop", "").delTelefono)
+        assertTrue(Paso("call", "Ana").delTelefono)
+    }
+
     // ---------------------------------------------------------------- del hub a la pantalla, y sin conexión
 
     private val board = """{"overdue":[],"reminders":[],"tasks":{"todo":[

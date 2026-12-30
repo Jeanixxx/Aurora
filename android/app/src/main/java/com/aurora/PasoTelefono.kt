@@ -20,6 +20,7 @@ object PasoTelefono {
         val o = runCatching { JSONObject(texto) }.getOrNull() ?: return "No entendí ese paso."
         val p = Paso(o.optString("kind"), o.optString("who").trim(), o.optString("text").trim())
         p.falta()?.let { return it }
+        if (!p.delTelefono) return "Ese paso se hace en la pantalla."
         return when (p.kind) {
             Paso.MENSAJE -> mensaje(ctx, p)
             Paso.LLAMADA -> motivo(PhoneActions.call(ctx, p.who))
