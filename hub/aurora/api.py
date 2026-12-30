@@ -25,7 +25,7 @@ from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .insights import detect_insight
-from .outbox import Outbox, partial
+from .outbox import NO_CERRO, Outbox, partial
 from .reply_gate import ReplyGate, ofrece_anotar, say
 from . import compras, repetidos
 from .store import _fold as fold, Limit, origen
@@ -93,6 +93,12 @@ class NotificationIn(Incoming):
     text: str | None = Field(default=None, max_length=4000)
     key: str = Field(max_length=500)
     ts: datetime
+    group: bool = False   # 0.34: es el chat de un grupo (app 0.35)
+
+    @field_validator("group", mode="before")
+    @classmethod
+    def _grupo(cls, v):
+        return v is True   # un valor raro no debe tumbar la sincronización de toda la barra
 
     @field_validator("ts")
     @classmethod
@@ -492,12 +498,21 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
     stay: list[bool] = []   # esa ventana la pidió el usuario
     views: list[dict] = []  # la vista dentro de esa ventana (semana, tablero, una fecha…), de valores cerrados
     lock = threading.Lock()  # un solo usuario: las peticiones se atienden una por una (el agente y el borrador comparten estado)
+
+    def toma() -> bool:
+        """0.34: el candado para algo que el usuario está pidiendo. Si está ocupado esperando un acuse largo (la música, una app dormida),
+        esa espera termina pronto en vez de hacerlo esperar a él."""
+        if lock.acquire(blocking=False):
+            return True
+        outbox.prisa()
+        return lock.acquire(timeout=busy_wait)
+
     BUSY = {"reply": "Sigo con lo anterior. Intenta de nuevo en un momento.", "awaiting": False}
     # sin espera infinita: un pedido repetido mientras el anterior sigue no debe ejecutarse minutos después en otro orden
 
     @api.post("/utterance")
     def utterance(u: Utterance):
-        if not lock.acquire(timeout=busy_wait):
+        if not toma():
             return BUSY
         with _held(lock):
             reply, asked = _answer(u)
@@ -530,7 +545,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         events: queue.Queue = queue.Queue()
 
         def work():
-            if not lock.acquire(timeout=busy_wait):
+            if not toma():
                 events.put({"done": True, **BUSY})
                 return
             try:
@@ -927,6 +942,18 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             return _answer_turn(u, on_text)
 
     def _answer_turn(u: Utterance, on_text=None) -> tuple[str, bool]:
+        avisado: list[bool] = []   # 0.34: ya se dijo «un momento» en vivo: lo que sigue también se dice en vivo, o se quedaría sin voz
+
+        def aviso() -> None:
+            if on_text:
+                avisado.append(True)
+                on_text("Un momento, señor.")
+        reply, asked = _turno(u, on_text, aviso)
+        if avisado:
+            on_text(reply)
+        return reply, asked
+
+    def _turno(u: Utterance, on_text, aviso) -> tuple[str, bool]:
         shown.clear()
         stay.clear()
         views.clear()
@@ -958,12 +985,18 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
                     done = say(gate.last_ok, gate.last_run_id or "")   # 0.27: el detalle es lo que hizo (p. ej. cuántos borró)
                     record(f"{question} → {done}")
                     return _noted(u, done), False
-                res = outbox.wait(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait))  # esperar el acuse real del teléfono
+                # esperar el acuse real del teléfono; lo que tarda, solo mientras tenga caso (ver Outbox.espera)
+                res = outbox.espera(gate.last_run_id or outbox.last_reply_id, max(result_timeout, gate.last_wait), result_timeout, aviso,
+                                    recoge=min(gate.last_wait, 25.0))
                 if res is None:
                     record(f"{question} → pedido al teléfono, sin confirmación")
                     return _noted(u, "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."), False
                 ok, detail = res
                 note = partial(detail) if ok else None
+                if note and note.startswith(NO_CERRO):   # 0.34: sí se hizo; lo que faltó es volver a bloquear el teléfono
+                    done = f"{say(gate.last_ok, detail)} {note}"
+                    record(f"{question} → {done}")
+                    return _noted(u, done), False
                 if note:   # se hizo a medias (p. ej. solo se abrió el marcador): decir eso, no «Llamando…», y no aprender de ello
                     return _noted(u, note), False
                 if ok and gate.last_learn:   # solo se aprende de lo que el teléfono confirmó que ocurrió

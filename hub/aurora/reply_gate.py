@@ -89,6 +89,8 @@ class Draft:
     wait: float = 0.0    # cuánto esperar el acuse, si la acción tarda más que lo normal (0 = lo normal)
     local: bool = False  # se hace dentro del hub: no hay acuse del teléfono que esperar
     screen: str = ""     # ventana de la app que conviene enseñar cuando se haga (ver screens.py)
+    app: str = ""        # 0.34: el mensaje va a un chat de esta app (el paquete), y a ningún otro que se llame igual
+    destino: str = ""    # 0.34: cómo se nombra al preguntar: «el grupo Fiesta de Ana, en WhatsApp»; vacío = el chat
     para: str = ""       # 0.32.1: a qué herramienta pertenece («abaco», «filament.registrar_pago»), para no volver a preguntarle lo mismo
 
 
@@ -148,10 +150,10 @@ class ReplyGate:
             raise ValueError(f"ya hay otra acción esperando el sí del usuario ({self.reprompt()}). "
                              "Pregunta solo por esa; esta NO quedó preparada.")
 
-    def draft(self, chat: str, text: str) -> str:
+    def draft(self, chat: str, text: str, app: str = "", destino: str = "") -> str:
         self._free()
-        self._pending, self._at = Draft(chat, text), self._clock()
-        return f"Para {chat}: {text}. ¿La envío?"
+        self._pending, self._at = Draft(chat, text, app=app, destino=destino), self._clock()
+        return self.reprompt()
 
     def propose(self, question: str, run: Callable[[], str], ok: Say = "Hecho.", fail: Say = "No pude hacerlo",
                 learn: Callable[[str], None] | None = None, verb: str = "", wait: float = 0.0, local: bool = False,
@@ -169,7 +171,7 @@ class ReplyGate:
     def reprompt(self) -> str:
         """La pregunta pendiente, para repetirla tal cual."""
         d = self._pending
-        return "" if d is None else (d.text if d.run is not None else f"Para {d.chat}: {d.text}. ¿La envío?")
+        return "" if d is None else (d.text if d.run is not None else f"Para {d.destino or d.chat}: {d.text}. ¿La envío?")
 
     @staticmethod
     def _kind(answer: str, verb: str = "send", question: str = "") -> str:
@@ -229,6 +231,6 @@ class ReplyGate:
                 self.last_run_id = d.run()
             else:
                 self.last_run_id = None
-                self._send(d.chat, d.text)
+                self._send(d.chat, d.text, d.app) if d.app else self._send(d.chat, d.text)
             return "sent"
         return "cancelled" if kind == "no" else "other"

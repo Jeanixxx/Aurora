@@ -128,6 +128,8 @@ class Store:
         for column in ("qty", "aisle", "tienda", "cleared_at"):
             if column not in [r[1] for r in self._db.execute("PRAGMA table_info(tasks)")]:
                 self._db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
+        if "grupo" not in [r[1] for r in self._db.execute("PRAGMA table_info(notifications)")]:
+            self._db.execute("ALTER TABLE notifications ADD COLUMN grupo INTEGER NOT NULL DEFAULT 0")   # 0.34: ¿es el chat de un grupo?
         self._db.execute("CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, "
                          "item INTEGER NOT NULL, what TEXT NOT NULL, origin TEXT NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS dup_distinct (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
@@ -199,18 +201,18 @@ class Store:
     def save_notification(self, n) -> None:
         with self._lock:
             self._db.execute(
-                "INSERT OR REPLACE INTO notifications (key, app, chat, text, ts, seen) VALUES (?, ?, ?, ?, ?, ?)",
-                (n.key, n.app, n.chat, n.text, n.ts.isoformat(), int(n.seen)),
+                "INSERT OR REPLACE INTO notifications (key, app, chat, text, ts, seen, grupo) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (n.key, n.app, n.chat, n.text, n.ts.isoformat(), int(n.seen), int(n.group)),
             )
             self._commit()
 
     def load_notifications(self) -> list:
         with self._lock:
-            rows = self._db.execute("SELECT key, app, chat, text, ts, seen FROM notifications").fetchall()
+            rows = self._db.execute("SELECT key, app, chat, text, ts, seen, grupo FROM notifications").fetchall()
         out = []
-        for k, app, chat, text, ts, seen in rows:
+        for k, app, chat, text, ts, seen, grupo in rows:
             try:
-                out.append(Notification(app, chat, text, k, datetime.fromisoformat(ts), bool(seen)))
+                out.append(Notification(app, chat, text, k, datetime.fromisoformat(ts), bool(seen), bool(grupo)))
             except ValueError:
                 continue
         return out

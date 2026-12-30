@@ -6,7 +6,7 @@ from typing import Callable
 from .finance import describe, money
 from .learning import Habits, music_app, name_from
 from .tools import Tool, obj as _obj
-from .outbox import Outbox, partial
+from .outbox import NO_CERRO, Outbox, partial, sonando
 from .reply_gate import ReplyGate
 from .screens import ASKED as SCREENS, FILTROS, VISTAS, valid_date
 
@@ -21,6 +21,12 @@ ABACO_MAX = 10_000_000      # más que eso casi seguro es un error al dictar (Á
 ABACO_WAIT = 25.0           # con Ábaco cerrada se abre en segundo plano: tarda más que una orden normal
 INCOME = ("salario", "freelance", "extra", "otro")
 IDEA_MAX = 500             # lo que Eureka guarda de una idea (contrato v1)
+# 0.34: el teléfono comprueba que la música suene (~15 s), y con el desbloqueo por audífonos puede abrir la pantalla antes (~35 s)
+BOTON_WAIT = 18.0
+PANTALLA_WAIT = 38.0
+# «pon música», «algo de música»: no pide nada en particular, así que sigue lo último que oía (las mismas palabras que Musica.kt)
+SIN_PEDIDO = frozenset("""cancion canciones musica algo pon ponme una uno las los del que mis para por con playlist lista album disco artista grupo
+    banda favor buena cualquier cualquiera spotify youtube music de la el un a me en lo y o mi tu su al se rola rolas toca reproduce""".split())
 
 
 
@@ -56,18 +62,26 @@ def _names(snap: dict, key: str) -> list[str]:
 
 
 def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callable[[], datetime] = datetime.now,
-                habits: Habits | None = None, oido: Callable[[], str] = lambda: "") -> list[Tool]:
-    """Acciones del teléfono que solo se dan por hechas cuando el teléfono lo confirma."""
+                habits: Habits | None = None, oido: Callable[[], str] = lambda: "", enlaces=None,
+                di: Callable[[str], None] = lambda frase: None) -> list[Tool]:
+    """Acciones del teléfono que solo se dan por hechas cuando el teléfono lo confirma. [enlaces]: las apps conectadas (app_links.Enlaces);
+    con él, lo de Ábaco entra por su contrato v2 si Ábaco ya lo habla. [di]: para decir algo mientras una orden tarda."""
 
-    def run(cmd: dict, done: str) -> str:
-        cid = outbox.push(cmd)
-        res = outbox.wait(cid, wait)
+    def pide(cmd: dict, largo: float = 0.0) -> tuple[bool, str] | None:
+        """El acuse, o None. Lo que tarda se espera hasta [largo] si el teléfono ya recogió la orden (ver Outbox.espera)."""
+        return outbox.espera(outbox.push(cmd), max(largo, wait), wait, lambda: di("Un momento, señor."))
+
+    def hecho(detail: str, done: str) -> str:
+        """Lo que se dice con un «ok»: la nota si se hizo a medias. Que la pantalla quedara abierta se dice además de lo hecho."""
+        nota = partial(detail)
+        return done if nota is None else f"{done} {nota}" if nota.startswith(NO_CERRO) else nota
+
+    def run(cmd: dict, done: str, largo: float = 0.0) -> str:
+        res = pide(cmd, largo)
         if res is None:
             return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
         ok, detail = res
-        if ok:
-            return partial(detail) or done
-        return f"No pude hacerlo: {detail}"
+        return hecho(detail, done) if ok else f"No pude hacerlo: {detail}"
 
     def car_mode(activar: bool = False) -> str:
         if activar:
@@ -86,42 +100,61 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         return f"Listo: la app muestra la ventana de {ventana}" + (f" ({vista})" if vista else "") + "."
 
     def navigate(destination: str) -> str:
-        return run({"type": "navigate", "destination": destination}, f"Abrí la navegación a {destination}.")
+        return run({"type": "navigate", "destination": destination}, f"Abrí la navegación a {destination}.", PANTALLA_WAIT)
 
     def media(action: str) -> str:
         if action not in MEDIA:
             return f"No entiendo esa acción. Usa una de: {', '.join(MEDIA)}."
-        return run({"type": "media", "action": action}, f"Listo: {MEDIA[action]}.")
+        res = pide({"type": "media", "action": action}, BOTON_WAIT)
+        if res is None:
+            return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
+        ok, detail = res
+        if not ok:
+            return f"No pude hacerlo: {detail}"
+        cual = sonando(detail)
+        return hecho(detail, f"{'Suena' if action == 'play' else 'Ahora suena'} «{cual}»." if cual else f"Listo: {MEDIA[action]}.")
 
     def call(contact: str) -> str:
         # un alias aprendido solo cambia a QUIÉN se propone; la pregunta nombra al contacto real y el sí sigue siendo obligatorio
         target = (habits.contact_for(contact) if habits else None) or contact
         learn = (lambda detail: habits.note_alias(contact, name_from(detail))) if habits else None
         # solo se PROPONE: la llamada se hace cuando el usuario dice sí (lo decide el código, no el modelo)
+
+        def llamando(detail: str) -> str:   # 0.34: el nombre que marcó el teléfono, y si no era exactamente el que dijo, se aclara
+            quien = name_from(detail)
+            if quien and "|parcial=1" in detail:
+                return f"Llamando a {quien}, que es lo más parecido a «{target}» en sus contactos."
+            return f"Llamando a {quien or target}."
         q = gate.propose(f"¿Llamo a {target}?", lambda: outbox.push({"type": "call", "contact": target}),
-                         ok=f"Llamando a {target}.", fail="No pude llamar", learn=learn, verb="call")
+                         ok=llamando, fail="No pude llamar", learn=learn, verb="call", wait=PANTALLA_WAIT)
         return f"Llamada NO iniciada todavía. Pregúntale al usuario exactamente: {q}"
 
     APP_NAME = {"spotify": "Spotify", "youtube": "YouTube", "youtube_music": "YouTube Music"}
 
-    def play_music(query: str, app: str = "") -> str:
+    def play_music(query: str = "", app: str = "") -> str:
         # la app exacta la elige el código por lo que el usuario nombró: Spotify por defecto, YouTube es YouTube, nunca otra a escondidas
         chosen = music_app(app)
         if chosen is None:
             return "Solo puedo poner música en Spotify, YouTube o YouTube Music. Dile al usuario cuál prefiere."
-        cid = outbox.push({"type": "music", "query": query, "app": chosen})
-        res = outbox.wait(cid, wait)
+        query = " ".join((query or "").split())
+        if all(w in SIN_PEDIDO for w in _norm(query).split()):
+            # «pon música» sin decir cuál: lo último que oía, en la app donde lo oía; nunca se pregunta qué canción
+            if chosen == "spotify":
+                return media("play")
+            query = ""
+        res = pide({"type": "music", "query": query, "app": chosen}, PANTALLA_WAIT)
         if res is None:
             return "Se lo pedí al teléfono, pero no confirmó. No puedo asegurar que se haya hecho."
         ok, detail = res
-        if ok:
-            return partial(detail) or f"Listo, busqué música «{query}» en {APP_NAME[chosen]}."
+        if ok:   # «Puse» solo si el teléfono dijo qué suena; un «ok» a secas también lo da una app de antes, que no comprobaba
+            cual = sonando(detail)
+            return hecho(detail, f"Puse «{cual}» en {APP_NAME[chosen]}." if cual else f"Listo, busqué música «{query}» en {APP_NAME[chosen]}.")
         if detail.startswith("no_instalada"):
             return f"{APP_NAME[chosen]} no está instalada en el teléfono; no abrí otra app."
         return f"No pude hacerlo: {detail}"
 
     def open_app(name: str) -> str:
-        return run({"type": "open_app", "name": name}, f"Abrí {name}.")
+        return run({"type": "open_app", "name": name}, f"Abrí {name}.", PANTALLA_WAIT)
 
     def ajuste_telefono(ajuste: str, valor: str) -> str:
         """0.32: un ajuste del teléfono por Shizuku (lista cerrada, ver AJUSTES)."""
@@ -185,8 +218,11 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return (f"NO guardada: la idea tiene {len(idea)} caracteres y Eureka acepta {IDEA_MAX}. "
                     "Resúmela tú (sin perder lo esencial) y vuelve a llamarme con la versión corta.")
         # solo se PROPONE: se manda a Eureka cuando el usuario dice sí (lo decide el código, no el modelo)
+        def guardada(_: str) -> str:
+            enlaces.hechas.anota("eureka", gate.last_run_id or "", idea, via="idea")   # para «deshaz eso»
+            return "Guardada en tu bandeja de Eureka."
         q = gate.propose(f"¿La guardo en tu bandeja de Eureka? «{idea}»", lambda: outbox.push({"type": "idea", "text": idea}),
-                         ok="Guardada en tu bandeja de Eureka.", fail=lambda d: d or "Eureka no está disponible", verb="note")
+                         ok=guardada if enlaces is not None else "Guardada en tu bandeja de Eureka.", fail=lambda d: d or "Eureka no está disponible", verb="note")
         return f"NO guardada todavía. Pregúntale al usuario exactamente: {q}"
 
     def consultar_agenda(dias: str = "1") -> str:
@@ -225,9 +261,19 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         except ValueError:
             return None, "No pude leer la copia de Ábaco (formato inesperado)."
 
+    def _por_v2(herramienta: str, **datos) -> str | None:
+        """0.34: una sola puerta para gastos, ingresos, traspasos y tarjetas. Si Ábaco ya habla el contrato v2, por ahí (se hace de una vez
+        y se deshace); si no, None y sigue el puente de siempre. Ábaco pregunta lo que falte (la cuenta, si hay varias)."""
+        if enlaces is None:
+            return None
+        t = enlaces.herramienta("abaco", herramienta)
+        if t is None:   # sin teléfono tampoco contestaría el puente: no se espera dos veces
+            return "Se lo pedí al teléfono, pero no confirmó. No puedo anotar en Ábaco ahora." if enlaces.sin_telefono else None
+        return enlaces.usar_app("abaco", herramienta, {k: v for k, v in datos.items() if str(v or "").strip()}) if t.de_una("abaco") else None
+
     last_added: dict = {}   # lo último que Ábaco confirmó haber anotado por Aurora (para preguntar qué se quitaría)
 
-    def anotar_en_abaco(tipo: str, monto: float, descripcion: str = "", categoria: str = "", cuenta: str = "") -> str:
+    def anotar_en_abaco(tipo: str, monto: float, descripcion: str = "", categoria: str = "", cuenta: str = "", fecha: str = "") -> str:
         """Prepara un gasto o ingreso para Ábaco. Si falta algo, dice qué preguntar; si está completo, lo PROPONE."""
         kind = _norm(tipo)
         if kind not in ("gasto", "ingreso"):
@@ -238,6 +284,13 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
             return "Pregúntale al usuario el monto exacto."
         if not 0 < amount <= ABACO_MAX:
             return "Ese monto no es válido. Pregúntale al usuario el monto exacto."
+        que = (descripcion or "").strip()[:120] or (categoria or "").strip().capitalize() or kind.capitalize()
+        nuevo = _por_v2("registrar_gasto", monto=amount, que=que, categoria=categoria, cuenta=cuenta, fecha=fecha) if kind == "gasto" else \
+            _por_v2("registrar_ingreso", monto=amount, que=que, tipo=_norm(categoria) if _norm(categoria) in INCOME else "", cuenta=cuenta, fecha=fecha)
+        if nuevo is not None:
+            return nuevo
+        if fecha and fecha[:10] != now().date().isoformat():
+            return "NO anotado: el Ábaco que tiene instalado solo anota con la fecha de hoy. Que lo anote él en Ábaco, o que la actualice."
         snap, why = _snapshot()
         if snap is None:
             return why
@@ -271,22 +324,36 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
 
     def _propose_abaco(question: str, req: dict, undo_label: str, datos: list | None = None) -> str:
         """[datos]: qué debe coincidir para que valga un «sí» que ya dio (0.32.1); sin datos siempre se pregunta."""
+        ids: list[str] = []
+
+        def manda() -> str:
+            ids[:] = [outbox.push({"type": "abaco_add", "request": req})]
+            return ids[0]
+
         def ok(detail: str) -> str:
             last_added.clear()
             last_added["what"] = undo_label
+            if enlaces is not None and ids:   # Ábaco también guarda lo del puente con el id de la orden
+                enlaces.hechas.anota("abaco", ids[0], undo_label, via="puente")
             return detail.strip() or "Anotado en Ábaco."
 
         if datos and gate.ya_aprobo("abaco", datos, ("anot", "apunt", "registr", "guard", "agreg", "pong", "gast", "ingres"), ("filament", "taller", "pedido"), oido()):
-            res = outbox.wait(outbox.push({"type": "abaco_add", "request": req}), ABACO_WAIT)
+            res = outbox.wait(manda(), ABACO_WAIT)
             if res is None:
                 return "Se lo pedí al teléfono, pero no confirmó. Dile que no puedes asegurar que quedó; no lo repitas por tu cuenta."
             if res[0]:
                 return f"HECHO: {ok(res[1])} Díselo en una frase y no preguntes nada más."
             gate.aprueba(question, "abaco")
             return f"No lo anoté en Ábaco: {res[1]}"
-        q = gate.propose(question, lambda: outbox.push({"type": "abaco_add", "request": req}),
+        q = gate.propose(question, manda,
                          ok=ok, fail=lambda d: f"No lo anoté en Ábaco: {d}", verb="note", wait=ABACO_WAIT, para="abaco" if datos else "")
         return f"NO anotado todavía. Pregúntale al usuario exactamente: {q}"
+
+    def _vale(monto) -> bool:
+        try:
+            return 0 < float(monto) <= ABACO_MAX
+        except (TypeError, ValueError):
+            return False
 
     def _movement(monto, needed: str) -> tuple[float, dict | None, str]:
         """Monto y copia de Ábaco para una operación que requiere que Ábaco sepa hacer [needed]."""
@@ -304,6 +371,9 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         return amount, snap, ""
 
     def pagar_tarjeta(tarjeta: str = "", monto: float = 0, cuenta: str = "") -> str:
+        nuevo = _por_v2("pagar_tarjeta", tarjeta=tarjeta, monto=monto, cuenta=cuenta) if _vale(monto) else None
+        if nuevo is not None:
+            return nuevo
         amount, snap, why = _movement(monto, "pago_tarjeta")
         if why:
             return why
@@ -318,6 +388,9 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
                               f"el pago de {money(amount)} a {card}")
 
     def traspasar(monto: float = 0, de: str = "", a: str = "") -> str:
+        nuevo = _por_v2("traspasar", monto=monto, desde=de, hacia=a) if _vale(monto) else None
+        if nuevo is not None:
+            return nuevo
         amount, snap, why = _movement(monto, "traspaso")
         if why:
             return why
@@ -355,12 +428,13 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
         "monto": {"type": "number", "description": "En pesos, tal como lo dijo el usuario."},
         "descripcion": {"type": "string", "description": "En qué fue, p. ej. Tacos (opcional)."},
         "categoria": {"type": "string", "description": "Solo si el usuario la dijo o es obvia (comida, transporte…). Si no, déjala vacía: la herramienta dirá qué preguntar."},
-        "cuenta": {"type": "string", "description": "Cuenta o tarjeta de débito que dijo el usuario. Si no la dijo, vacía: la herramienta dirá qué preguntar."},
+        "cuenta": {"type": "string", "description": "Cuenta o tarjeta que dijo el usuario. Si no la dijo, vacía: la herramienta dirá qué preguntar."},
+        "fecha": {"type": "string", "description": "AAAA-MM-DD, solo si no fue hoy."},
     }, "required": ["tipo", "monto"]}
 
-    return [
-        Tool("anotar_en_abaco", "Anota un gasto o ingreso en Ábaco sin abrirla. No anota: si falta la cuenta o la categoría te dice qué preguntar; "
-             "si está completo, deja la pregunta de confirmación y se anota solo cuando el usuario diga sí. Nunca inventes cuenta ni categoría.",
+    tools = [
+        Tool("anotar_en_abaco", "Anota un gasto o ingreso en Ábaco sin abrirla; es la única para eso. Si contesta «HECHO», ya quedó; si falta la cuenta te dice "
+             "qué preguntar; si te da una pregunta, se anota cuando el usuario diga sí. Nunca inventes la cuenta.",
              anotar_schema, anotar_en_abaco),
         Tool("pagar_tarjeta_en_abaco", "Prepara el pago de una tarjeta de crédito desde una cuenta. No paga ningún dinero real: solo lo anota en Ábaco tras el sí.",
              {"type": "object", "properties": {"tarjeta": {"type": "string"}, "monto": {"type": "number"}, "cuenta": {"type": "string"}},
@@ -376,8 +450,8 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
              {"type": "object", "properties": {}, "required": []}, lambda: deshacer_abaco()),
         Tool("consultar_abaco", "Consulta tus finanzas en la app Ábaco (solo lectura): saldos, deudas, presupuestos y movimientos. Úsala para preguntas de dinero; no inventes cifras.", abaco_schema, consultar_abaco),
         Tool("call", "Prepara una llamada a un contacto o número; no llama: el sistema la hace cuando el usuario confirme.", _obj(contact=1), call),
-        Tool("play_music", "Busca y reproduce música. query: artista, canción o ambiente. app: solo si el usuario nombró una (Spotify, YouTube o YouTube Music); vacío = Spotify. Nunca elijas otra por tu cuenta.",
-             {"type": "object", "properties": {"query": {"type": "string"}, "app": {"type": "string"}}, "required": ["query"]}, play_music),
+        Tool("play_music", "Busca y reproduce música. query: artista, canción o ambiente; vacío si solo pidió música (sigue lo último que oía: no preguntes cuál). app: solo si el usuario nombró una (Spotify, YouTube o YouTube Music); vacío = Spotify. Nunca elijas otra por tu cuenta.",
+             {"type": "object", "properties": {"query": {"type": "string"}, "app": {"type": "string"}}, "required": []}, play_music),
         Tool("open_app", "Abre una app instalada por su nombre (WhatsApp, Notas…). Solo la abre, no actúa dentro de ella.", _obj(name=1), open_app),
         Tool("modo_coche", "Apaga el modo coche (modo auto) del teléfono. activar=false lo apaga.",
              {"type": "object", "properties": {"activar": {"type": "boolean"}}, "required": ["activar"]}, car_mode),
@@ -396,3 +470,5 @@ def phone_tools(outbox: Outbox, gate: ReplyGate, wait: float = 8.0, now: Callabl
              {"type": "object", "properties": {"ajuste": {"type": "string", "enum": list(AJUSTES)}, "valor": {"type": "string"}},
               "required": ["ajuste", "valor"]}, ajuste_telefono),
     ]
+    # con las apps conectadas, «deshaz eso» es una sola herramienta (deshacer_en_app), que también sabe del puente de Ábaco
+    return tools if enlaces is None else [t for t in tools if t.name != "deshacer_abaco"]

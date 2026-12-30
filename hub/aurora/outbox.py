@@ -1,8 +1,12 @@
 import logging
+import re
 import threading
 import time
 import uuid
 from collections import deque
+
+
+NO_CERRO = "No pude volver a bloquear"   # 0.34: la nota del desbloqueo con audífonos: lo pedido sí se hizo
 
 
 def partial(detail: str) -> str | None:
@@ -12,7 +16,17 @@ def partial(detail: str) -> str | None:
     if not head.lower().startswith("ok,"):
         return None
     note = head[3:].strip().rstrip(".")
-    return note[:1].upper() + note[1:] + "." if note else None
+    if not note:
+        return None
+    # 0.34: si el contacto no era exactamente el que dijo, se aclara a quién
+    quien = re.search(r"\|parcial=1.*\|nombre=(.+)$", detail)
+    return note[:1].upper() + note[1:] + "." + (f" Es para {quien.group(1).strip()}." if quien else "")
+
+
+def sonando(detail: str) -> str:
+    """0.34: lo que de verdad suena, según el teléfono («ok|sonando=Título — Artista»), o "" si no lo dijo."""
+    m = re.search(r"\|sonando=(.+)$", detail or "")
+    return m.group(1).strip()[:200] if m else ""
 
 
 class Outbox:
@@ -35,6 +49,7 @@ class Outbox:
         self._inflight: dict[str, tuple[dict, float]] = {}
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
+        self._prisa = 0.0     # 0.34: cuándo pidió algo más el usuario mientras se esperaba un acuse (ver [espera])
         self.on_push = None   # 0.31: se llama con el id de cada orden nueva (el timbre de ntfy, ver timbre.py)
 
     def push(self, cmd: dict, on_delivered=None) -> str:
@@ -121,6 +136,31 @@ class Outbox:
             self._results[cid] = (ok, detail)
         ev.set()
         return True
+
+    def prisa(self) -> None:
+        """0.34: el usuario ya está pidiendo otra cosa: una espera larga no debe hacerlo esperar a él."""
+        self._prisa = time.monotonic()
+
+    def espera(self, cid: str, largo: float, corto: float = 8.0, al_tardar=None, tarda: float = 5.0,
+               recoge: float = 0.0) -> tuple[bool, str] | None:
+        """0.34: como [wait], para lo que puede tardar (la música hasta que suena, desbloquear, una app dormida). Pasados [corto] segundos
+        solo sigue esperando, hasta [largo], si el teléfono ya recogió la orden (o no han pasado [recoge]) y el usuario no pide otra cosa.
+        [al_tardar]: se llama una vez si a los [tarda] segundos no hay acuse (para decir «un momento»)."""
+        ev = self._events.get(cid)
+        if ev is not None:
+            inicio = time.monotonic()
+            while not ev.is_set():
+                va = time.monotonic() - inicio
+                if va >= max(largo, corto) or (va >= corto and (self._prisa > inicio or (va >= recoge and self.pendiente(cid)))):
+                    break
+                if al_tardar is not None and va >= tarda:
+                    al_tardar, avisa = None, al_tardar
+                    try:
+                        avisa()
+                    except Exception:
+                        logging.exception("no pude decir que tarda")
+                ev.wait(max(0.01, min(0.25, (corto if va < corto else largo) - va)))
+        return self.wait(cid, 0)
 
     def wait(self, cid: str, timeout: float) -> tuple[bool, str] | None:
         ev = self._events.get(cid)
