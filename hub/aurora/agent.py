@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 from typing import Callable
@@ -43,6 +44,29 @@ def _de_terceros(llamadas: list[tuple[str, dict]]) -> bool:
     from .guard import es_de_fuera
     propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and (a.get("app"), a.get("herramienta")) in DIRECTAS)
     return any(es_de_fuera(n) and not propia(n, a) for n, a in llamadas)
+
+
+# cómo empieza la respuesta de una herramienta que sí cambió algo (las frases son del código del hub, no del modelo)
+_HECHO = ("Recordatorio #", "Cambiado", "Cita agendada", "Lo puse", "Listo", "Hecho", "HECHO", "Marcado hecho", "Movido", "Anoté", "Guardé",
+          "Olvidé", "Fijé", "Desfijé", "Quité", "Entró", "Salió", "Abrí")
+_PREGUNTA = re.compile(r"(?:Pregúntale al usuario exactamente:|^BORRADOR NO enviado\.) (.+)", re.S)
+SIN_RESPUESTA = "No me llegó la respuesta. ¿Me lo repite, por favor?"
+
+
+def _sin_texto(trace: list[dict]) -> str:
+    """0.34: Claude terminó sin decir nada. Lo que se dice sale de lo que de verdad pasó, no de un «Listo.» a ciegas: la pregunta que
+    quedó esperando el sí, que quedó hecho (si alguna herramienta cambió algo) o que no llegó respuesta."""
+    from .guard import es_de_fuera
+    salidas = [(n, str(b.get("content", ""))) for n, b in zip((n for n, _ in _llamadas(trace)), (
+        b for m in trace if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"] if b.get("type") == "tool_result"))]
+    # lo que trae texto de terceros no habla por Aurora; de usar_app solo valen sus dos respuestas escritas por el hub
+    propias = [out for n, out in salidas if not es_de_fuera(n) or (n == "usar_app" and out.startswith(("NO hecho", "HECHO")))]
+    for out in reversed(propias):
+        if q := _PREGUNTA.search(out):
+            return q[1].strip()
+    if any(out.startswith(_HECHO) for out in propias):
+        return "Listo, ya quedó."
+    return SIN_RESPUESTA
 
 
 def _plain(content) -> list[dict]:
@@ -190,7 +214,7 @@ class Agent:
             return sorry
         if heard:
             reply = " ".join(heard)
-        reply = reply.strip() or "Listo."   # sin texto vacío en la conversación: la API rechazaría el siguiente turno
+        reply = reply.strip() or _sin_texto(self._trace)   # sin texto vacío en la conversación: la API rechazaría el siguiente turno
         self.asked = reply.rstrip().rstrip("\"»”)").endswith("?")
         self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
         return reply
