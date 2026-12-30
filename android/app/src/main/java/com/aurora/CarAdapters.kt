@@ -96,12 +96,20 @@ class AndroidSpeech(ctx: Context) : SpeechInput {
 }
 
 /** Habla con el hub como voz y deja cada turno en la conversación que muestra la pantalla. */
-class HubAdapter : HubPort {
+class HubAdapter(private val ctx: Context) : HubPort {
+    /** 0.35: sin la PC, lo que el teléfono sabe hacer solo ([SinPc]). */
+    private fun local(r: SinPc.Respuesta, done: (String, Boolean) -> Unit) {
+        CarBus.startLive()
+        Conversation.add(Conversation.Msg(false, r.texto, r.ok))
+        done(r.texto, r.pregunta)
+    }
+
     /** Frases en vivo: la voz empieza con la primera y el chat muestra la respuesta completa al cerrar. */
     override fun askStreaming(text: String, onSentence: (String) -> Unit, done: (String, Boolean) -> Unit) {
         Conversation.add(Conversation.Msg(true, text))
         CarBus.startLive()
         Thread {
+            SinPcTelefono.antes(ctx, text)?.let { local(it, done); return@Thread }
             var closed: StreamLines.Done? = null
             var spoke = false
             val r = HubClient.callLines("/utterance/stream", JSONObject().put("text", text).put("voice", true).toString()) { line ->
@@ -118,6 +126,7 @@ class HubAdapter : HubPort {
             } else {
                 // el hub no cerró bien (corte de red, hub viejo sin streaming): se dice lo que falte con un texto legible
                 if (r.code == 404 && !spoke) { legacy(text, done); return@Thread }   // hub anterior: sin respuestas en vivo
+                if (!spoke) SinPcTelefono.despues(ctx, text, r)?.let { local(it, done); return@Thread }
                 val msg = if (r.code == 200) "Se cortó la conexión con el hub a media respuesta." else HubClient.explain(r.copy(ok = false))
                 CarBus.startLive()
                 Conversation.add(Conversation.Msg(false, msg, false))

@@ -117,13 +117,23 @@ class Charla(private val act: MainActivity) {
         val body = JSONObject().put("text", dicho).put("voice", voz)
         pantalla?.let { body.put("screen", it.take(3900)) }
         pantalla = null
-        ChatTurn.ask(body.toString(), onSentence = { act.decir("frase", JSONObject().put("n", n).put("s", it)) }) { r, json -> act.runOnUiThread { cierra(n, r, json, voz) } }
+        val ctx = act.applicationContext
+        fun local(l: SinPc.Respuesta) = SinPcTelefono.json(l).let { j -> act.runOnUiThread { cierra(n, Resp(l.ok, j.toString(), 200), j, voz) } }
+        Thread {
+            // 0.35: sin la PC, pausar, llamar y otras cosas las hace el teléfono ([SinPc])
+            val l = SinPcTelefono.antes(ctx, dicho)
+            if (l != null) local(l)
+            else ChatTurn.ask(body.toString(), onSentence = { act.decir("frase", JSONObject().put("n", n).put("s", it)) }) { r, json ->
+                val d = SinPcTelefono.despues(ctx, dicho, r)
+                if (d != null) local(d) else act.runOnUiThread { cierra(n, r, json, voz) }
+            }
+        }.start()
     }
 
     fun otraVez(n: Int) { ultimo?.let { (t, v) -> manda(n, t, v) } }
 
     private fun cierra(n: Int, r: Resp, json: JSONObject?, voz: Boolean) {
-        val respuesta = if (r.ok) json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: r.body else HubClient.explain(r)
+        val respuesta = json?.optString("reply")?.takeIf { it.isNotEmpty() } ?: if (r.ok) r.body else HubClient.explain(r)
         val espera = json?.optBoolean("awaiting", false) == true
         val siONo = json?.optBoolean("confirm", false) == true
         val ui = UiCommand.parse(json)

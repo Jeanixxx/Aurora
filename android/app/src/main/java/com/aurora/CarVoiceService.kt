@@ -68,7 +68,7 @@ class CarVoiceService : Service() {
             override fun stop() { real?.stop() }
         }
         ruta = r
-        return CarSession(palabra, AndroidSpeech(this), HubAdapter(), TtsSpeaker(this, r::falta), FocusAdapter(this, r::disponible), ToneCue { r.enLlamada }, r, { sigue(r.hay()) }) { state -> update(state) }
+        return CarSession(palabra, AndroidSpeech(this), HubAdapter(applicationContext), TtsSpeaker(this, r::falta), FocusAdapter(this, r::disponible), ToneCue { r.enLlamada }, r, { sigue(r.hay()) }) { state -> update(state) }
             .also { session = it }
     }
 
