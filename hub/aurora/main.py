@@ -158,7 +158,7 @@ def build_app(db_path: str = "aurora.db"):
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
-    threading.Thread(target=rondas, args=(hazlo.tick, empujones.tick), daemon=True).start()
+    threading.Thread(target=rondas, args=(hazlo.tick, empujones.tick, lambda: tunnel.watch(api["app"].state.announce)), daemon=True).start()
     return api["app"]
 
 

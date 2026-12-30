@@ -33,7 +33,7 @@ from .sync import Sync, question as sync_question
 from .tools import EARLY_HOURS, REPEATS
 from .screens import screen_for, view_for
 from .throttle import AuthThrottle
-from .tunnel import asks_for_check
+from .tunnel import asks_for_check, hear_duet
 
 
 _WAKE = re.compile(r"^\s*aurora\b(?!\s+(boreal|austral)(es)?\b)[\s,.:;!¡¿?-]*", re.IGNORECASE)  # «aurora boreal» es tema, no llamado
@@ -952,7 +952,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         views.clear()
         if store is not None:
             store.ops.capture()   # solo lo que cambie este turno, en este hilo (también lo que haga un «sí» a un borrado)
-        u = u.model_copy(update={"text": strip_wake(u.text)})
+        u = u.model_copy(update={"text": hear_duet(strip_wake(u.text))})
         dropped = False
         pending = gate.pending()
         (ultima, para), preguntado[0] = preguntado[0], ("", "")
@@ -1002,7 +1002,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             agent.remember_turn(f"(Yo pregunté: {question})", "(El usuario no confirmó, así que NO se hizo nada: esa acción quedó cancelada.)")
         if tunnel is not None and tunnel.ready and asks_for_check(u.text):
             # el código lee el buzón y hace lo que toca; en la conversación solo queda el conteo, no los recados
-            said, kept = tunnel.check()
+            said, kept = tunnel.answer(u.text)
             agent.remember_turn(u.text, kept)
             if on_text:
                 on_text(said)
