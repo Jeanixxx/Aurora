@@ -13,7 +13,7 @@ import time
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .agent import Agent
@@ -315,7 +315,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None, hazlo=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, hazlo=None, coche=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -437,6 +437,17 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             finally:
                 lock.release()
 
+    def announce(text: str, note: str, remembered: str | None = None) -> None:
+        """0.34: algo que Aurora dice por su cuenta. Queda en la conversación (como [remembered], si no debe guardarse tal cual)."""
+        outbox.push({"type": "speak", "text": text})
+        if lock.acquire(blocking=False):   # si está contestando algo, no se espera
+            try:
+                agent.remember_turn(note, remembered or text)
+            finally:
+                lock.release()
+
+    api.state.announce = announce
+
     @api.post("/notifications")
     def notifications(n: NotificationIn):
         accepted = inbox.ingest(Notification(**n.model_dump()))
@@ -456,7 +467,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         return {"seen": inbox.mark_seen(s.key)}
 
     @api.get("/commands")
-    def get_commands(wait: float = 0, ack: str | None = None):
+    def get_commands(wait: float = 0, ack: str | None = None, coche_on: bool | None = Query(default=None, alias="coche")):
+        # coche (0.34, opcional): si el modo coche está encendido; una app que no lo manda no estorba
+        if coche is not None:
+            coche.dice(coche_on)
         # ack (app 0.24.3+): ids de la vuelta anterior que sí llegaron; lo demás se reenvía. Sin ack: como antes.
         acked = None if ack is None else [a for a in ack.split(",") if a][:200]
         return outbox.pop_all(wait=max(0.0, min(wait, 25.0)), ack=acked)
@@ -900,6 +914,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     @api.post("/briefing")
     def briefing():
+        if coche is not None:   # se acaba de subir al coche
+            coche.subio()
         if not lock.acquire(timeout=busy_wait):
             return BUSY
         with _held(lock):

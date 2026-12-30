@@ -22,6 +22,7 @@ from .backup import backup_before_upgrade, backup_if_due
 from .config import Config
 from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
+from .empujones import Coche, Empujones
 from .env import load_env
 from .hazlo import Hazlo, Redactor, escucha
 from .google import GoogleConnector
@@ -76,12 +77,15 @@ def build_app(db_path: str = "aurora.db"):
     notion = NotionConnector(os.environ.get("NOTION_TOKEN"), os.environ.get("NOTION_PARENT_PAGE_ID"))
     google = GoogleConnector(os.environ.get("GOOGLE_TOKEN_FILE") or "google_token.json", tz=cfg.timezone)
     api: dict = {}   # el resumen necesita el candado que vive en la API
-    daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
+    coche = Coche()
+    empujones = Empujones(store, sched, lambda *a: api["app"].state.announce(*a), en_cita=PhoneCalendar(outbox).busy,
+                          maneja=coche.maneja, espera_si=lambda: gate.pending() is not None)
+    daily = DailySummary(store, lambda: empujones.con_resumen(lambda: api["app"].state.brief(MORNING_PROMPT)),
                          lambda text: outbox.push({"type": "speak", "text": text}))
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
-    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
+    tools = (daily_tools(daily) + empujones.tools() + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
              + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho)
              + app_link_tools(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho)
              + notion.tools() + google.tools() + google.edit_tools(gate))
@@ -145,16 +149,16 @@ def build_app(db_path: str = "aurora.db"):
         quieta = ReplyGate(lambda chat, text: None)
         mcp = crear_mcp(build_tools(sched, inbox, PhoneCalendar(outbox), quieta) + task_tools(store, gate=quieta)
                         + memory_tools(store, quieta), __version__)
-    threading.Thread(target=rondas, args=(hazlo.tick,), daemon=True).start()
     timbre = Timbre(store)   # 0.31: ntfy despierta al teléfono cuando una orden espera (la dirección la registra la app)
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red, timbre=timbre, mcp=mcp, hazlo=hazlo,
+                      private_only=solo_red, timbre=timbre, mcp=mcp, hazlo=hazlo, coche=coche,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
+    threading.Thread(target=rondas, args=(hazlo.tick, empujones.tick), daemon=True).start()
     return api["app"]
 
 

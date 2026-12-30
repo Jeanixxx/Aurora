@@ -627,6 +627,11 @@ class Store:
         return hazlo.paso(text, ajeno, body if body and de == hazlo.huella(text) else None,
                           lambda quien: self.best_habit("alias", _fold(quien), 2), con_dia)
 
+    def is_foreign(self, kind: str, id: int) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT ajeno FROM hazlo WHERE kind = ? AND item = ?", (kind, id)).fetchone()
+        return row is None or row[0] == hazlo.AJENO
+
     def undrafted(self) -> list[tuple[str, int, str]]:
         """(tipo, id, texto) de lo abierto que es de la persona y a lo que nadie le ha intentado redactar un mensaje."""
         with self._lock:

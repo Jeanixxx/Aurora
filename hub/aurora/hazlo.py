@@ -46,7 +46,7 @@ def _llano(t: str) -> str:
 _ANTES = re.compile(r"^(?:(?:tengo que|hay que|debo|necesito|no olvidar|no olvides|acordarme de|recordar(?:me)?|falta|pendiente:?|"
                     r"hoy|manana|(?:ir|pasar) a (?=[a-z]{2,}(?:ar|er|ir)(?:l[aeo]s?)?\b))\s*)+\b")
 _DIA = r"hoy|manana|pasado|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo"
-_ALTO = frozenset(("que si para por sobre acerca cuando cuanto cuanta cuantos cuantas como donde cual a en con sin y e o u "
+_ALTO = frozenset(("ya que si para por sobre acerca cuando cuanto cuanta cuantos cuantas como donde cual a en con sin y e o u "
                    "urgente temprano tarde luego despues antes ahorita rapido otra nuevamente este esta el la los las lo "
                    + _DIA.replace("|", " ")).split())
 _RELACION = frozenset("""mama papa ma pa ama apa abuela abuelo tia tio primo prima hermano hermana novia novio esposa esposo jefe jefa
@@ -55,6 +55,13 @@ _RELACION = frozenset("""mama papa ma pa ama apa abuela abuelo tia tio primo pri
 _GENERICO = frozenset("""todos todas alguien nadie cliente clientes ellos ellas ella ellos gente proveedor proveedores persona personas
     grupo equipo muchachos mecanicos tiempo mano""".split())
 _INFINITIVO = re.compile(r"^[a-z]{2,}(?:ar|er|ir)(?:l[aeo]s?|me|te|se|nos|sel[aeo]s?)?$")
+
+
+def es_infinitivo(text: str) -> bool:
+    """¿Empieza con un verbo por hacer? («Leer el contrato»)."""
+    return bool(_INFINITIVO.match(_llano((text or "").split(" ", 1)[0])))
+
+
 _A = r"(?P<al>a la |a los |a las |a mi |a mis |a el |al |a )"
 
 _CITA = re.compile(r"^(?:(?:sacar|agendar|hacer|pedir|apartar|programar|reservar|confirmar)\s+(?:una?\s+|la\s+|el\s+|mi\s+)?)?"

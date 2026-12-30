@@ -6,6 +6,7 @@ import pytest
 from types import SimpleNamespace as NS
 
 from aurora import hazlo
+from aurora.empujones import Coche, Empujones
 from aurora.hazlo import Hazlo, Redactor, entender, falta_borrador, lo_dijo, paso, sugerir
 from aurora.scheduler import Scheduler
 from aurora.store import Store, dicho, origen
@@ -407,3 +408,194 @@ def test_agregar_sin_conexion_tambien_recibe_fecha(tmp_path):
     out = Sync(store, sched).apply([{"seq": 1, "at": "2026-12-14T11:00:00", "op": "add", "kind": "task", "id": -1, "base": None,
                                      "data": {"text": "Llamar a Rosa"}}], "tel", LUNES)
     assert store.task_item(out["ids"]["-1"])["suggested"]
+
+
+# ------------------------------------------------------------------ los empujones
+
+def empujon(tmp_path, now, cita=False, maneja=False, pregunta=False):
+    store, h, reloj = casa(tmp_path, now)
+    store.on_task = None   # aquí las fechas las pone cada prueba
+    sched = Scheduler(store, lambda r, done: None, now=lambda: reloj[0])
+    said, estado = [], NS(cita=cita, maneja=maneja, pregunta=pregunta, preguntas=0)
+    def en_cita(_):
+        estado.preguntas += 1
+        return estado.cita
+    e = Empujones(store, sched, lambda *a: said.append(a), en_cita, lambda: estado.maneja, lambda: estado.pregunta, now=lambda: reloj[0])
+    return e, store, reloj, said, estado
+
+
+TARDE = LUNES.replace(hour=17, minute=30)
+
+
+def test_uno_por_turno_con_una_sola_cosa_y_su_paso(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, TARDE - timedelta(minutes=1))
+    store.add_task("Escribirle a Rosa que ya llegó el material", "2026-12-14")
+    store.add_task("Leer el contrato", "2026-12-14")
+    assert not e.tick()
+    reloj[0] = TARDE
+    assert e.tick() and not e.tick()
+    text, nota, recuerdo = said[0]
+    assert text == "Te falta escribirle a Rosa; ya te dejé el mensaje listo." and recuerdo == text and "#1" in nota
+    assert len(said) == 1
+
+
+def test_a_lo_mucho_tres_al_dia_a_sus_horas(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, LUNES.replace(hour=0))
+    for n in range(9):
+        store.add_task(f"Leer el libro {n}", "2026-12-14")
+        store.add_task(f"Revisar el plano {n}", "2026-12-15")
+    horas = []
+    while reloj[0].day == 14:
+        if e.tick():
+            horas.append(f"{reloj[0]:%H:%M}")
+        reloj[0] += timedelta(minutes=5)
+    assert horas == ["06:30", "17:30", "21:00"]
+    assert said[0][0].startswith("Hoy te toca leer") and said[1][0].startswith("Te falta leer") and said[2][0].startswith("Mañana te toca revisar")
+    assert len({s[0] for s in said}) == 3   # nunca dos seguidos del mismo
+
+
+def test_en_dia_libre_el_de_la_manana_es_a_las_nueve(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, SABADO.replace(hour=6, minute=30))
+    store.add_task("Leer el contrato", "2026-12-19")
+    assert not e.tick()
+    reloj[0] = SABADO
+    assert e.tick()
+
+
+def test_sin_nada_util_no_habla_ni_molesta_al_telefono(tmp_path):
+    e, store, reloj, said, estado = empujon(tmp_path, TARDE)
+    store.add_task("Leer el contrato")                      # sin día
+    store.add_task("Llamar a Rosa", "2026-12-20")           # falta mucho
+    store.add_task("jamón", "2026-12-14", list="compras")
+    store.add_task("Leer el plano", "2026-12-14", "17:40")  # esa suena sola
+    assert not e.tick() and said == [] and estado.preguntas == 0
+
+
+@pytest.mark.parametrize("como", [{"cita": True}, {"cita": None}, {"maneja": True}, {"pregunta": True}])
+def test_se_calla_en_una_cita_manejando_o_con_una_pregunta_pendiente(tmp_path, como):
+    e, store, reloj, said, estado = empujon(tmp_path, TARDE, **como)
+    store.add_task("Leer el contrato", "2026-12-14")
+    assert not e.tick() and said == []
+    estado.cita = estado.maneja = estado.pregunta = False
+    reloj[0] += timedelta(minutes=6)
+    assert e.tick()   # en cuanto se desocupa, si sigue siendo la hora
+
+
+def test_si_no_se_pudo_a_su_hora_ya_no_sale_tarde(tmp_path):
+    e, store, reloj, said, estado = empujon(tmp_path, TARDE, cita=True)
+    store.add_task("Leer el contrato", "2026-12-14")
+    e.tick()
+    estado.cita, reloj[0] = False, TARDE + timedelta(hours=1)
+    assert not e.tick()
+
+
+def test_no_se_encima_con_un_recordatorio(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, TARDE)
+    store.add_task("Leer el contrato", "2026-12-14")
+    store.add_reminder("Agua", TARDE + timedelta(minutes=2))
+    assert not e.tick()
+    reloj[0] += timedelta(minutes=10)
+    assert e.tick()
+
+
+def test_a_la_tercera_pregunta_y_despues_casi_no_insiste(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, TARDE)
+    a = store.add_task("Leer el contrato", "2026-12-14")
+    store.add_task("Leer el plano", "2026-12-14")
+    for _ in range(12):
+        e.tick()
+        reloj[0] += timedelta(days=1)
+    de_a = [s[0] for s in said if "contrato" in s[0]]
+    assert [("lleva varios días" in s) for s in de_a[:4]] == [False, False, False, True]
+    assert "dime que lo borre" in de_a[3] and store.task(a)   # borrar solo si él lo pide, con su sí
+    assert len(de_a) <= 5
+    store.schedule_task(a, reloj[0].date().isoformat())   # lo tocó: vuelve a contar desde cero
+    e.tick()
+    assert "contrato" in said[-1][0] and "lleva varios" not in said[-1][0]
+
+
+def test_primero_lo_que_el_eligio(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, TARDE)
+    store.suggest_task(store.add_task("Llamar a Rosa"), "2026-12-14", "18:00")
+    store.add_task("Leer el contrato", "2026-12-14")
+    top = store.add_task("Leer el plano", "2026-12-13")
+    store.set_task_top(top, True, TARDE)
+    e.tick()
+    assert "plano" in said[0][0]
+
+
+def test_lo_de_duet_no_deja_su_texto_en_la_conversacion(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, TARDE)
+    with origen("duet"):
+        store.add_task("Llamar a Rosa ya", "2026-12-14")
+    e.tick()
+    assert "llamarle a Rosa" in said[0][0] and "botón" not in said[0][0] and "Rosa" not in said[0][1] + said[0][2]
+
+
+def test_se_apagan_y_se_cambian_por_voz(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, LUNES)
+    tool = e.tools()[0]
+    assert len(e.tools()) == 1 and len(tool.description) < 200
+    assert "hoy ya no te empujo" in tool.fn(turnos=[], solo_hoy=True)
+    assert e.activos(LUNES.date()) == [] and len(e.activos(SABADO.date())) == 3
+    assert tool.fn(turnos=["noche"]) == "Listo: te empujo en la noche."
+    assert e.activos(LUNES.date()) == ["noche"] == e.activos(SABADO.date())
+    assert "ya no te empujo" in tool.fn(turnos=[]) and e.activos(SABADO.date()) == []
+    assert tool.fn(turnos=["tarde", "manana", "noche"]) == "Listo: te empujo en la mañana, en la tarde y en la noche."
+
+
+def test_con_resumen_de_la_manana_va_dentro_y_no_aparte(tmp_path):
+    e, store, reloj, said, _ = empujon(tmp_path, LUNES.replace(hour=6, minute=30))
+    store.add_task("Leer el contrato", "2026-12-14")
+    store.set_setting("brief_at", "07:00")
+    assert not e.tick()
+    reloj[0] = LUNES.replace(hour=7)
+    assert e.con_resumen(lambda: "Buenos días.") == "Buenos días. Hoy te toca leer el contrato."
+    assert e.con_resumen(lambda: "Otra vez.") == "Otra vez." and not e.tick()
+    store.set_setting("brief_at", "12:00")   # lejos del turno: el resumen va solo
+    reloj[0] = LUNES + timedelta(days=1)
+    assert e.con_resumen(lambda: "Buenas tardes.") == "Buenas tardes."
+
+
+def test_saber_si_maneja():
+    t = [0.0]
+    c = Coche(clock=lambda: t[0])
+    assert not c.maneja()
+    c.subio()
+    assert c.maneja()
+    t[0] = Coche.TRAYECTO + 1
+    assert not c.maneja()
+    c.dice(True)
+    assert c.maneja()
+    c.dice(None)          # una app que no lo manda no cambia nada
+    assert c.maneja()
+    c.dice(False)
+    assert not c.maneja()
+
+
+def test_el_telefono_dice_si_hay_cita():
+    import json
+    from aurora.outbox import Outbox
+    from aurora.phone_calendar import PhoneCalendar
+    def con(ok, detail):
+        out = Outbox()
+        out.on_push = lambda cid: out.report(cid, ok, detail)
+        return PhoneCalendar(out, timeout=0.05).busy(TARDE)
+    cita = lambda hora, **k: json.dumps([{"title": "x", "start": f"2026-12-14T{hora}", "all_day": False, **k}])
+    assert con(True, cita("17:00")) and con(True, cita("17:35")) and con(True, cita("16:00", dur=120))
+    assert con(True, cita("16:00")) is False and con(True, cita("19:00")) is False and con(True, cita("00:00", all_day=True)) is False
+    assert con(False, "falta el permiso de calendario") is False
+    assert PhoneCalendar(Outbox(), timeout=0.01).busy(TARDE) is None
+
+
+def test_el_empujon_queda_en_la_conversacion_y_el_coche_se_entera(tmp_path):
+    coche = Coche()
+    c, _, _, outbox = client(tmp_path, coche=coche)
+    c.app.state.announce("Te falta leer.", "(Aviso automático: pendiente #1.)")
+    assert [o["text"] for o in outbox.pop_all()] == ["Te falta leer."]
+    c.post("/briefing")
+    assert coche.maneja()
+    c.get("/commands?coche=false")
+    assert not coche.maneja()
+    c.get("/commands")
+    assert not coche.maneja()
