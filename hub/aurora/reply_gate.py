@@ -4,6 +4,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Union
 
+from .similar import _raiz
+
 # texto fijo, o una función que arma el texto con el detalle que confirmó el teléfono (p. ej. el saldo que dio Ábaco)
 Say = Union[str, Callable[[str], str]]
 
@@ -44,6 +46,14 @@ _BUT = {"pero", "mejor", "cambia", "cámbialo", "cambialo", "cámbiale", "cambia
 # las acciones que se quedan en casa (anotar, guardar, borrar lo propio) aceptan un «sí» con palabras de más
 # («sí gordo», «sí elimina el de Mariano»); enviar y llamar llegan a otra persona y siguen siendo estrictas
 _LENIENT = {"note", "undo", ""}
+# 0.34: «va a llover mañana» confirmó un borrado porque empezaba con «va». Un «sí» con palabras de más solo cuenta si esas
+# palabras salen en la pregunta («sí, el de Juan»), son de cariño («sí gordo») o no dicen nada solas («sí son esos»).
+_ENLACE = {"a", "al", "de", "del", "el", "la", "los", "las", "un", "una", "son", "todo", "todos", "todas", "ese", "esa", "esos", "esas",
+           "ahora", "ahorita", "mismo", "nomás", "nomas", "también", "tambien", "pesos", "peso"}
+_CARINO = {"gordo", "gorda", "amor", "mi", "jefe", "jefa", "hombre", "compa", "bro", "mija", "mijo", "reina", "corazón", "corazon", "vida",
+           "carnal", "güey", "wey", "bonita", "linda", "querida"}
+# también son verbos comunes: «va al taller», «sale el camión», «quiero ver el pedido» hablan de otra cosa
+_ABRE_FRASES = {"va", "sale", "quiero", "vale", "procede", "correcto"}
 
 
 # 0.32.1: raíces de una pregunta que ofrece anotar o mover algo («¿Anoto los 500 de Juan?», «¿Paso el pedido 12 a listo?»)
@@ -183,7 +193,15 @@ class ReplyGate:
         # repetir el número de la pregunta («sí, 500») confirma; uno distinto la corrige
         if verb in _LENIENT and (words[0] in _YES - _ACTIONS or words[0] in own) \
                 and not any(w in _BUT for w in words) and numeros(answer) <= numeros(question):
-            return "yes"
+            raras = [w for w in words if w not in _YES | own | _FILLER | _SOFT | _ENLACE | _CARINO and not w.isdigit()]
+            if words[0] in _ABRE_FRASES:
+                conocidas: set[str] = set()
+            else:
+                conocidas = {_raiz(w) for w in re.findall(r"\w+", _llano(question))}
+            if all(_raiz(_llano(w)) in conocidas for w in raras):
+                return "yes"
+            if words[0] in ("sí", "si"):   # empezó con sí y siguió con algo que no sale en la pregunta: se vuelve a preguntar
+                return "duda"
         return "other"
 
     def answer(self, text: str) -> str:
@@ -192,6 +210,11 @@ class ReplyGate:
         if d is None:
             return "other"
         kind = self._kind(text, d.verb, d.text)
+        if kind == "duda":
+            if not d.reasked:
+                d.reasked = True
+                return "unclear"
+            kind = "other"
         if kind == "other" and not d.reasked and "?" not in text and 0 < len(text.split()) <= UNCLEAR_MAX_WORDS \
                 and not any(w in _QUESTION for w in re.sub(r"[^\wáéíóúüñ]+", " ", text.lower()).split()):
             d.reasked = True
