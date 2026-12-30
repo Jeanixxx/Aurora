@@ -13,7 +13,7 @@ SAYS = {
     "usar_app": ("HECHO", lambda a: f"En {APPS.get(clave_app(a.get('app', '')), 'tu app')}: {_dijo(a['_out'])}"),
     "deshacer_en_app": ("HECHO", lambda a: f"Deshice en tus apps: {_dijo(a['_out'])}"),
     "anotar_en_abaco": ("HECHO", lambda a: f"Anoté en Ábaco: {a.get('tipo', '')} de {a.get('monto', '')} {a.get('descripcion', '')}".rstrip()),
-    "set_reminder": ("Recordatorio creado", lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
+    "set_reminder": (("Recordatorio #", "Recordatorio creado"), lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
     "edit_reminder": ("Cambiado", lambda a: f"Cambié el recordatorio #{a.get('id')}"),
     "add_event": ("Cita agendada", lambda a: f"Agendé «{a.get('title', '')}»"),
     "add_task": ("Lo puse", lambda a: f"Agregué el pendiente «{a.get('text', '')}»"),

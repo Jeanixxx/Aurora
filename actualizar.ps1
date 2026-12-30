@@ -1,5 +1,5 @@
 ﻿# Actualiza Aurora de un jalón. Uso (PowerShell, desde la carpeta Aurora):  .\actualizar.ps1
-#   1. Baja la última versión del código (git pull).
+#   1. Baja la última versión del código (git pull) e instala sus dependencias; si algo falla ahí, regresa a la anterior y no toca el hub.
 #   2. Cierra el hub viejo y arranca el nuevo (con la tarea automática si la instalaste; si no, en otra ventana).
 #   3. Comprueba que el hub responde.
 #   4. Descarga los APK más nuevos de Aurora y de JeanLauncher (y de Ábaco con -ConAbaco, de Eureka con -ConEureka <enlace>). Si el teléfono
@@ -61,12 +61,47 @@ if ($LASTEXITCODE -ne 0) { throw "git pull falló. Copia el mensaje de arriba y 
 $despues = git rev-parse HEAD
 if ($antes -eq $despues) { Bien "Ya tenías la última versión." } else { Bien "Actualizado: $(git log -1 --format=%s)" }
 
-# dependencias: solo si cambiaron
-# desde 0.26 las versiones exactas viven en hub/requirements.lock
-if ($antes -ne $despues -and (git diff --name-only $antes $despues -- hub/pyproject.toml hub/requirements.lock)) {
-    Paso "Instalando dependencias nuevas del hub"
-    & "$hub\.venv\Scripts\python.exe" -m pip install -q -r "$hub\requirements.lock"
-    & "$hub\.venv\Scripts\python.exe" -m pip install -q --no-deps -e $hub
+# dependencias: solo si cambiaron. Las versiones exactas viven en hub/requirements.lock (0.26).
+# 0.34: se revisa cada pip. Va antes de cerrar el hub, así que si falla el de siempre sigue encendido; además se regresa el código a la
+# versión anterior, para que un reinicio no arranque lo nuevo con librerías viejas. Lo ya instalado queda anotado en .venv, así una
+# instalación a medias se repite en la siguiente vuelta aunque no haya código nuevo.
+$py = Join-Path (Join-Path (Join-Path $hub ".venv") "Scripts") "python.exe"
+$marca = Join-Path (Join-Path $hub ".venv") "aurora-dependencias.txt"
+
+function InstalarDependencias {
+    $ErrorActionPreference = "Continue"   # pip escribe avisos normales por stderr
+    & $py -m pip install -q -r (Join-Path $hub "requirements.lock") | Out-Host
+    if ($LASTEXITCODE -ne 0) { return "las librerías de requirements.lock" }
+    & $py -m pip install -q --no-deps -e $hub | Out-Host
+    if ($LASTEXITCODE -ne 0) { return "el propio hub (pyproject.toml)" }
+    return ""
+}
+
+function RegresarCodigo {
+    if ($antes -eq $despues) { return $true }
+    $ErrorActionPreference = "Continue"
+    git reset --keep $antes 2>&1 | Out-Host   # solo mueve lo que bajó este script; nunca pisa cambios de esta PC
+    return ($LASTEXITCODE -eq 0)
+}
+
+$fallo = ""
+if (-not (Test-Path $py)) {
+    $fallo = "el entorno de Python (falta hub\.venv; se crea con los pasos «PC nueva» de hub\README.md)"
+} else {
+    $huella = "$(git rev-parse HEAD:hub/requirements.lock) $(git rev-parse HEAD:hub/pyproject.toml)"
+    $puesta = ""; if (Test-Path $marca) { $puesta = Get-Content $marca -TotalCount 1 }
+    if ($huella -ne $puesta) {
+        Paso "Instalando dependencias nuevas del hub"
+        $fallo = InstalarDependencias
+        if (-not $fallo) { Set-Content -Path $marca -Encoding ASCII -Value $huella; Bien "Dependencias listas." }
+    }
+}
+if ($fallo) {
+    Remove-Item $marca -ErrorAction SilentlyContinue
+    $regreso = RegresarCodigo
+    if ($regreso -and $antes -ne $despues -and (Test-Path $py)) { InstalarDependencias | Out-Null }   # las de la versión anterior, por si pip alcanzó a cambiar algo
+    $como = if ($antes -eq $despues) { "No había código nuevo" } elseif ($regreso) { "El código quedó en la versión anterior" } else { "No pude regresar el código a la versión anterior" }
+    throw "No pude instalar $fallo. $como y no cerré el hub: el que estaba encendido sigue igual. Revisa el internet y vuelve a correr el script; si se repite, copia el mensaje de arriba y mándaselo a Claude."
 }
 
 # ---------------------------------------------------------------- 2. reiniciar el hub

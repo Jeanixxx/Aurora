@@ -79,6 +79,8 @@ class Hoy(private val act: MainActivity) {
 
     private fun borra(ruta: String) = HubClient.request("DELETE", ruta) { r ->
         if (!r.ok) act.decir("aviso", "No pude olvidarlo. ${HubClient.explain(r)}")
+        // hub 0.34: al olvidar todo dice qué copias de respaldo quedan en la PC (no se borran solas)
+        else PageData.dicho(r.body)?.let { act.decir("olvidado", it) }
         pideSabido()
     }
 

@@ -12,6 +12,7 @@ Para que el hub se actualice solo: `.\hub\install-actualizaciones.ps1` una vez (
 El APK más reciente siempre está en https://github.com/jeanixxx/aurora/releases/download/ultima/aurora.apk (ábrelo en el teléfono).
 
 ## Arrancar el hub (más fácil)
+¿PC nueva? Primero crea el entorno de Python (`hub/.venv`) con los seis pasos de `hub/README.md`, «PC nueva».
 1. En `hub/`: copia `.env.example` como `.env` y llena `AURORA_TOKEN` (8+ caracteres, sin acentos) y `ANTHROPIC_API_KEY`. El `.env` no se sube a GitHub.
 2. En PowerShell, desde `hub/`: `.\start-hub.ps1`.
    (Opcional) Para que arranque solo al iniciar Windows: `.\install-autostart.ps1`.

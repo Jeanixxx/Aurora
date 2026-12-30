@@ -32,6 +32,13 @@ class Hechas:
             self._l = [Hecha(**h) for h in json.loads(store.setting(AJUSTE) or "[]")][-TOPE:] if store is not None else []
         except (ValueError, TypeError):
             pass
+        getattr(store, "al_olvidar", []).append(self.olvida)
+
+    def olvida(self) -> None:
+        """«Olvida todo»: lo que contestaron las apps también se borra (ya no se podrá deshacer hablando)."""
+        with self._lock:
+            self._l = []
+            self._guarda()
 
     def _guarda(self) -> None:
         if self._store is not None:

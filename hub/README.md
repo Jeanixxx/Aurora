@@ -11,6 +11,18 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
   Es lo mismo que corre GitHub (`.github/workflows/hub.yml`).
 - Rutas HTTP y reglas generales: `docs/ARCHITECTURE.md`.
 
+## PC nueva: el entorno de Python (una sola vez)
+El hub no usa el Python general de la PC, sino uno propio en `hub/.venv` (no se sube a GitHub). En PowerShell:
+1. Instala Python 3.11 (python.org, marcando «Add python.exe to PATH») y Git.
+2. `git clone -b main https://github.com/jeanixxx/aurora Aurora` y luego `cd Aurora\hub`.
+3. `py -3.11 -m venv .venv` crea el entorno.
+4. `.\.venv\Scripts\python.exe -m pip install -r requirements.lock` instala las librerías con sus versiones exactas.
+5. `.\.venv\Scripts\python.exe -m pip install --no-deps -e .` instala el hub.
+6. Copia `.env.example` como `.env`, llénalo y arranca con `.\start-hub.ps1`.
+
+Después basta `.\actualizar.ps1` en la carpeta de arriba. Si pip falla, el script no cierra el hub y regresa a la versión anterior.
+Si el entorno se daña, borra `hub\.venv` y repite del paso 3: tus datos (`aurora.db`, `.env`) no están ahí.
+
 ## Mapa de `aurora/` (todos los módulos están juntos, sin subcarpetas)
 
 **Arranque y red**
@@ -38,8 +50,9 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | Módulo | Qué hace |
 |---|---|
 | `reply_gate.py` | guarda la acción propuesta y solo la ejecuta tras un sí explícito; verbos propios por acción |
-| `guard.py` | si en el turno se leyó algo de fuera (correo, Notion, internet, avisos), agendar o escribir también pide el sí |
-| `codes.py` | oculta códigos de un solo uso antes de guardar |
+| `guard.py` | si en el turno se leyó algo de fuera (correo, Notion, internet, avisos), agendar o escribir también pide el sí; guardar en la memoria lo pide mientras ese texto siga en la conversación |
+| `codes.py` | oculta códigos de un solo uso antes de guardar (mira título y texto juntos) |
+| `olvido.py` | «olvida todo»: qué se borra y qué copias de respaldo quedan |
 | `outbox.py` | cola de órdenes al teléfono con acuse (`/commands`, `/results`); entiende «ok, <nota>» como hecho a medias |
 | `reglas.py` | 0.32: sin Claude, lo sencillo con código («agrega leche a compras», «mis pendientes»); `Respaldo` |
 | `modelo_local.py` | 0.32: el modelo de reserva en la PC (llama.cpp, API de OpenAI) con siete herramientas de la agenda |
@@ -51,6 +64,7 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 | `store.py` | la base SQLite: tablas, migraciones que solo agregan, historial de cambios (`changes`, `ORIGEN`) |
 | `scheduler.py` | recordatorios: repetición (`next_due`), cuándo suenan, alarmas ya puestas en el teléfono |
 | `sync.py` | aplica en orden lo que se hizo sin conexión (`POST /sync`), todo o nada |
+| `lugar.py` | ¿recordatorio, pendiente, cita, compra, gasto, idea, nota o dato suyo? Red para que nada quede en el lugar equivocado |
 | `similar.py` | ¿dos cosas son la misma? (texto sin acentos ni relleno); nunca borra (0.30.1: si se parece a algo abierto, Aurora pregunta antes de guardar) |
 | `repetidos.py` | pares de cosas apuntadas dos veces, para que la persona elija |
 | `compras.py` | lista de compras (0.28): separa la cantidad, adivina y aprende el pasillo, «lo de siempre», texto para compartir |
