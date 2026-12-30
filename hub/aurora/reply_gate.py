@@ -39,6 +39,7 @@ _QUESTION = {"qué", "que", "quién", "quien", "cuál", "cual", "cómo", "como",
 _YES_PHRASES = {"así es", "asi es", "eso es", "eso mismo", "así mismo", "asi mismo", "de acuerdo"}
 # 0.32.1: al anotar algo propio también valen los síes de confianza; enviar o llamar sigue pidiendo uno claro
 _SOFT = {"bueno", "listo", "perfecto", "así", "asi", "eso", "bien", "ajá", "aja", "ajam", "mjm"}
+_NO_PHRASES = {"qué va", "que va"}   # 0.34: «¡qué va!» es un no, aunque lleve «va»
 _NO = {"no", "nel", "nop", "nope", "negativo", "cancela", "cancelar", "cancélalo", "cancelalo", "olvídalo", "olvidalo", "detente", "nunca"}
 # palabras que convierten un «sí …» en un cambio: «sí, pero a las 5», «sí, mejor mañana»
 _BUT = {"pero", "mejor", "cambia", "cámbialo", "cambialo", "cámbiale", "cambiale", "cambiar", "espera", "aunque", "modifica",
@@ -176,6 +177,8 @@ class ReplyGate:
         words = re.sub(r"[^\wáéíóúüñ]+", " ", answer.lower()).split()
         if not words:
             return "other"
+        if " ".join(words) in _NO_PHRASES:
+            return "no"
         if any(w in _NO for w in words):
             # «no, son 2200» o «no, mejor dile que…» traen algo nuevo: no se ejecuta nada, pero se atiende lo que dijo
             rest = [w for w in words if w not in _NO and w not in _FILLER]
@@ -193,11 +196,14 @@ class ReplyGate:
         # repetir el número de la pregunta («sí, 500») confirma; uno distinto la corrige
         if verb in _LENIENT and (words[0] in _YES - _ACTIONS or words[0] in own) \
                 and not any(w in _BUT for w in words) and numeros(answer) <= numeros(question):
-            raras = [w for w in words if w not in _YES | own | _FILLER | _SOFT | _ENLACE | _CARINO and not w.isdigit()]
-            if words[0] in _ABRE_FRASES:
-                conocidas: set[str] = set()
-            else:
+            if words[0] == "claro" and not {"sí", "si"} & set(words) and any(w in _CARINO for w in words):
+                return "duda"   # «claro amor» suele ser para quien está al lado: se vuelve a preguntar
+            sueltas = _YES | own | _FILLER | _SOFT | _CARINO
+            conocidas: set[str] = set()
+            if words[0] not in _ABRE_FRASES:   # «va la vida», «sale el camión»: ahí ni los artículos cuentan
+                sueltas |= _ENLACE
                 conocidas = {_raiz(w) for w in re.findall(r"\w+", _llano(question))}
+            raras = [w for w in words if w not in sueltas and not w.isdigit()]
             if all(_raiz(_llano(w)) in conocidas for w in raras):
                 return "yes"
             if words[0] in ("sí", "si"):   # empezó con sí y siguió con algo que no sale en la pregunta: se vuelve a preguntar
