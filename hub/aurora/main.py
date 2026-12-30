@@ -14,6 +14,7 @@ from . import __version__
 from .agent import Agent
 from .tools import build_tools, context_tools, memory_tools, task_tools
 from .learning import Habits
+from .lugar import en_su_lugar
 from .phone_tools import phone_tools
 from .api import create_app
 from .app_links import app_link_tools
@@ -91,6 +92,7 @@ def build_app(db_path: str = "aurora.db"):
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
+    tools = en_su_lugar(tools, lambda: held["agent"], dicho)   # 0.34: lo que va claramente en otro lado no se guarda como nota
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
     # 0.32: sin Claude, lo sencillo lo hacen reglas; lo demás, el modelo local de la PC si Jean lo encendió (AURORA_LOCAL_URL)
