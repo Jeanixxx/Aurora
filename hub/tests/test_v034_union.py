@@ -37,3 +37,11 @@ def test_los_avisos_de_dinero_se_callan_mientras_maneja(tmp_path):
     manejando[0] = False
     d.tick()
     assert pidio
+
+
+def test_olvida_todo_borra_tambien_los_avisos_que_ya_no_estan_en_la_cabeza(tmp_path):
+    """El buzón en memoria borra los suyos; lo que quedó en la tabla de antes lo borra la base."""
+    s = Store(str(tmp_path / "a.db"))
+    s._db.execute("INSERT INTO notifications (key, app, chat, text, ts) VALUES ('k', 'com.x', 'Ana', 'hola', '2027-01-01T10:00:00')")
+    s.forget_everything()
+    assert s._db.execute("SELECT count(*) FROM notifications").fetchone() == (0,)

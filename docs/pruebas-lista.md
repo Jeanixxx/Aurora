@@ -1,6 +1,6 @@
 # La lista de 23 puntos (hub 0.34, app 0.35): qué la prueba
 
-Cada punto tiene una prueba automática que falla si se quita lo que se hizo. `hub/tests/test_lista_completa.py` corre lo principal con todo
+Cada punto tiene al menos una prueba automática. `hub/tests/sabotaje.py` rompe a propósito 14 arreglos, uno por uno, y comprueba que alguna prueba lo note. `hub/tests/test_lista_completa.py` corre lo principal con todo
 armado como en la PC (el `build_app` de verdad, sus rutas y un teléfono que recoge y contesta), y `hub/tests/test_ensamble.py` usa los catálogos
 reales de las cuatro apps. La última columna es lo que ninguna prueba de aquí puede saber: hay que verlo en el teléfono de Jean.
 
