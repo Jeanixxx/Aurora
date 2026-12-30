@@ -91,6 +91,7 @@ class Agent:
         self._web = web
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
         self.heard = ""
+        self._turno = 0
         self._trace: list[dict] = []
         self._only: frozenset[str] | None = None
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
@@ -131,6 +132,10 @@ class Agent:
         """Las herramientas de la última respuesta con lo que se les pidió, en orden."""
         return _llamadas(self._trace)
 
+    def paso(self) -> tuple[int, int]:
+        """(turno, vuelta): para lo que solo puede pasar una vez por turno aunque el modelo llame varias herramientas (lugar.py)."""
+        return self._turno, len(self._trace)
+
     def read_outside(self) -> bool:
         """En esta respuesta ya entró texto de terceros (correo, Notion, internet, avisos…): ver guard.py."""
         from .guard import es_de_fuera
@@ -160,6 +165,7 @@ class Agent:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
         only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
+        self._turno += 1
         self.heard = utterance   # lo que pidió el usuario en este turno (para revisar horas de madrugada en el código)
         self._web_used = False
         self._outside = outside

@@ -585,7 +585,7 @@ def memory_tools(store, gate: ReplyGate | None = None, olvida_todo: Callable[[],
     return extra + [
         Tool("fijar_nota", "Fija (arriba en Notas) o desfija una nota que contenga este texto.",
              {"type": "object", "properties": {"buscar": {"type": "string"}, "fijar": {"type": "boolean"}}, "required": ["buscar"]}, pin_note),
-        Tool("add_note", "Anota una idea o un dato suelto que el usuario dicta (información para consultar después). Si es algo por hacer usa "
+        Tool("add_note", "Anota un dato suelto que el usuario dicta (información para consultar después). Si es algo por hacer usa "
              "add_task; si tiene hora, set_reminder. Cambia «ayer» u «hoy» por la fecha real en el texto. es_nota=true solo si el usuario "
              "confirmó que es nota y no pendiente.",
              {"type": "object", "properties": {"text": {"type": "string"}, "es_nota": {"type": "boolean"}}, "required": ["text"]}, add_note),
