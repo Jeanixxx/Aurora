@@ -175,7 +175,7 @@ object AgendaEdit {
 
     /** Las alarmas que el teléfono debe tener según la agenda local (sin conexión): recordatorios y pendientes con hora. */
     fun alarms(s: AgendaState, now: String, untilDay: String): List<AlarmPlan.Item> = s.items.filter {
-        it.day != null && it.time != null && !it.isDone && !it.late && it.day <= untilDay
+        it.day != null && it.time != null && !it.isDone && !it.late && !it.suggested && it.day <= untilDay   // 0.35: lo que solo sugirió Aurora no suena
     }.map {
         AlarmPlan.Item(if (it.isReminder) it.id else TASK_ALARM + it.id, "${it.day}T${it.time}:00", it.title)
     }.filter { it.due > now }

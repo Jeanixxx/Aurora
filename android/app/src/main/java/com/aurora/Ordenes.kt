@@ -16,6 +16,9 @@ object Ordenes {
     /** Los ids de la última vuelta recibida, para mandarlos en la siguiente. */
     val ack: String get() = synchronized(ledger) { ledger.ack }
 
+    /** Dónde se recogen. 0.35: dice si va en modo coche, para que el hub no le salga con pendientes mientras maneja. */
+    fun ruta(espera: Int, coche: Boolean = CarVoiceService.running) = "/commands?wait=$espera&ack=$ack&coche=$coche"
+
     /** El timbre sonó: una vuelta corta a GET /commands, sin esperar. Si ya hay una en camino, no se pide otra. */
     fun ahora(ctx: Context) {
         if (pidiendo) return
@@ -24,7 +27,7 @@ object Ordenes {
             try {
                 HubClient.load(ctx)
                 if (HubClient.token.isNotEmpty()) {
-                    val r = HubClient.call("GET", "/commands?wait=0&ack=$ack", readTimeout = 15_000)
+                    val r = HubClient.call("GET", ruta(0), readTimeout = 15_000)
                     if (r.ok) handle(ctx, r.body)
                 }
             } catch (e: Exception) {

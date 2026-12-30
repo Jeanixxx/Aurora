@@ -50,7 +50,7 @@ class AuroraListener : NotificationListenerService() {
                     if (HubClient.token.isNotEmpty()) {
                         val asked = System.currentTimeMillis()
                         // ack: lo que sí llegó en la vuelta anterior (un hub anterior a 0.25 ignora el parámetro)
-                        val r = HubClient.call("GET", "/commands?wait=$WAIT_SECONDS&ack=${Ordenes.ack}", readTimeout = (WAIT_SECONDS + 10) * 1000)
+                        val r = HubClient.call("GET", Ordenes.ruta(WAIT_SECONDS), readTimeout = (WAIT_SECONDS + 10) * 1000)
                         if (r.ok) {
                             Ordenes.handle(applicationContext, r.body)
                             // el hub esperó (o trajo algo): se vuelve a preguntar enseguida. Un hub anterior contesta
