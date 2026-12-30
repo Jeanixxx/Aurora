@@ -47,6 +47,24 @@ class Telefono:
     async def limpia(s): await s.js("window.__log.length=0")
 
 
+class Revisa:
+    """Lleva la cuenta de lo que salió bien y mal en un archivo de pruebas, y lo corre: await Revisa().corre([(prueba, cfg)…])."""
+    def __init__(s): s.bien, s.mal = 0, []
+
+    def ok(s, que, si, extra=""):
+        if si: s.bien += 1
+        else: s.mal.append(que); print("MAL ", que, str(extra)[:500])
+
+    async def corre(s, pruebas):
+        err = []
+        for f, cfg in pruebas:
+            if len(sys.argv) > 1 and f.__name__ not in sys.argv[1:]: continue
+            kw = dict(cfg); ops = {k: kw.pop(k) for k in ("ahora", "w", "h", "quieto", "pre") if k in kw}
+            try: err += await con(f, cfg=kw, salida=os.environ.get("SALIDA", "salida"), dpr=1, **ops)
+            except Exception as e: s.mal.append(f"{f.__name__} se detuvo: {e}"); print("SE DETUVO", f.__name__, str(e)[:700])
+        s.ok("sin errores en la interfaz", not err, err); print(f"\n{s.bien} bien, {len(s.mal)} mal"); [print(" -", m[:200]) for m in s.mal]; sys.exit(1 if s.mal else 0)
+
+
 async def con(fn, salida="salida", cfg=None, pre="", w=443, h=986, dpr=2, quieto=False, ahora="2026-12-22T17:37:00-06:00"):
     os.makedirs(salida, exist_ok=True)
     async with async_playwright() as p:

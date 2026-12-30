@@ -35,7 +35,8 @@ const C = {
   hecho: (o, on) => kindOf(o) === 'reminder' ? { op: on ? 'complete' : 'reopen', kind: 'reminder', id: o.n } : C.estado(o, on ? 'done' : 'todo'),
   estado: (o, s) => ({ op: 'status', kind: 'task', id: o.n, data: { status: s } }),
   borra: o => ({ op: 'delete', kind: kindOf(o), id: o.n }),
-  mueve: (o, day, time, sure) => ({ op: o.k === 'rem' ? 'reschedule' : 'schedule', kind: kindOf(o), id: o.n, data: { day: day || null, time: time || null, ...(sure ? { confirm_early: true } : {}) } }),
+  /** dur: solo si cambia cuánto dura. */
+  mueve: (o, day, time, sure, dur) => ({ op: o.k === 'rem' ? 'reschedule' : 'schedule', kind: kindOf(o), id: o.n, data: { day: day || null, time: time || null, ...(sure ? { confirm_early: true } : {}), ...(dur ? { dur } : {}) } }),
   mis3: (o, on) => ({ op: 'top', kind: 'task', id: o.n, data: { on } }),
   fija: (o, on) => ({ op: 'pin', kind: 'note', id: o.n, data: { on } }),
   antes: (o, b) => ({ op: 'move', kind: 'note', id: o.n, data: { before: b ? b.n : null } }),
