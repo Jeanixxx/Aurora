@@ -200,14 +200,15 @@ class Enlaces:
 
     def __init__(self, outbox: Outbox, gate: ReplyGate, wait: float = 8.0, clock=None, fuera: Callable[[], bool] = lambda: False,
                  oido: Callable[[], str] = lambda: "", hechas: Hechas | None = None,
-                 di: Callable[[str], None] = lambda frase: None):
+                 di: Callable[[str], None] = lambda frase: None, turno: Callable[[], int] = lambda: 0):
+        self._cual = turno   # en qué turno va la conversación (agent.paso)
         self._outbox, self._gate, self._wait, self._clock = outbox, gate, wait, clock or time.monotonic
         self._fuera, self._oido, self._di, self.hechas = fuera, oido, di, hechas or Hechas()
         self._saved: dict[str, tuple[float, list[AppTool]]] = {}   # app -> (cuándo, catálogo); solo catálogos que sí llegaron
         self._lock = threading.Lock()
         self.sin_telefono = False   # el último catálogo no llegó porque el teléfono no contestó
         self._duda = False          # la última no se pudo deshacer: la de antes se pregunta («inténtalo otra vez» no es «deshaz otra»)
-        self._turno: tuple[str, list[tuple[str, str]]] = ("", [])   # lo que se creó con lo que dijo en este turno: (qué, lo que contestó)
+        self._turno: tuple[tuple[str, int], list[tuple[str, str]]] = (("", 0), [])   # lo que se creó con lo que dijo en este turno: (qué, lo que contestó)
 
     # ---------------------------------------------------------------- el catálogo
 
@@ -335,8 +336,9 @@ class Enlaces:
         clave = {k: str(sorted(numeros(str(v)))) if numeros(str(v)) else " ".join(llano(v).split()) for k, v in args.items()}
         que = json.dumps([app, tool.name, sorted((k, clave[k]) for k in clave if k in QUE_SE_HACE) or sorted(clave.items())], ensure_ascii=False)
         dicho = self._oido()
-        if not dicho or self._turno[0] != dicho:
-            self._turno = (dicho, [])
+        ahora = (dicho, self._cual())   # la misma frase en otro turno es otra cosa: «gasté 20 en el camión», hoy y mañana
+        if not dicho or self._turno[0] != ahora:
+            self._turno = (ahora, [])
         return que, next((r for q, r in self._turno[1] if q == que), None)
 
     def usar_app(self, app: str, herramienta: str, datos=None) -> str:

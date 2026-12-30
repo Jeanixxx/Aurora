@@ -177,11 +177,14 @@ class Empujones:
         if armado is None:
             return False
         said, t = armado
+        # en la conversación queda su número, para que «ya lo hice» o «bórralo» se entiendan; el texto de Duet es de terceros y no entra
+        dicho = self._decir(said, f"(Aviso automático: un empujón sobre el pendiente #{t['id']}. Si dice que ya lo hizo, complete_task; si pide borrarlo, delete_task.)",
+                            f"Le recordé el pendiente #{t['id']}." if self._store.is_foreign("task", t["id"]) else said)
+        if dicho is False:   # había una pregunta esperando, u otro aviso: en un rato, si el turno sigue abierto
+            self._pregunto = now
+            return False
         self._hecho(turno, now)
         self._apunta(t, now)
-        # en la conversación queda su número, para que «ya lo hice» o «bórralo» se entiendan; el texto de Duet es de terceros y no entra
-        self._decir(said, f"(Aviso automático: un empujón sobre el pendiente #{t['id']}. Si dice que ya lo hizo, complete_task; si pide borrarlo, delete_task.)",
-                    f"Le recordé el pendiente #{t['id']}." if self._store.is_foreign("task", t["id"]) else said)
         return True
 
     def con_resumen(self, brief: Callable[[], str]) -> str:

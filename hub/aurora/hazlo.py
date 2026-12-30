@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterator
 
+import anthropic
+
 from .codes import has_code
 from .learning import is_sensitive
 from .similar import palabras
@@ -300,6 +302,12 @@ def descansa(d: date, h: dict) -> bool:
     return d.weekday() not in h["dias"]
 
 
+def festivo(d: date) -> bool:
+    """Los días de descanso oficial en México (Ley Federal del Trabajo, art. 74): bancos y oficinas cierran."""
+    lunes = lambda mes, n: d.month == mes and d.weekday() == 0 and (d.day - 1) // 7 == n - 1
+    return (d.month, d.day) in ((1, 1), (5, 1), (9, 16), (12, 25)) or lunes(2, 1) or lunes(3, 3) or lunes(11, 3)
+
+
 def trabajando(now: datetime, h: dict) -> bool:
     return not descansa(now.date(), h) and h["de"] <= f"{now:%H:%M}" < h["a"]
 
@@ -341,7 +349,7 @@ def _candidatos(tipo: str, hoy: date, h: dict) -> Iterator[tuple[date, list[str 
     elif tipo == FABRICAR:
         yield from ((d, _horas("10:00", "17:00")) for d in libres)
     elif tipo == TRAMITE:   # sin hora: las oficinas abren justo cuando él trabaja, así que la hora la pone él
-        yield from ((d, [None]) for d in dias[1:] if d.weekday() < 5)
+        yield from ((d, [None]) for d in dias[1:] if d.weekday() < 5 and not festivo(d))
     elif tipo == OTRO:
         yield from ((d, [None]) for d in dias[1:])
 
@@ -370,6 +378,7 @@ class Hazlo:
         self._uno = threading.RLock()
         self._espera: datetime | None = None   # Claude falló: no se le insiste enseguida
         self._fallos = 0
+        self._luego: tuple[date | None, set] = (None, set())   # los que hoy ya no se intentan
 
     def propone(self, id: int) -> bool:
         """Le pone un día sugerido a un pendiente sin fecha. False si no conviene o no hay lugar."""
@@ -414,18 +423,24 @@ class Hazlo:
         usados = int(n) if dia == now.date().isoformat() and n.isdigit() else 0
         if usados >= self.MAX_BORRADORES:
             return False
-        nuevo = next((x for x in self._store.undrafted() if falta_borrador(x[2])), None)
+        if self._luego[0] != now.date():
+            self._luego = (now.date(), set())
+        nuevo = next((x for x in self._store.undrafted() if x[:2] not in self._luego[1] and falta_borrador(x[2])), None)
         if nuevo is None:
             return False
         kind, id, text = nuevo
         self._store.set_setting("hazlo_borradores", f"{now.date().isoformat()} {usados + 1}")
         try:
             body = self._redactor.redacta(text, entender(text).quien)
-        except Exception:
+        except Exception as e:
             logging.warning("No pude redactar un borrador", exc_info=True)   # sin el texto: es de la persona
             self._fallos += 1
             self._espera = now + timedelta(minutes=30)
             if self._fallos < self.INTENTOS:
+                return False
+            if isinstance(e, anthropic.APIError):   # sin red o sin saldo: no es culpa del pendiente. Mañana se intenta otra vez
+                self._fallos = 0
+                self._luego[1].add((kind, id))
                 return False
             body = ""
         self._fallos = 0

@@ -379,6 +379,7 @@ def test_la_agenda_trae_fecha_sugerida_y_paso(tmp_path):
     c, store, sched, _ = client(tmp_path)
     h = Hazlo(store)
     store.on_task = h.propone
+    c.get("/commands?coche=false")
     c.post("/tasks", json={"text": "Llamar a Rosa"})
     c.post("/reminders", json={"text": "Escribirle a Pedro que ya voy", "day": (datetime.now() + timedelta(days=2)).date().isoformat(), "time": "10:00"})
     b = c.get("/board").json()
@@ -398,6 +399,7 @@ def test_la_agenda_nunca_ensena_vencida_una_sugerida(tmp_path):
     holder["h"] = Hazlo(store)
     tid = store.add_task("Llamar a Rosa")
     store.suggest_task(tid, "2026-01-05", "17:30")
+    c.get("/commands?coche=false")
     t = c.get("/board").json()["tasks"]["todo"][0]
     assert t["suggested"] and t["day"] >= datetime.now().date().isoformat()
 
@@ -614,6 +616,7 @@ def test_el_hub_completo_lo_trae_enchufado(monkeypatch, tmp_path):
     monkeypatch.setenv("GOOGLE_TOKEN_FILE", str(tmp_path / "nope.json"))
     c = TestClient(main.build_app(str(tmp_path / "a.db")), client=("192.168.1.20", 50000), headers={"Authorization": "Bearer contrasena-larga"})
     c.post("/tasks", json={"text": "Llamar a Rosa"})
+    c.get("/commands?coche=false")   # la app 0.35: conoce las fechas sugeridas
     t = c.get("/board").json()["tasks"]["todo"][0]
     assert t["suggested"] and t["step"]["kind"] == "call"
     assert c.get("/reminders/upcoming").json()["items"] == []

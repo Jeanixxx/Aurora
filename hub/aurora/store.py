@@ -77,6 +77,8 @@ class Store:
         self.al_olvidar: list = []   # 0.34: quien recuerde algo suyo en memoria se apunta aquí para «olvida todo»
         self.ops = Ops()   # lo que cambió en el turno: la API lo limpia antes y lo lee después (ver ops.py)
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
+        self._lote: int | None = None   # 0.34: el hilo que tiene un lote abierto, y los pendientes nuevos que esperan a que cierre
+        self._nuevas: list[int] = []
         self._depth = 0   # >0: dentro de un lote (batch): los cambios se guardan juntos al final, todo o nada
         try:
             # WAL: escribir ya no bloquea a quien lee y cada cambio cuesta mucho menos disco; NORMAL es seguro con WAL
@@ -180,6 +182,7 @@ class Store:
                 if self._db.in_transaction:
                     self._db.commit()
                 self._db.execute("BEGIN")
+                self._lote, self._nuevas = threading.get_ident(), []
             self._depth += 1
             try:
                 yield self
@@ -187,10 +190,14 @@ class Store:
                 self._depth -= 1
                 if outer:
                     self._db.rollback()
+                    self._lote, self._nuevas = None, []
                 raise
             self._depth -= 1
             if outer:
                 self._db.commit()
+                self._lote, nuevas, self._nuevas = None, self._nuevas, []
+        for id in nuevas if outer else ():   # ya sin el candado: hazlo toma el suyo y luego este, nunca al revés
+            self._sin_fecha(id)
 
     @contextmanager
     def step(self):
@@ -671,7 +678,9 @@ class Store:
             self._commit()
 
     def _sin_fecha(self, id: int) -> None:
-        if self.on_task is not None:
+        if self._lote == threading.get_ident():
+            self._nuevas.append(id)
+        elif self.on_task is not None:
             try:
                 self.on_task(id)
             except Exception:   # proponer una fecha nunca debe impedir que se apunte

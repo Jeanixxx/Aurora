@@ -127,6 +127,8 @@ class SeenIn(Incoming):
     key: str = Field(max_length=500)
 
 
+ENTRE_AVISOS = 600.0     # 0.34: segundos entre dos cosas que Aurora dice por su cuenta
+EN_PLATICA = 90.0        # y después de contestarle algo: quizá sigue hablando con ella
 BRIEF_HOURS = (5, 20)   # el resumen al subir al coche solo de 5 a. m. a 8 p. m.
 
 
@@ -445,16 +447,26 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             finally:
                 lock.release()
 
-    def announce(text: str, note: str, remembered: str | None = None) -> None:
-        """0.34: algo que Aurora dice por su cuenta. Queda en la conversación (como [remembered], si no debe guardarse tal cual)."""
-        outbox.push({"type": "speak", "text": text})
-        if lock.acquire(blocking=False):   # si está contestando algo, no se espera
-            try:
-                agent.remember_turn(note, remembered or text)
-            finally:
-                lock.release()
+    hablado = [float("-inf"), float("-inf")]   # 0.34: cuándo fue el último aviso por su cuenta y cuándo terminó la última respuesta
 
-    api.state.announce = announce
+    def announce(text: str, note: str, remembered: str | None = None) -> bool:
+        """0.34: Aurora dice algo por su cuenta (empujones, Duet, dinero) y lo deja en la conversación (como [remembered], si no debe
+        guardarse tal cual) para entender la respuesta. False: ahora no; quien llama lo guarda y lo intenta luego. No habla encima de una
+        pregunta que espera su «sí» (ese «sí» se iría a otra cosa), ni a media plática, ni pegada a otro aviso, ni mientras maneja."""
+        if coche is not None and coche.maneja():
+            return False
+        if not lock.acquire(timeout=busy_wait):
+            return False
+        with _held(lock):
+            ahora = time.monotonic()
+            if gate.pending() is not None or ahora - hablado[0] < ENTRE_AVISOS or ahora - hablado[1] < EN_PLATICA:
+                return False
+            hablado[0] = ahora
+            outbox.push({"type": "speak", "text": text})
+            agent.remember_turn(note, remembered or text)
+            return True
+
+    api.state.announce = api.state.avisa = announce
 
     @api.post("/notifications")
     def notifications(n: NotificationIn):
@@ -479,6 +491,8 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         # coche (0.34, opcional): si el modo coche está encendido; una app que no lo manda no estorba
         if coche is not None:
             coche.dice(coche_on)
+        if coche_on is not None and store is not None and not store.setting("app_sugiere"):
+            store.set_setting("app_sugiere", "1")   # app 0.35 o más nueva: conoce las fechas sugeridas
         # ack (app 0.24.3+): ids de la vuelta anterior que sí llegaron; lo demás se reenvía. Sin ack: como antes.
         acked = None if ack is None else [a for a in ack.split(",") if a][:200]
         return outbox.pop_all(wait=max(0.0, min(wait, 25.0)), ack=acked)
@@ -681,9 +695,13 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             late = [{"id": r.id, "due": r.due.isoformat(), "text": r.text, "repeat": r.repeat, "dur": r.dur, "note": r.note or "",
                      "updated_at": r.updated_at, "suggested": False, "step": store.ready_step("reminder", r.id, r.text)} for r in sched.overdue()]
             week_ago = (moment - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+            tasks = store.task_board(moment)
+            if not store.setting("app_sugiere"):   # la app 0.34 las tomaría por fechas suyas, con alarma: se le enseñan sin fecha
+                tasks = {k: [{**t, "day": None, "time": None, "suggested": False} if t["suggested"] else t for t in v] if isinstance(v, list) else v
+                         for k, v in tasks.items()}
             return {"overdue": late, "reminders": coming,
                     "done_reminders": store.done_reminders(week_ago), "version": 2,
-                    "tasks": store.task_board(moment), "today": moment.date().isoformat(), "now": moment.isoformat(timespec="seconds")}
+                    "tasks": tasks, "today": moment.date().isoformat(), "now": moment.isoformat(timespec="seconds")}
 
         @api.post("/reminders/{item_id}/complete")
         def reminder_complete(item_id: int = Path(ge=0, le=MAX_ID)):
@@ -930,23 +948,10 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             reply = agent.handle(prompt, voice=True, remembered_as="(resumen automático de la mañana)", only=READ_ONLY)
             if idle and gate.pending() is not None:   # nadie lo está oyendo: no debe quedar algo esperando un «sí»
                 gate.answer("no")
+            hablado[0] = time.monotonic()   # el resumen también es un aviso: el siguiente espera
             return reply
 
     api.state.brief = run_brief
-
-    def avisa(text: str, remembered: str) -> bool:
-        """0.34: Aurora dice algo por su cuenta y lo deja en la conversación para entender la respuesta. False: hay una pregunta
-        esperando su «sí» (o el hub sigue ocupado) y hablar encima la confundiría."""
-        if not lock.acquire(timeout=busy_wait):
-            return False
-        with _held(lock):
-            if gate.pending() is not None:
-                return False
-            outbox.push({"type": "speak", "text": text})
-            agent.remember_turn(remembered, text)
-            return True
-
-    api.state.avisa = avisa
 
     @api.get("/finanzas")
     def finanzas():
@@ -985,12 +990,15 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def _answer(u: Utterance, on_text=None) -> tuple[str, bool]:
         with origen("voz"):   # 0.27: lo que cambie este turno queda en el historial como hecho por voz
-            if bloqueos is None:
-                return _answer_turn(u, on_text)
-            bloqueos.abre()   # 0.34: lo que se pida en este turno y no se pueda queda en la nota de la semana
-            reply, asked = _answer_turn(u, on_text)
-            bloqueos.cierra(strip_wake(u.text), reply)
-            return reply, asked
+            try:
+                if bloqueos is None:
+                    return _answer_turn(u, on_text)
+                bloqueos.abre()   # 0.34: lo que se pida en este turno y no se pueda queda en la nota de la semana
+                reply, asked = _answer_turn(u, on_text)
+                bloqueos.cierra(strip_wake(u.text), reply)
+                return reply, asked
+            finally:
+                hablado[1] = time.monotonic()
 
     def _no_se_pudo(question: str, reply: str) -> str:
         if bloqueos is not None:

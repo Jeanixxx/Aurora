@@ -182,7 +182,7 @@ class Tunnel:
 
     def answer(self, text: str) -> tuple[str, str]:
         """Lo que él pide («revisa el túnel», «¿ya contestó Duet?»): lo que estaba guardado para después y lo nuevo."""
-        kept = self._release()
+        kept = _short(*self._dos(self._release()))
         said, memo = self.check()
         if memo == "(Revisé el túnel: nada nuevo)":
             said = kept or ("Todavía no: revisé el túnel y no hay nada nuevo de Duet." if asks_if_answered(text) else said)
@@ -211,9 +211,10 @@ class Tunnel:
                 self._next = now + min(every * 2 ** min(self._fails, 6), self.MAX_WAIT)
                 logging.warning("No pude revisar el túnel con Duet; reintento a las %s", f"{self._next:%H:%M}", exc_info=True)
         if puede_hablar(now, horario(self._store)):
-            text = self._release()
-            if text:
-                say(text, "(Aviso automático: revisé el túnel con Duet.)", "Le avisé que hay recados de Duet.")
+            kept = self._release()
+            text = _short(*self._dos(kept))
+            if text and say(text, "(Aviso automático: revisé el túnel con Duet.)", "Le avisé que hay recados de Duet.") is False:
+                self._hold(Found(*self._dos(kept)), antes=True)   # no era momento: queda para la siguiente vuelta
 
     def _look(self) -> None:
         self._hold(Found(tell=[f"puso algo nuevo en «{s}»." for s in self._sections()]))
@@ -237,7 +238,7 @@ class Tunnel:
         self._store.set_setting("duet_secciones", json.dumps({**before, **now}))
         return [s for s, d in now.items() if s in before and before[s] != d]
 
-    def _hold(self, found: Found) -> None:
+    def _hold(self, found: Found, antes: bool = False) -> None:
         """Lo deja guardado (en la base: un reinicio no lo pierde) hasta que se pueda decir."""
         if not found.done and not found.tell:
             return
@@ -246,15 +247,19 @@ class Tunnel:
             done = kept.get("done", {})
             for what, n in found.done.items():
                 done[what] = done.get(what, 0) + n
-            self._store.set_setting("duet_avisos", json.dumps({"done": done, "tell": [*kept.get("tell", []), *found.tell][-20:]}, ensure_ascii=False))
+            self._store.set_setting("duet_avisos", json.dumps({"done": done, "tell": ([*found.tell, *kept.get("tell", [])] if antes else [*kept.get("tell", []), *found.tell])[-20:]}, ensure_ascii=False))
 
-    def _release(self) -> str:
-        """Lo guardado, en una frase corta que dice que viene de Duet; «» si no hay nada."""
+    @staticmethod
+    def _dos(kept: dict) -> tuple[dict, list]:
+        return kept.get("done", {}), kept.get("tell", [])
+
+    def _release(self) -> dict:
+        """Lo guardado, que deja de estarlo."""
         with self._one:
             kept = json.loads(self._store.setting("duet_avisos") or "{}")
             if kept:
                 self._store.set_setting("duet_avisos", "")
-        return _short(kept.get("done", {}), kept.get("tell", []))
+        return kept
 
     def _apply(self, e: Errand, tell: list[str]) -> str:
         with origen("duet"):   # 0.27: en el historial de cada cosa queda que llegó de Duet

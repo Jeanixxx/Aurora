@@ -95,7 +95,7 @@ def build_app(db_path: str = "aurora.db"):
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
     # 0.34: las apps de Jean (Ábaco incluido) y lo que Aurora hizo en ellas, para deshacerlo
     di = lambda frase: held["agent"].di(frase)   # «un momento», si algo tarda y se contesta en vivo
-    enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di)
+    enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di, turno=lambda: held["agent"].paso()[0])
     tools = (daily_tools(daily) + empujones.tools() + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
              + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
              + enlaces.tools()
@@ -177,7 +177,7 @@ def build_app(db_path: str = "aurora.db"):
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
-    dinero.avisa = api["app"].state.avisa
+    dinero.avisa = api["app"].state.announce
     threading.Thread(target=rondas, args=(hazlo.tick, empujones.tick, lambda: tunnel.watch(api["app"].state.announce),
                                              lambda: bloqueos.manda(tunnel)), daemon=True).start()
     return api["app"]

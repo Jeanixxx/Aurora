@@ -13,7 +13,9 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Callable
 
+from .app_links import APPS
 from .codes import has_code
+from .guard import es_de_fuera
 from .learning import is_sensitive
 from .tools import Tool, obj
 from .when import fecha
@@ -30,7 +32,8 @@ _FALLA = re.compile(r"^no pude\b|^se lo pedí al teléfono, pero no confirmó|no
                     r"no sabe hacer|todavía no (?:acepta|sabe)|falta shizuku|hay que activar|ya no reconoce|aún no tiene una copia|"
                     r"\bno pudo:|\bno lo hizo:|^solo puedo |^no sé cambiar|^no lo anoté en ábaco|^no lo quité de ábaco|falta el permiso", re.IGNORECASE)
 # contestaciones normales: falta un dato, no hay resultados o hay que elegir
-_NORMAL = re.compile(r"¿|no encontr|no hay\b|sin resultados|hay varios|pregúnta|\bNO (?:hecho|guardad|anotad|borrad|movid|quitad)", re.IGNORECASE)
+_NORMAL = re.compile(r"¿|no encontr|no hay\b|sin resultados|hay varios|varias?:|varios:|pediste otra cosa|\bfalta (?!el permiso|shizuku|activar|encender)|pregúnta|\bNO (?:hecho|guardad|anotad|borrad|movid|quitad)", re.IGNORECASE)
+_SALIO = re.compile(r"^(?:Recordatorio #|Cita agendada|Lo puse|Listo|Hecho|Anoté|Guardé)", re.IGNORECASE)   # se hizo, aunque algo de lado fallara
 _LEE = frozenset({"read_notifications", "archivo_notificaciones", "read_notes", "list_tasks", "list_reminders", "que_hice", "historial",
                   "what_i_know", "ver_repetidos", "no_pude"})
 _CLAUDE = re.compile(r"^Tuve un problema al consultar a Claude \((\w+)\)")
@@ -39,13 +42,25 @@ _CLAUDE = re.compile(r"^Tuve un problema al consultar a Claude \((\w+)\)")
 def motivo(out: str) -> str | None:
     """Por qué no se pudo, dicho corto; None si no fue un fallo."""
     out = " ".join((out or "").split())
-    if len(out) > 600 or not _FALLA.search(out[:300]) or _NORMAL.search(out):
+    if len(out) > 600 or _SALIO.match(out) or not _FALLA.search(out[:300]) or _NORMAL.search(out):
         return None
     if "no confirmó" in out:
         return "el teléfono no confirmó"
     out = re.sub(r"^No pude (?:hacerlo|enviarlo|llamar|cambiarlo):\s*", "", out)
     out = re.sub(r"\s*(?:Dile|Díselo|Pídele|Que el usuario)\b.*$", "", out)   # lo que era para el modelo
     return limpia(out, 140).rstrip(".") or None
+
+
+def _de_lectura(out: str) -> str | None:
+    """Lo que trae texto de terceros (un correo, una página, lo que respondió una app) puede decir «no respondió» sin que nada falle, y
+    su texto no debe llegar a la nota ni a Duet: solo cuenta la frase con que empieza el propio hub, y se anota sin citarla."""
+    if out.startswith("Se lo pedí al teléfono, pero no confirmó"):
+        return "el teléfono no confirmó"
+    m = re.match(r"No pude (?:leer|buscar|revisar|abrir|consultar)\b", out)
+    if m:
+        return "no se pudo leer"
+    app = next((n for n in APPS.values() if out.startswith((f"{n} no lo hizo:", f"{n} no pudo:", f"{n} no respondió"))), None)
+    return f"{app} no pudo" if app and motivo(out) else None
 
 
 def limpia(text: str, size: int) -> str:
@@ -113,7 +128,7 @@ class Bloqueos:
                 except Exception as e:
                     self._falla(t.name, "", limpia(str(e), 140) or type(e).__name__)
                     raise
-                por_que = motivo(str(out))
+                por_que = motivo(str(out)) if not es_de_fuera(t.name) else _de_lectura(str(out))
                 if por_que:
                     self._falla(t.name, "", por_que)
                 elif self._hilo == threading.get_ident():
