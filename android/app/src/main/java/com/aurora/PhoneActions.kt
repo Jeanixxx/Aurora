@@ -70,6 +70,10 @@ object PhoneActions {
         return out
     }
 
+    /** 0.35: a quién se llamaría, sin llamar; null sin permiso de contactos. */
+    fun contacto(ctx: Context, who: String): ContactMatch.Result? =
+        if (granted(ctx, Manifest.permission.READ_CONTACTS)) runCatching { ContactMatch.pick(who, contactNames(ctx).keys.toList()) }.getOrNull() else null
+
     /** Llama a un contacto o número. Ante varios contactos parecidos no adivina: los dice para que el usuario elija. */
     fun call(ctx: Context, who: String): Pair<Boolean, String> {
         val number: String

@@ -10,12 +10,22 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 
-data class Resp(val ok: Boolean, val body: String, val code: Int)
+/** [noLlego]: con código 0, el pedido no alcanzó a llegar al hub (0.35): lo que se pueda se hace en el teléfono ([SinPc]). */
+data class Resp(val ok: Boolean, val body: String, val code: Int, val noLlego: Boolean = false)
 
 /** Cliente mínimo del hub. La URL y la contraseña se guardan en el teléfono. */
 object HubClient {
     var base = "http://desktop-kjg0e0q:8765"   // nombre Tailscale del hub; se puede cambiar en la app
     var token = ""                              // mismo valor que AURORA_TOKEN del hub
+
+    /** 0.35: ¿la PC contesta? */
+    val viva = PcViva()
+
+    private fun sinLlegar(sent: Boolean, e: Exception): Resp {
+        val no = PcViva.noSalio(sent, e)
+        if (no) viva.noLlego()
+        return Resp(false, e.message ?: "sin conexión", 0, no)
+    }
 
     /** La contraseña se guarda cifrada con una llave que vive en el Keystore de Android y no sale del teléfono. */
     private val cipher = TokenCipher {
@@ -96,10 +106,11 @@ object HubClient {
             }
             sent[0] = true
             val code = conn.responseCode
+            viva.contesto()
             val body = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             Resp(code in 200..299, body, code)
         } catch (e: Exception) {
-            Resp(false, e.message ?: "sin conexión", 0)
+            sinLlegar(sent[0], e)
         } finally {
             c?.disconnect()
         }
@@ -124,12 +135,13 @@ object HubClient {
             conn.outputStream.use { it.write(json.toByteArray()) }
             sent[0] = true
             code = conn.responseCode
+            viva.contesto()
             (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r ->
                 r.forEachLine { l -> if (l.isNotBlank()) { body.append(l); if (code < 400) onLine(l) } }
             }
             Resp(code in 200..299, body.toString(), code)
         } catch (e: Exception) {
-            if (code in 200..299) Resp(false, body.toString(), CUT) else Resp(false, e.message ?: "sin conexión", 0)
+            if (code in 200..299) Resp(false, body.toString(), CUT) else sinLlegar(sent[0] || code > 0, e)
         } finally {
             c?.disconnect()
         }

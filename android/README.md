@@ -59,7 +59,8 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 
 **Voz y modo coche**
 - `AuroraVoice.kt` (la única voz), `AuroraEars.kt` (el único oído), `SpeechText.kt`, `VoicePick.kt`, `EnginePick.kt` (motor de voz),
-  `Vocabulary.kt` (nombres para el dictado).
+  `Vocabulary.kt` (nombres para el dictado: los fijos, como Duet o Eureka, van primero).
+- `Seguir.kt` (0.35, sin Android): cuánto sigue escuchando después de contestar y con qué palabras se termina. Se apaga en Conexiones.
 - 0.29, oído propio sin internet: `OwnEar.kt` (graba, Silero VAD y Whisper con sherpa-onnx), `OwnEarModel.kt` (descarga los
   modelos, 160 MB), `EarRoute.kt` (qué oído usar), `UtteranceGate.kt` (cuándo terminaste de hablar), `WhisperText.kt` (limpia
   lo que inventa Whisper). La biblioteca sherpa-onnx 2.0.4 la baja Gradle con su huella a `app/libs/` (fuera de git).
@@ -81,7 +82,12 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   Android, es la lista cerrada de comandos y el texto del panel. `docs/shizuku.md`.
 - `NotificationFilter.kt`, `NotificationText.kt`, `ReadApps.kt`, `AppFilter.kt`: qué avisos se leen y cómo.
 - `Notifier.kt`, `NotificationReply.kt`, `ReminderActionReceiver.kt`, `PhoneAlarms.kt`, `AlarmPlan.kt`, `SoonNotice.kt`, `LiveUpdate.kt`: avisos y alarmas.
-- `PhoneActions.kt` (llamar, música, mapas, abrir apps), `MusicApps.kt`, `ContactMatch.kt`, `ReplyExecutor.kt` (responder un chat ya confirmado).
+- `PhoneActions.kt` (llamar, mapas, abrir apps), `ContactMatch.kt` (a quién llamar), `ReplyExecutor.kt` (responder un chat ya confirmado) y
+  `Chats.kt` (0.35, sin Android: a cuál chat va, solo con el nombre exacto y su app; orden «chats»).
+- Música (0.35): `Musica.kt`, sin Android, decide qué intentar, comprueba que suene y arma el acuse (`ok|sonando=Título — Artista`);
+  `MusicaTelefono.kt` mira y maneja los reproductores en su propio hilo y guarda los últimos 30 intentos (Conexiones, «Música»). `MusicApps.kt`: las apps.
+- Sin la PC (0.35): `SinPc.kt`, sin Android, entiende pausa, siguiente, volumen, llamar, linterna, hora y notas cuando el hub no contesta, y
+  `PcViva` recuerda si contesta; `SinPcTelefono.kt` lo hace. Lo usan `Charla` y `HubAdapter`.
 - `LearnedText.kt`: textos de «Lo que sé de usted».
 
 **Apps de Jean**
