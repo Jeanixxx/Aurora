@@ -3,18 +3,15 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
 
-from .app_links import APPS
+from .app_links import APPS, clave_app
 from .tools import Tool, obj
-
-PHONE = None   # estas contestan con lo que diga el teléfono: se descartan los fallos conocidos
-FAILED = ("No ", "Se lo pedí", "Solo ")
 
 # herramientas que cambian algo → (cómo empieza su respuesta cuando sí lo hizo, cómo se cuenta).
 # Leer no se registra; lo que pide «sí» lo registra la API al confirmarse
 SAYS = {
-    # 0.32.1: lo que se anotó sin preguntar (o con un «sí» que ya había dado)
-    "usar_app": ("HECHO", lambda a: f"{ {'inicio': 'Cambié', 'eureka': 'Propuse'}.get(a.get('app'), 'Anoté')} en {APPS.get(a.get('app', ''), 'tu app')}: {a.get('herramienta', '').replace('_', ' ')} "
-                                    f"{', '.join(str(v) for v in (a.get('datos') or {}).values())}".rstrip()),
+    # 0.32.1: lo que se anotó sin preguntar (o con un «sí» que ya había dado). 0.34: con lo que contestó la app
+    "usar_app": ("HECHO", lambda a: f"En {APPS.get(clave_app(a.get('app', '')), 'tu app')}: {_dijo(a['_out'])}"),
+    "deshacer_en_app": ("HECHO", lambda a: f"Deshice en tus apps: {_dijo(a['_out'])}"),
     "anotar_en_abaco": ("HECHO", lambda a: f"Anoté en Ábaco: {a.get('tipo', '')} de {a.get('monto', '')} {a.get('descripcion', '')}".rstrip()),
     "set_reminder": ("Recordatorio creado", lambda a: f"Programé el recordatorio «{a.get('text', '')}»"),
     "edit_reminder": ("Cambiado", lambda a: f"Cambié el recordatorio #{a.get('id')}"),
@@ -25,15 +22,19 @@ SAYS = {
     "remember": ("Guardé", lambda a: f"Guardé que {a.get('text', '')}"),
     "forget": ("Olvidé", lambda a: f"Olvidé lo que sabía sobre «{a.get('text', '')}»"),
     "set_daily_summary": (("Listo", "Quité"), lambda a: f"Cambié el resumen diario ({a.get('hora', '')})"),
-    "open_app": (PHONE, lambda a: f"Abrí {a.get('name', 'una app')}"),
-    "play_music": (PHONE, lambda a: f"Puse música: {a.get('query', '')}"),
-    "navigate": (PHONE, lambda a: f"Abrí la ruta a {a.get('destination', '')}"),
+    "open_app": ("Abrí ", lambda a: f"Abrí {a.get('name', 'una app')}"),
+    # 0.34: «Puse…» solo si el teléfono dijo que suena; lo que se hizo a medias o falló no se cuenta como puesto
+    "play_music": (("Puse «", "Suena «", "Listo"), lambda a: a["_out"] if a["_out"].startswith(("Puse", "Suena")) else f"Busqué música: {a.get('query') or 'lo último que oías'}"),
+    "navigate": ("Abrí la navegación", lambda a: f"Abrí la ruta a {a.get('destination', '')}"),
 }
 
 
+def _dijo(out: str) -> str:
+    """«HECHO: Agregué Música. Díselo en una frase…» → «Agregué Música.»"""
+    return out.removeprefix("HECHO:").split(" Díselo en una frase", 1)[0].strip()
+
+
 def _did_it(out: str, ok) -> bool:
-    if ok is PHONE:
-        return not out.startswith(FAILED) and "no está instalada" not in out
     return out.startswith(ok)
 
 
@@ -54,7 +55,7 @@ class Journal:
             def run(**kwargs):
                 out = t.fn(**kwargs)
                 if _did_it(str(out), ok):
-                    self.log(say(kwargs))
+                    self.log(say({**kwargs, "_out": str(out)}))
                 return out
             return run
         return [replace(t, fn=watched(t, *SAYS[t.name])) if t.name in SAYS else t for t in tools]

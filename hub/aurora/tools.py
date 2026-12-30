@@ -98,12 +98,13 @@ def _dicho(texto: str, aviso: str) -> str:
 
 def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
                 google_add: Callable[[str, str, str], str] | None = None, heard: Callable[[], str] = lambda: "",
-                now: Callable[[], datetime] = datetime.now) -> list[Tool]:
-    """google_add: si Google está conectado, las citas van a Google Calendar (el calendario que comparte con Duet).
+                now: Callable[[], datetime] = datetime.now, chats=None) -> list[Tool]:
+    """chats: a quién se le puede contestar ahora (chats.Chats); sin él, el borrador va al nombre que se dé.
+    google_add: si Google está conectado, las citas van a Google Calendar (el calendario que comparte con Duet).
     heard: lo que el usuario dijo en este turno (para no aceptar horas de madrugada que nadie pidió)."""
     def _line(n) -> str:
         # con día y hora: el resumen del trayecto solo debe contar lo de hoy, no mensajes de hace días
-        return f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}: {n.text if n.text is not None else '(texto oculto)'}"
+        return f"[{n.app} {n.ts:%d/%m %H:%M}] {n.chat or ''}{' (grupo)' if n.group else ''}: {n.text if n.text is not None else '(texto oculto)'}"
 
     def read_notifications(incluir_vistas: bool = False) -> str:
         """Lo pendiente es lo que sigue en la barra del teléfono; lo visto hoy solo si se pide."""
@@ -185,8 +186,11 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
         cal.add_event(title, start, end)
         return "Cita agendada."
 
-    def draft_reply(chat: str, text: str) -> str:
-        return f"BORRADOR NO enviado. {gate.draft(chat, text)}"
+    def draft_reply(chat: str, text: str, app: str = "") -> str:
+        cual, why = chats.elige(chat, app) if chats is not None else (None, "")
+        if why:
+            return why
+        return "BORRADOR NO enviado. " + (gate.draft(chat, text) if cual is None else gate.draft(cual.nombre, text, cual.app, cual.destino()))
 
     def complete_reminder(id: int) -> str:
         text = sched.complete(int(id), now())
@@ -234,7 +238,9 @@ def build_tools(sched: Scheduler, inbox: Inbox, cal: Calendar, gate: ReplyGate,
              {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["ids"]},
              delete_reminders),
         Tool("add_event", "Agenda una cita. Fechas en ISO 8601.", obj(title=1, start_iso=1, end_iso=1), add_event),
-        Tool("draft_reply", "Prepara un borrador; el usuario debe confirmar antes de enviarse.", obj(chat=1, text=1), draft_reply),
+        Tool("draft_reply", "Prepara un borrador para un chat; el usuario debe confirmar antes de enviarse. app: solo si la dijo (WhatsApp, Telegram…). "
+             "Si contesta «NO preparado», pregunta o di eso y no propongas enviar.",
+             {**obj(chat=1, text=1, app=1), "required": ["chat", "text"]}, draft_reply),
     ]
 
 

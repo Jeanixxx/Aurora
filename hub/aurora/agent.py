@@ -54,6 +54,7 @@ class Agent:
         self.asked = False  # la última respuesta termina en pregunta: el usuario va a contestar
         self.heard = ""
         self._trace: list[dict] = []
+        self._en_vivo: Callable[[str], None] | None = None   # 0.34: por dónde se habla en este turno, si se contesta en vivo
         self._only: frozenset[str] | None = None
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
         self._outside = False    # el turno trae texto de fuera desde el principio (lo que había en la pantalla)
@@ -95,11 +96,16 @@ class Agent:
         return self._web_used or self._outside or any(es_de_fuera(name) for name in self.used_tools())
 
     def leyo_terceros(self) -> bool:
-        """0.32.1: como [read_outside], sin contar el catálogo de las apps de Jean ni lo que solo se anota en ellas (app_links.DIRECTAS)."""
-        from .app_links import DIRECTAS
+        """0.32.1: como [read_outside], sin contar el catálogo de las apps de Jean ni lo que se escribe en ellas (app_links.trae_texto)."""
+        from .app_links import trae_texto
         from .guard import es_de_fuera
-        propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and (a.get("app"), a.get("herramienta")) in DIRECTAS)
+        propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and not trae_texto(a.get("app"), a.get("herramienta")))
         return self._web_used or self._outside or any(es_de_fuera(n) and not propia(n, a) for n, a in self.calls())
+
+    def di(self, frase: str) -> None:
+        """0.34: una frase mientras una herramienta tarda («un momento»). Solo si se contesta en vivo; no es parte de la respuesta."""
+        if self._en_vivo is not None:
+            self._en_vivo(frase)
 
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
@@ -125,6 +131,7 @@ class Agent:
             heard.append(s)
             on_text(s)
         speak = say if on_text else None
+        self._en_vivo = on_text
         try:
             try:
                 reply = self._run(utterance, voice, speak)

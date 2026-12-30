@@ -20,6 +20,7 @@ class Notification:
     key: str
     ts: datetime
     seen: bool = False   # ya no está en la barra del teléfono: la abriste o la quitaste
+    group: bool = False  # 0.34: es el chat de un grupo (lo dice la app 0.35; una anterior no lo manda)
 
 
 def _scrub(n: Notification) -> Notification:
@@ -82,7 +83,7 @@ class Inbox:
                 if self._allowed(n):
                     keys.add(n.key)
                     old = self._items.get(n.key)
-                    if old is None or old.seen or old.text != n.text or old.chat != n.chat:
+                    if old is None or old.seen or old.text != n.text or old.chat != n.chat or old.group != n.group:
                         self._put(replace(n, seen=False))
             for n in [x for x in self._items.values() if not x.seen and x.key not in keys]:
                 self._put(replace(n, seen=True))

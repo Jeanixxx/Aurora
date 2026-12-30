@@ -16,7 +16,8 @@ from .tools import build_tools, context_tools, memory_tools, task_tools
 from .learning import Habits
 from .phone_tools import phone_tools
 from .api import create_app
-from .app_links import app_link_tools
+from .app_links import Enlaces
+from .chats import Chats
 from .phone_calendar import PhoneCalendar
 from .backup import backup_before_upgrade, backup_if_due
 from .config import Config
@@ -26,6 +27,7 @@ from .env import load_env
 from .google import GoogleConnector
 from .eureka import Proposer, Sorter
 from .guard import guard
+from .hechas import Hechas
 from .tunnel import Tunnel
 from .inbox import Inbox
 from .journal import Journal
@@ -58,7 +60,7 @@ def build_app(db_path: str = "aurora.db"):
         raise SystemExit("La contraseña del hub (AURORA_TOKEN) es muy corta: usa al menos 8 caracteres.")
     _require("ANTHROPIC_API_KEY", 'En PowerShell: $env:ANTHROPIC_API_KEY = Read-Host "Clave de Claude"')
     cfg, outbox = Config(), Outbox()
-    gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
+    gate = ReplyGate(lambda chat, text, app="": outbox.push({"type": "reply", "chat": chat, "text": text, **({"app": app} if app else {})}))
     # lo aprendido del usuario se respalda ANTES de que la versión nueva migre la base
     backup_before_upgrade(db_path, Path(__file__).resolve().parent.parent / "respaldos", __version__)
     store = Store(db_path)
@@ -77,9 +79,12 @@ def build_app(db_path: str = "aurora.db"):
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
-    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
-             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho)
-             + app_link_tools(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho)
+    # 0.34: las apps de Jean (Ábaco incluido) y lo que Aurora hizo en ellas, para deshacerlo
+    di = lambda frase: held["agent"].di(frase)   # «un momento», si algo tarda y se contesta en vivo
+    enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di)
+    tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
+             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
+             + enlaces.tools()
              + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()
