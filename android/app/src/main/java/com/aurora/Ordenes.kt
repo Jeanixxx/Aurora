@@ -94,5 +94,6 @@ object Ordenes {
             else -> false to "esta versión de Aurora no sabe hacer «${c.optString("type")}»; actualiza la app"
         }
         report(c.getString("id"), result.first, result.second)
+        if (result.first) Gasto.hecha(c.optString("type"), c.optString("app"))   // lo anotado en Ábaco cambia cuánto se puede gastar hoy
     }
 }
