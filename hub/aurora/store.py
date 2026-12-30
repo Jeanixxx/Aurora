@@ -371,13 +371,18 @@ class Store:
             self._commit()
 
     def forget_everything(self) -> int:
-        """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran."""
+        """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran. 0.34: también los avisos guardados, no solo su archivo,
+        y sin dejar rastro en el archivo de la base. La agenda (pendientes, recordatorios, notas) se queda."""
         with self._lock:
+            self._db.execute("PRAGMA secure_delete=ON")   # lo borrado se sobrescribe con ceros
+            self._db.execute("DELETE FROM notifications")
             self._db.execute("DELETE FROM activity")
             self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
             self._db.execute("DELETE FROM notif_archive")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
             self._commit()
+            if not self._depth:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()   # el diario también guardaba lo de antes
             return n
 
     def memories(self) -> list[str]:

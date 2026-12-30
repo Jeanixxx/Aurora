@@ -9,6 +9,7 @@ from aurora.codes import HIDDEN, en_aviso, has_code
 from aurora.config import Config
 from aurora.guard import guard
 from aurora.inbox import Inbox, Notification
+from aurora.olvido import aviso_copias, copias, es_todo, olvida_todo
 from aurora.reply_gate import ReplyGate
 from aurora.store import Store
 from aurora.tools import Tool, memory_tools
@@ -227,3 +228,68 @@ def test_un_aviso_con_el_codigo_en_dos_partes_no_genera_ofertas(tmp_path):
     c.post("/notifications", json={"app": "com.strava", "chat": "Código de acceso", "text": "482913. Completaste tu carrera de 10 km", "key": "1",
                                    "ts": AHORA.isoformat()})
     assert outbox.pop_all() == []
+
+
+# ---------------------------------------------------------------- 4. «olvida todo»
+
+def lleno(tmp_path, *respuestas):
+    a, store, gate = con_memoria(tmp_path, *respuestas)
+    box = Inbox(Config(), store, now=lambda: AHORA)
+    box.ingest(Notification("com.whatsapp", "Rosa", "secretoaviso", "1", AHORA))
+    store.add_memory("secretodato"); store.bump_habit("alias", "amorcito", "secretohabito", AHORA); store.add_activity("secretobitacora", AHORA)
+    store.add_task("comprar focos"); store.add_note("el filtro mide 20"); store.add_reminder("junta", AHORA + timedelta(days=1))
+    return a, store, gate, box
+
+
+def test_olvida_todo_borra_avisos_conversacion_y_memoria_pero_no_la_agenda(tmp_path):
+    a, store, _, box = lleno(tmp_path, text("Hola."))
+    a.handle("secretoplatica")
+    n, dicho = olvida_todo(store, box, a, tmp_path / "respaldos")
+    assert n == 2 and box.unread() == [] and box.seen_today() == [] and a._turns == []
+    assert Inbox(Config(), store, now=lambda: AHORA).unread() == []   # tampoco vuelven al reiniciar
+    assert len(store.tasks()) == 1 and len(store.notes()) == 1 and len(store.pending_reminders()) == 1
+    guardado = b"".join(f.read_bytes() for f in tmp_path.glob("a.db*"))
+    assert b"secreto" not in guardado   # ni en las páginas libres de la base
+    assert "pendientes" in dicho and "copia" not in dicho
+
+
+def test_dice_que_respaldos_quedan_y_no_los_borra(tmp_path):
+    _, store, _, box = lleno(tmp_path)
+    r = tmp_path / "respaldos"; r.mkdir()
+    for f in ("aurora-2026-12-20.db", "aurora-2026-12-03.db", "aurora-antes-de-0.33.0.db", "otra-cosa.db"):
+        (r / f).write_bytes(b"x")
+    assert copias(r)[0] == 3 and copias(r)[1].isoformat() == "2026-12-03"
+    dicho = olvida_todo(store, box, None, r)[1]
+    assert "quedan 3 copias" in dicho and "jueves 3 de diciembre de 2026" in dicho and "carpeta respaldos" in dicho
+    assert len(list(r.iterdir())) == 4
+    assert aviso_copias(tmp_path / "no-existe") == "" and copias(None) == (0, None)
+
+
+def test_la_ruta_de_la_app_borra_los_avisos_y_avisa_de_los_respaldos(tmp_path):
+    from tests.test_phases import client
+    r = tmp_path / "respaldos"; r.mkdir(); (r / "aurora-2026-12-03.db").write_bytes(b"x")
+    c, store, *_ = client(tmp_path, respaldos=r)
+    c.post("/notifications", json={"app": "com.whatsapp", "chat": "Ana", "text": "hola", "key": "1", "ts": datetime.now().isoformat()})
+    store.add_memory("dato")
+    out = c.delete("/learned").json()
+    assert out["deleted"] == 1 and out["backups"] == 1 and "queda una copia" in out["say"]
+    assert c.get("/today").json()["unread_count"] == 0
+
+
+@pytest.mark.parametrize("t,si", [("todo", True), ("Todo.", True), ("todo lo que sabes de mí", True), ("todo sobre mí", True), ("todo lo que has aprendido de mí", True),
+                                  ("todo lo de Rosa", False), ("todoterreno", False), ("Rosa", False), ("", False)])
+def test_que_cuenta_como_olvidar_todo(t, si):
+    assert es_todo(t) is si
+
+
+def test_olvida_todo_por_voz_pide_un_si_y_hasta_entonces_no_borra(tmp_path):
+    a, store, gate, box = lleno(tmp_path)
+    olvida = {t.name: t.fn for t in memory_tools(store, gate, lambda: olvida_todo(store, box, a, None)[1])}["forget"]
+    assert "NO olvidado" in olvida(text="todo lo que sabes de mí") and store.memories() == ["secretodato"]
+    assert gate.answer("sí") == "sent" and gate.last_ok(gate.last_run_id).startswith("Olvidé lo que sabía") and store.memories() == [] and box.unread() == []
+
+
+def test_olvidar_un_solo_dato_sigue_igual(tmp_path):
+    _, store, gate, _ = lleno(tmp_path)
+    olvida = {t.name: t.fn for t in memory_tools(store, gate, lambda: "")}["forget"]
+    assert olvida(text="secretodato") == "Olvidé eso." and gate.pending() is None and store.habits() != []
