@@ -315,7 +315,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, hazlo=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -638,10 +638,14 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             """Calendario y tablero juntos: lo vencido sin hacer, lo que viene y los pendientes por columna."""
             moment = datetime.now()
             span = max(1, min(days, 120))
+            if hazlo is not None:   # 0.34: una fecha sugerida que ya pasó se vuelve a sugerir; nunca se enseña como vencida
+                hazlo.al_dia()
+            coming = [{**r, "suggested": False, "step": store.ready_step("reminder", r["id"], r["text"])}
+                      for r in sched.upcoming(moment, days=span, limit=300)]
             late = [{"id": r.id, "due": r.due.isoformat(), "text": r.text, "repeat": r.repeat, "dur": r.dur, "note": r.note or "",
-                     "updated_at": r.updated_at} for r in sched.overdue()]
+                     "updated_at": r.updated_at, "suggested": False, "step": store.ready_step("reminder", r.id, r.text)} for r in sched.overdue()]
             week_ago = (moment - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
-            return {"overdue": late, "reminders": sched.upcoming(moment, days=span, limit=300),
+            return {"overdue": late, "reminders": coming,
                     "done_reminders": store.done_reminders(week_ago), "version": 2,
                     "tasks": store.task_board(moment), "today": moment.date().isoformat(), "now": moment.isoformat(timespec="seconds")}
 

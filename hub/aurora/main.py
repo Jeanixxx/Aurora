@@ -23,6 +23,7 @@ from .config import Config
 from .daily import DailySummary, daily_tools
 from .prompts import MORNING_PROMPT
 from .env import load_env
+from .hazlo import Hazlo, Redactor, escucha
 from .google import GoogleConnector
 from .eureka import Proposer, Sorter
 from .guard import guard
@@ -66,6 +67,9 @@ def build_app(db_path: str = "aurora.db"):
     if health != "ok":   # no se arregla sola: que quede escrito y a la vista, con los respaldos al lado
         logging.error("La base %s tiene daños (%s). Hay copias en hub\\respaldos; pídele a Claude que te ayude a restaurar.",
                       db_path, health)
+    # 0.34 «just do it»: fecha sugerida y paso listo de cada pendiente (hazlo.py)
+    hazlo = Hazlo(store, redactor=Redactor(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model))
+    store.on_task = hazlo.propone
     inbox = Inbox(cfg, store=store)   # guardadas en SQLite: reiniciar el hub no las borra
     habits = Habits(store)
     sched = Scheduler(store, lambda r, done: outbox.push({"type": "speak", "text": f"Recordatorio: {r.text}"}, on_delivered=done))
@@ -89,6 +93,7 @@ def build_app(db_path: str = "aurora.db"):
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
+    tools = escucha(tools, dicho, lambda: held["agent"].read_outside())   # de quién es el texto de lo que se apunta
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
     # 0.32: sin Claude, lo sencillo lo hacen reglas; lo demás, el modelo local de la PC si Jean lo encendió (AURORA_LOCAL_URL)
@@ -122,6 +127,15 @@ def build_app(db_path: str = "aurora.db"):
                 logging.exception("fallo al armar el resumen diario")
             time.sleep(30)
 
+    def rondas(*vueltas):   # 0.34: lo que Aurora hace por su cuenta. Aparte: puede esperar a Claude, al teléfono o a Notion
+        while True:
+            for vuelta in vueltas:
+                try:
+                    vuelta()
+                except Exception:
+                    logging.exception("falló una ronda de fondo")
+            time.sleep(30)
+
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=summaries, daemon=True).start()
     # 0.31: Aurora como servidor MCP en /mcp (AURORA_MCP=0 lo apaga). Sus herramientas tienen su propia puerta: lo que pediría
@@ -131,11 +145,12 @@ def build_app(db_path: str = "aurora.db"):
         quieta = ReplyGate(lambda chat, text: None)
         mcp = crear_mcp(build_tools(sched, inbox, PhoneCalendar(outbox), quieta) + task_tools(store, gate=quieta)
                         + memory_tools(store, quieta), __version__)
+    threading.Thread(target=rondas, args=(hazlo.tick,), daemon=True).start()
     timbre = Timbre(store)   # 0.31: ntfy despierta al teléfono cuando una orden espera (la dirección la registra la app)
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red, timbre=timbre, mcp=mcp,
+                      private_only=solo_red, timbre=timbre, mcp=mcp, hazlo=hazlo,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
