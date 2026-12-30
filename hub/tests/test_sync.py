@@ -105,3 +105,10 @@ def test_what_the_phone_sends_is_checked(tmp_path):
     ]}).json()
     assert out["results"][0]["ok"] is True and sched.get(1).repeat is None and sched.get(1).dur is None
     assert [r["ok"] for r in out["results"][1:]] == [False, False] and store.tasks() == []
+
+
+def test_mover_un_recordatorio_sin_conexion_conserva_lo_que_dura(tmp_path):
+    c, store, sched, _ = client(tmp_path)
+    rid = c.post("/reminders", json={"text": "proveedor", "day": TOMORROW, "time": "09:00"}).json()["id"]
+    c.post("/sync", json={"device": "tel", "ops": [op(1, "reminder", "reschedule", id=rid, day=TOMORROW, time="11:00", dur=90)]})
+    assert sched.get(rid).due.strftime("%H:%M") == "11:00" and sched.get(rid).dur == 90

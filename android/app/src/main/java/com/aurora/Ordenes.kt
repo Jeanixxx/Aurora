@@ -86,7 +86,9 @@ object Ordenes {
             "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"), c.optString("app"))
             // 0.35: qué chats se pueden contestar ahora mismo, para que el hub proponga el nombre exacto
             "chats" -> true to ReplyExecutor.chats(ctx)
-            "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
+            "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end")).also {
+                if (it.first) { CalendarReader.forget(); MainActivity.citasNuevas?.invoke() }   // 0.35: la cita se ve al momento
+            }
             "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
             "call" -> PhoneActions.call(ctx, c.getString("contact"))
             // 0.35: tardan (hasta 15 s, mientras se comprueba que suene); se espera aquí para que el teléfono no se vuelva a bloquear a medias

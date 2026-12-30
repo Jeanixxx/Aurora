@@ -40,8 +40,10 @@ object AppLinks {
         val owner = ctx.packageManager.resolveContentProvider(link.authority, 0)?.packageName
         val huellas = if (owner == link.pkg) Firmas.huellas(ctx, owner) else emptyList()
         AppLinkReply.distrust(link.name, link.pkg, link.sha256, owner, huellas)?.let { return false to it }
+        fun pide() = ctx.contentResolver.call(link.authority, method, requestId, Bundle().apply { putString("json", request.toString()) })
         val out = try {
-            ctx.contentResolver.call(link.authority, method, requestId, Bundle().apply { putString("json", request.toString()) })
+            // 0.35: Android puede tener la app dormida y contestar vacío la primera vez. Se repite con el mismo id: si sí lo hizo, no lo hace dos veces
+            pide() ?: run { Thread.sleep(2_500); pide() }
         } catch (e: Exception) {
             return false to "${link.name} no respondió (${e.javaClass.simpleName})."
         }

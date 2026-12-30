@@ -14,7 +14,11 @@ data class Paso(val kind: String, val who: String, val text: String = "", val la
         const val MENSAJE = "message"
         const val LLAMADA = "call"
         const val RUTA = "navigate"
-        val CLASES = setOf(MENSAJE, LLAMADA, RUTA)
+        const val COMPRA = "shop"
+        const val CITA = "appointment"
+        private val DEL_TELEFONO = setOf(MENSAJE, LLAMADA, RUTA)
+        /** Comprar y agendar los hace la pantalla (hojas.js), sin salir de Aurora. */
+        val CLASES = DEL_TELEFONO + setOf(COMPRA, CITA)
 
         /** null si no viene, o si es algo que esta versión no sabe hacer: mejor sin botón que con uno que no sirve. */
         fun de(o: JSONObject?): Paso? {
@@ -24,9 +28,13 @@ data class Paso(val kind: String, val who: String, val text: String = "", val la
         }
     }
 
+    /** ¿Lo hace el teléfono ([PasoTelefono])? Si no, la pantalla. */
+    val delTelefono: Boolean get() = kind in DEL_TELEFONO
+
     /** Lo que le falta para poder hacerse, dicho para la persona; null si está completo. */
     fun falta(): String? = when {
         kind !in CLASES -> "Esta versión de Aurora no sabe hacer ese paso."
+        !delTelefono -> null
         who.isEmpty() -> if (kind == RUTA) "Falta a dónde ir." else "Falta a quién."
         kind == MENSAJE && text.isEmpty() -> "Falta qué escribirle."
         else -> null
