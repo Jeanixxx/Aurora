@@ -10,11 +10,13 @@ import org.vosk.android.SpeechService
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.zip.ZipInputStream
 
 /** Modelo de voz en español de Vosk (pequeño, ~40 MB). Se descarga una vez desde internet y queda en el teléfono. */
 object VoskModel {
     private const val URL_ZIP = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
+    // Falta la huella del archivo publicado: al escribir esto no se pudo bajar para calcularla, y una inventada rompería la descarga.
+    // Con el ZIP a la mano: `sha256sum vosk-model-small-es-0.42.zip` y se pone aquí. Mientras, ModeloZip revisa todo lo demás.
+    private val HUELLA: String? = null
 
     /** Avance de la descarga 0..100, -1 si no hay descarga en curso, -2 si falló. */
     @Volatile var progress = -1
@@ -38,6 +40,7 @@ object VoskModel {
                 c.connectTimeout = 15000
                 c.readTimeout = 30000
                 if (c.responseCode !in 200..299) throw IllegalStateException("el servidor respondió ${c.responseCode}")
+                if (c.url.protocol != "https") throw IllegalStateException("la descarga no es segura")
                 val total = c.contentLengthLong
                 c.inputStream.use { i ->
                     tmp.outputStream().use { o ->
@@ -48,24 +51,14 @@ object VoskModel {
                             if (n < 0) break
                             o.write(buf, 0, n)
                             read += n
+                            if (read > ModeloZip.MAX) throw IllegalStateException("no tiene el tamaño esperado")
                             if (total > 0) progress = (read * 90 / total).toInt().coerceIn(0, 89)
                         }
                     }
                 }
                 // se extrae aparte y solo al final ocupa su lugar: una extracción cortada nunca cuenta como «lista»
-                AtomicWrite.dir(target, { part ->
-                    ZipInputStream(tmp.inputStream().buffered()).use { z ->
-                        while (true) {
-                            val e = z.nextEntry ?: break
-                            val rel = SafeZip.relative(e.name) ?: continue
-                            val out = File(part, rel)
-                            if (e.isDirectory) out.mkdirs() else {
-                                out.parentFile?.mkdirs()
-                                out.outputStream().use { z.copyTo(it) }
-                            }
-                        }
-                    }
-                }, { part -> File(part, "am/final.mdl").exists() })
+                ModeloZip.revisa(tmp, total, HUELLA)
+                AtomicWrite.dir(target, { part -> ModeloZip.extrae(tmp, part) }, ModeloZip::completo)
                 tmp.delete()
                 progress = 100
                 done(true)

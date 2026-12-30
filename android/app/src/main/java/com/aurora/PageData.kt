@@ -38,4 +38,8 @@ object PageData {
             .map { PageItem("h${it.optInt("id")}", it.optString("label"), forget = "/learned/habits/${it.optInt("id")}") }
         return facts + habits
     }
+
+    /** 0.35: lo que el hub quiere que se le diga («say»), o null si no trae nada. */
+    fun dicho(body: String): String? =
+        runCatching { JSONObject(body).optString("say") }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 }

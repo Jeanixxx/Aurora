@@ -14,6 +14,7 @@ from . import __version__
 from .agent import Agent
 from .tools import build_tools, context_tools, memory_tools, task_tools
 from .learning import Habits
+from .lugar import en_su_lugar
 from .phone_tools import phone_tools
 from .api import create_app
 from .app_links import Enlaces
@@ -37,6 +38,7 @@ from .modelo_local import ModeloLocal
 from .reglas import Respaldo
 from .when import reloj
 from .notion import NotionConnector
+from .olvido import olvida_todo
 from .outbox import Outbox
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
@@ -62,7 +64,8 @@ def build_app(db_path: str = "aurora.db"):
     cfg, outbox = Config(), Outbox()
     gate = ReplyGate(lambda chat, text, app="": outbox.push({"type": "reply", "chat": chat, "text": text, **({"app": app} if app else {})}))
     # lo aprendido del usuario se respalda ANTES de que la versión nueva migre la base
-    backup_before_upgrade(db_path, Path(__file__).resolve().parent.parent / "respaldos", __version__)
+    respaldos = Path(__file__).resolve().parent.parent / "respaldos"
+    backup_before_upgrade(db_path, respaldos, __version__)
     store = Store(db_path)
     health = store.quick_check()
     if health != "ok":   # no se arregla sola: que quede escrito y a la vista, con los respaldos al lado
@@ -83,7 +86,7 @@ def build_app(db_path: str = "aurora.db"):
     di = lambda frase: held["agent"].di(frase)   # «un momento», si algo tarda y se contesta en vivo
     enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di)
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
-             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
+             + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
              + enlaces.tools()
              + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
@@ -94,6 +97,7 @@ def build_app(db_path: str = "aurora.db"):
     web = os.environ.get("AURORA_WEB", "1") != "0"  # búsqueda en internet de Claude; AURORA_WEB=0 la apaga
     # tras leer algo de fuera (correo, Notion, internet, avisos), agendar o escribir pide el sí del usuario
     tools = guard(tools, lambda: held["agent"], gate)
+    tools = en_su_lugar(tools, lambda: held["agent"], dicho)   # 0.34: lo que va claramente en otro lado no se guarda como nota
     journal = Journal(store)
     tools = journal.watch(tools) + journal.tools()
     # 0.32: sin Claude, lo sencillo lo hacen reglas; lo demás, el modelo local de la PC si Jean lo encendió (AURORA_LOCAL_URL)
@@ -117,7 +121,7 @@ def build_app(db_path: str = "aurora.db"):
     def summaries():   # aparte: armarlo tarda y no debe retrasar los recordatorios
         while True:
             try:
-                backup_if_due(store, Path(__file__).resolve().parent.parent / "respaldos", datetime.now())
+                backup_if_due(store, respaldos, datetime.now())
             except Exception:
                 logging.exception("fallo al respaldar la base")
             try:
@@ -140,7 +144,7 @@ def build_app(db_path: str = "aurora.db"):
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red, timbre=timbre, mcp=mcp,
+                      private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),

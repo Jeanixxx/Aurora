@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Callable
 
 from .clean import local_time
-from .codes import HIDDEN, has_code
+from .codes import VERSION as REGLA_CODIGOS, oculta
 from .config import Config
 
 KEEP = 400   # tope de notificaciones guardadas (pendientes + vistas de hoy). Más que las 300 que la app manda en cada
@@ -24,9 +24,8 @@ class Notification:
 
 
 def _scrub(n: Notification) -> Notification:
-    """Sin códigos de verificación, ni en el texto ni en el título."""
-    text = HIDDEN if has_code(n.text) else n.text
-    chat = HIDDEN if has_code(n.chat) else n.chat
+    """Sin códigos de verificación, ni en el texto ni en el título (0.34: se miran juntos)."""
+    chat, text = oculta(n.chat, n.text)
     ts = local_time(n.ts)
     return n if (text, chat, ts) == (n.text, n.chat, n.ts) else replace(n, text=text, chat=chat, ts=ts)
 
@@ -49,7 +48,15 @@ class Inbox:
                 self._items[n.key] = clean
                 if clean is not n:
                     store.save_notification(clean)
+            self._limpia_archivo()
             self._prune()
+
+    def _limpia_archivo(self) -> None:
+        """0.34: una sola vez por regla, los códigos que quedaron en el archivo de avisos antes de reconocerlos."""
+        if not hasattr(self._store, "reescribe_archivo") or self._store.setting("codigos_limpios") == REGLA_CODIGOS:
+            return
+        self._store.reescribe_archivo(oculta)
+        self._store.set_setting("codigos_limpios", REGLA_CODIGOS)
 
     def _allowed(self, n: Notification) -> bool:
         if n.app in self._config.excluded_apps:
@@ -101,6 +108,15 @@ class Inbox:
             if self._store is not None and hasattr(self._store, "forget_archive_app"):
                 self._store.forget_archive_app(app)   # pediste no leerla: tampoco se queda en el archivo
         return len(keys)
+
+    def forget_all(self) -> int:
+        """«Olvida todo» (0.34): ningún aviso, ni en la cabeza ni guardado. Lo que siga en la barra vuelve a llegar con la próxima vuelta."""
+        with self._lock:
+            n = len(self._items)
+            if self._items and self._store is not None:
+                self._store.delete_notifications(list(self._items))
+            self._items.clear()
+            return n
 
     def mark_seen(self, key: str) -> bool:
         with self._lock:

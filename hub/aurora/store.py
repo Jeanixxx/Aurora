@@ -62,6 +62,7 @@ class Store:
     def __init__(self, path: str, now=datetime.now):
         self._lock = threading.RLock()  # el hilo de recordatorios y las peticiones comparten la conexión
         self._now = now
+        self.al_olvidar: list = []   # 0.34: quien recuerde algo suyo en memoria se apunta aquí para «olvida todo»
         self.ops = Ops()   # lo que cambió en el turno: la API lo limpia antes y lo lee después (ver ops.py)
         self._db = sqlite3.connect(path, check_same_thread=False, timeout=10)
         self._depth = 0   # >0: dentro de un lote (batch): los cambios se guardan juntos al final, todo o nada
@@ -373,14 +374,21 @@ class Store:
             self._commit()
 
     def forget_everything(self) -> int:
-        """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran."""
+        """Borra todo lo aprendido (datos y hábitos) y dice cuántas cosas eran. 0.34: también los avisos guardados, no solo su archivo,
+        y sin dejar rastro en el archivo de la base. La agenda (pendientes, recordatorios, notas) se queda."""
         with self._lock:
+            self._db.execute("PRAGMA secure_delete=ON")   # lo borrado se sobrescribe con ceros
+            self._db.execute("DELETE FROM notifications")
             self._db.execute("DELETE FROM activity")
             self._db.execute("DELETE FROM settings WHERE key = 'conversation'")
             self._db.execute("DELETE FROM notif_archive")
             n = self._db.execute("DELETE FROM memories").rowcount + self._db.execute("DELETE FROM habits").rowcount
             self._commit()
-            return n
+            if not self._depth:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()   # el diario también guardaba lo de antes
+        for olvida in self.al_olvidar:   # ya sin el candado: cada uno toma el suyo y luego este
+            olvida()
+        return n
 
     def memories(self) -> list[str]:
         with self._lock:
@@ -774,6 +782,15 @@ class Store:
                 if len(out) >= limit:
                     break
         return out
+
+    def reescribe_archivo(self, cambia) -> int:
+        """Pasa cada aviso archivado por [cambia](título, texto) → (título, texto) y guarda solo los que cambian (0.34: códigos viejos)."""
+        with self._lock:
+            rows = self._db.execute("SELECT key, chat, text FROM notif_archive").fetchall()
+            nuevos = [(*n, k) for k, c, t in rows if (n := cambia(c, t)) != (c, t)]
+            self._db.executemany("UPDATE notif_archive SET chat = ?, text = ? WHERE key = ?", nuevos)
+            self._commit()
+            return len(nuevos)
 
     def forget_archive_app(self, app: str) -> None:
         with self._lock:

@@ -19,12 +19,13 @@ from pydantic import BaseModel, Field, field_validator
 from .agent import Agent
 from .bank import detect_charge
 from .clean import local_time, text as clean_text
-from .codes import has_code
+from .codes import en_aviso, has_code
 from .eureka import MAX_BODY, Proposer, Sorter
 from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .insights import detect_insight
+from .olvido import copias, olvida_todo
 from .outbox import NO_CERRO, Outbox, partial
 from .reply_gate import ReplyGate, ofrece_anotar, say
 from . import compras, repetidos
@@ -321,7 +322,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, respaldos=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -390,7 +391,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
 
     def proactive(n: NotificationIn) -> tuple[str, str] | None:
         """(lo que Aurora dice, cómo se recuerda) si el aviso merece una oferta. Solo ofrece: hacerlo sigue pidiendo «sí»."""
-        if has_code(n.chat) or has_code(n.text) or (n.key in offered and offered[n.key] == n.text):
+        if any(en_aviso(n.chat, n.text)) or (n.key in offered and offered[n.key] == n.text):
             return None
         # con una pregunta esperando «sí», un «anótalo» por la oferta confirmaría ESA otra acción: mejor callar
         if gate.pending() is not None:
@@ -438,7 +439,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         outbox.push({"type": "speak", "text": msg})
         if lock.acquire(blocking=False):   # para que «anótalo» se entienda; si está ocupada, no se espera
             try:
-                agent.remember_turn(remembered, msg)
+                agent.remember_turn(remembered, msg, ajeno=True)   # 0.34: cita el aviso
                 preguntado[0] = (msg, "")
             finally:
                 lock.release()
@@ -626,8 +627,13 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         @api.delete("/learned")
         def forget_all():
             with lock:   # que una petición en curso no vuelva a guardar lo que se está borrando
-                agent.forget()
-                return {"deleted": store.forget_everything()}
+                if gate.pending() is not None:   # una pregunta a medias («¿guardo en mi memoria…?») también se olvida
+                    gate.answer("no")
+                gate.olvida_aprobado()
+                offered.clear()
+                n, dicho = olvida_todo(store, inbox, agent, respaldos)
+                # 0.34: los respaldos no se borran solos; si hay, se dice cuántos y de cuándo («say»: lo que enseña la app)
+                return {"deleted": n, "say": dicho, "backups": copias(respaldos)[0]} if copias(respaldos)[0] else {"deleted": n}
 
     if sched is not None and store is not None:
         @api.get("/reminders/upcoming")
