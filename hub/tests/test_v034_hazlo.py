@@ -599,3 +599,24 @@ def test_el_empujon_queda_en_la_conversacion_y_el_coche_se_entera(tmp_path):
     assert not coche.maneja()
     c.get("/commands")
     assert not coche.maneja()
+
+
+def test_el_hub_completo_lo_trae_enchufado(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from aurora import main
+    vueltas = []
+    monkeypatch.setattr(main.threading, "Thread", lambda target, args=(), daemon=True: NS(start=lambda: vueltas.extend(args)))
+    monkeypatch.setenv("AURORA_TOKEN", "contrasena-larga")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("AURORA_MCP", "0")
+    monkeypatch.delenv("NOTION_TOKEN", raising=False)
+    monkeypatch.setenv("GOOGLE_TOKEN_FILE", str(tmp_path / "nope.json"))
+    c = TestClient(main.build_app(str(tmp_path / "a.db")), client=("192.168.1.20", 50000), headers={"Authorization": "Bearer contrasena-larga"})
+    c.post("/tasks", json={"text": "Llamar a Rosa"})
+    t = c.get("/board").json()["tasks"]["todo"][0]
+    assert t["suggested"] and t["step"]["kind"] == "call"
+    assert c.get("/reminders/upcoming").json()["items"] == []
+    assert len(vueltas) == 4
+    for v in vueltas:   # las rondas de fondo corren sin tronar aunque no haya túnel
+        v()
