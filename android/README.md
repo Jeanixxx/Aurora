@@ -39,6 +39,8 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 **Arranque y pantalla principal**
 - `AuroraApp.kt`: lo que existe antes de cualquier pantalla. `MainActivity.kt`: el WebView, los permisos, el teclado y «regresar».
 - `Puente.kt`: lo que la interfaz puede pedir. `Interfaz.kt`: la agenda y los cambios en JSON (lógica pura, con prueba).
+- `Gasto.kt` (0.35, sin Android): cuándo preguntarle al hub cuánto se puede gastar hoy, y qué respuesta sirve. Lo pide `Hoy.kt`.
+- `Paso.kt` (0.35, sin Android: a quién y a qué número, con la lada de México) y `PasoTelefono.kt` (abre el chat, llama o navega): el botón listo de un pendiente.
 - `Charla.kt` (oír, mandar al hub y hablar), `Hoy.kt` (lo de Hoy y lo que sabe de usted), `Conexiones.kt` (hub, avisos, voz, palabra, coche y ajustes).
 - `AuroraViews.kt`: **`AuroraOrb`, la esfera de Aurora en modo coche** (su dibujo no se cambia); la interfaz tiene el mismo dibujo en `base.js`.
 - `Greeting.kt` (saludo según la hora).
@@ -80,6 +82,8 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   elige distribuidor y el texto del panel). `docs/timbre.md`.
 - `ShizukuPuente.kt` (0.31): ajustes del teléfono con Shizuku (estado, permiso, correr); `AjustesTelefono.kt`, sin
   Android, es la lista cerrada de comandos y el texto del panel. `docs/shizuku.md`.
+- 0.35, desbloquear con sus audífonos (`docs/pin.md`): `Desbloqueo.kt` envuelve las órdenes que necesitan la pantalla; `PinDecide.kt` (cuándo) y
+  `PinGuardian.kt` (que siempre se vuelva a bloquear), sin Android; `PinGuardado.kt` (el PIN cifrado) y `PinHoja.kt` (donde se escribe).
 - `NotificationFilter.kt`, `NotificationText.kt`, `ReadApps.kt`, `AppFilter.kt`: qué avisos se leen y cómo.
 - `Notifier.kt`, `NotificationReply.kt`, `ReminderActionReceiver.kt`, `PhoneAlarms.kt`, `AlarmPlan.kt`, `SoonNotice.kt`, `LiveUpdate.kt`: avisos y alarmas.
 - `PhoneActions.kt` (llamar, mapas, abrir apps), `ContactMatch.kt` (a quién llamar), `ReplyExecutor.kt` (responder un chat ya confirmado) y

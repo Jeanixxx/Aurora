@@ -15,6 +15,7 @@ Como el índice de un libro: primero lo que es verdad hoy, después lo que expli
 | `timbre.md` | el timbre de ntfy: que las órdenes lleguen aunque Android duerma a Aurora (0.31) |
 | `modelo-local.md` | Aurora sin Claude: reglas y el modelo local de llama.cpp (0.32) |
 | `shizuku.md` | cambiar ajustes del teléfono con Shizuku: qué puede y cómo se enciende (0.32) |
+| `pin.md` | desbloquear con sus audífonos, hacer lo pedido y volver a bloquear: qué hace, riesgos y cómo probarlo (app 0.35) |
 | `mcp.md` | Aurora como servidor MCP (para otra IA tuya) y como cliente de servidores MCP (0.31) |
 | `apps-conectadas.md` | contrato de las apps de Jean como herramientas al estilo MCP (Filament Studio, desde 0.29; JeanLauncher, desde 0.32.2) |
 | `reviews/2026-12-14-adversarial/eureka-contrato.md` | contrato entre Eureka y Aurora (captura de ideas y conversación) |

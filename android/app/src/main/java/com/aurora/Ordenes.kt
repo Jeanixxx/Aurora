@@ -53,7 +53,35 @@ object Ordenes {
         HubClient.post("/results", JSONObject().put("id", id).put("ok", ok).put("detail", detail).toString())
     }
 
+    /** 0.35: lo que tarda en comprobarse va en su propio hilo: mientras, las demás órdenes siguen llegando. */
     private fun execute(ctx: Context, c: JSONObject) {
+        if (c.optString("type") !in LENTAS) return cumple(ctx, c)
+        Thread {
+            try { cumple(ctx, c) } catch (e: Exception) { report(c.optString("id"), false, "la orden llegó incompleta: ${e.message}") }
+        }.start()
+    }
+
+    private val LENTAS = setOf("music", "media")
+
+    private fun cumple(ctx: Context, c: JSONObject) {
+        // 0.35: las que necesitan la pantalla pueden desbloquear con sus audífonos y vuelven a bloquear; las demás pasan de largo
+        val result = Desbloqueo.con(ctx, c.optString("type")) { hacer(ctx, c) ?: CALLADA }
+        if (result === CALLADA) return
+        report(c.getString("id"), result.first, result.second)
+        if (result.first) Gasto.hecha(c.optString("type"), c.optString("app"))   // lo anotado en Ábaco cambia cuánto se puede gastar hoy
+    }
+
+    /** Convierte «avísame al terminar» en una respuesta, con tope. */
+    private fun espera(pide: ((Pair<Boolean, String>) -> Unit) -> Unit): Pair<Boolean, String> {
+        val t = java.util.concurrent.CompletableFuture<Pair<Boolean, String>>()
+        pide { t.complete(it) }
+        return try { t.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { false to "el reproductor no contestó" }
+    }
+
+    private val CALLADA = true to ""   // la orden no espera acuse
+
+    /** Hace la orden: (ok, detalle), o null si no espera acuse. */
+    private fun hacer(ctx: Context, c: JSONObject): Pair<Boolean, String>? {
         val result: Pair<Boolean, String> = when (c.optString("type")) {
             "reply" -> ReplyExecutor.reply(ctx, c.getString("chat"), c.getString("text"), c.optString("app"))
             // 0.35: qué chats se pueden contestar ahora mismo, para que el hub proponga el nombre exacto
@@ -61,10 +89,10 @@ object Ordenes {
             "event" -> CalendarWriter.add(ctx, c.getString("title"), c.getString("start"), c.getString("end"))
             "navigate" -> PhoneActions.navigate(ctx, c.getString("destination"))
             "call" -> PhoneActions.call(ctx, c.getString("contact"))
-            // 0.35: tardan (hasta 15 s, mientras se comprueba que suene): van en su propio hilo y mandan su acuse al terminar
-            "music" -> { val id = c.getString("id"); MusicaTelefono.pon(ctx, c.getString("query"), c.optString("app", "spotify")) { (ok, d) -> report(id, ok, d) }; return }
+            // 0.35: tardan (hasta 15 s, mientras se comprueba que suene); se espera aquí para que el teléfono no se vuelva a bloquear a medias
+            "music" -> espera { MusicaTelefono.pon(ctx, c.getString("query"), c.optString("app", "spotify"), it) }
             "open_app" -> PhoneActions.openApp(ctx, c.getString("name"))
-            "media" -> { val id = c.getString("id"); MusicaTelefono.boton(ctx, c.getString("action")) { (ok, d) -> report(id, ok, d) }; return }
+            "media" -> espera { MusicaTelefono.boton(ctx, c.getString("action"), it) }
             // 0.31: un ajuste del teléfono con Shizuku (lista cerrada en AjustesTelefono; lo que corta la red ya se preguntó)
             "ajuste" -> ShizukuPuente.aplicar(ctx, c.getString("ajuste"), c.optString("valor"))
             // «apaga el modo coche»; si no estaba encendido no hay servicio que detener (y arrancarlo desde aquí fallaría)
@@ -91,11 +119,11 @@ object Ordenes {
                     AuroraVoice.init(ctx)
                     AuroraVoice.say(text)
                 }
-                return   // un recordatorio no espera acuse
+                return null   // un recordatorio no espera acuse
             }
             // hub más nuevo que la app: se dice en vez de callar, para que el hub no espere en vano
             else -> false to "esta versión de Aurora no sabe hacer «${c.optString("type")}»; actualiza la app"
         }
-        report(c.getString("id"), result.first, result.second)
+        return result
     }
 }
