@@ -196,8 +196,6 @@ class ReplyGate:
         # repetir el número de la pregunta («sí, 500») confirma; uno distinto la corrige
         if verb in _LENIENT and (words[0] in _YES - _ACTIONS or words[0] in own) \
                 and not any(w in _BUT for w in words) and numeros(answer) <= numeros(question):
-            if words[0] == "claro" and not {"sí", "si"} & set(words) and any(w in _CARINO for w in words):
-                return "duda"   # «claro amor» suele ser para quien está al lado: se vuelve a preguntar
             sueltas = _YES | own | _FILLER | _SOFT | _CARINO
             conocidas: set[str] = set()
             if words[0] not in _ABRE_FRASES:   # «va la vida», «sale el camión»: ahí ni los artículos cuentan

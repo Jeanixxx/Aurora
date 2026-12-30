@@ -432,7 +432,7 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         outbox.push({"type": "speak", "text": msg})
         if lock.acquire(blocking=False):   # para que «anótalo» se entienda; si está ocupada, no se espera
             try:
-                agent.remember_turn(remembered, msg)
+                agent.remember_turn(remembered, msg, ajeno=True)   # 0.34: cita el aviso
                 preguntado[0] = (msg, "")
             finally:
                 lock.release()

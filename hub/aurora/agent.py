@@ -31,6 +31,20 @@ def _log_usage(r, seconds: float) -> None:
                                             getattr(r, "stop_reason", "?"))
 
 
+def _llamadas(mensajes: list[dict]) -> list[tuple[str, dict]]:
+    """Las herramientas que se usaron en estos mensajes con lo que se les pidió, en orden."""
+    return [(b["name"], b.get("input") or {}) for m in mensajes if m["role"] == "assistant" and isinstance(m["content"], list)
+            for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+
+
+def _de_terceros(llamadas: list[tuple[str, dict]]) -> bool:
+    """0.34: ¿alguna trajo texto de terceros? El catálogo de las apps de Jean y lo que solo se anota en ellas (DIRECTAS) no cuenta."""
+    from .app_links import DIRECTAS
+    from .guard import es_de_fuera
+    propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and (a.get("app"), a.get("herramienta")) in DIRECTAS)
+    return any(es_de_fuera(n) and not propia(n, a) for n, a in llamadas)
+
+
 def _plain(content) -> list[dict]:
     """Bloques de un turno en forma simple y reenviable: texto y herramientas propias (sin bloques internos del servidor)."""
     out = []
@@ -59,6 +73,7 @@ class Agent:
         self._outside = False    # el turno trae texto de fuera desde el principio (lo que había en la pantalla)
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
         self._respaldo = respaldo   # 0.32: reglas y modelo local cuando Claude no contesta (reglas.py)
+        self._ajenos: list[bool] = []   # 0.34: por cada turno guardado, si trajo texto de terceros (ver hay_texto_ajeno)
         self._turns: list[list[dict]] = self._restore()  # cada turno: pregunta, herramientas que de verdad usó y respuesta
         self._client, self._tools, self._cfg, self._max = client, {t.name: t for t in tools}, config, max_steps
         self._schemas = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
@@ -71,23 +86,26 @@ class Agent:
         try:
             saved = json.loads(self._history.setting("conversation") or "{}")
             fresh = self._now() - datetime.fromisoformat(saved["at"]) < FORGET_AFTER
-            return saved["turns"][-KEEP_TURNS:] if fresh else []
+            turns = saved["turns"][-KEEP_TURNS:] if fresh else []
+            marcas = saved.get("ajenos") or []   # una conversación guardada por un hub anterior no las trae: se deducen
+            self._ajenos = list(map(bool, marcas[-len(turns):])) if turns and len(marcas) == len(saved["turns"]) else [
+                _de_terceros(_llamadas(t)) for t in turns]
+            return turns
         except (ValueError, KeyError, TypeError):
             return []
 
     def _save(self) -> None:
         if self._history is not None:
-            self._history.set_setting("conversation", json.dumps({"at": self._now().isoformat(), "turns": self._turns}, ensure_ascii=False))
+            self._history.set_setting("conversation", json.dumps({"at": self._now().isoformat(), "turns": self._turns, "ajenos": self._ajenos},
+                                                                   ensure_ascii=False))
 
     def used_tools(self) -> list[str]:
         """Las herramientas que se usaron en la última respuesta, en orden."""
-        return [b["name"] for m in self._trace if m["role"] == "assistant" and isinstance(m["content"], list)
-                for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+        return [n for n, _ in self.calls()]
 
     def calls(self) -> list[tuple[str, dict]]:
         """Las herramientas de la última respuesta con lo que se les pidió, en orden."""
-        return [(b["name"], b.get("input") or {}) for m in self._trace if m["role"] == "assistant" and isinstance(m["content"], list)
-                for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+        return _llamadas(self._trace)
 
     def read_outside(self) -> bool:
         """En esta respuesta ya entró texto de terceros (correo, Notion, internet, avisos…): ver guard.py."""
@@ -96,14 +114,19 @@ class Agent:
 
     def leyo_terceros(self) -> bool:
         """0.32.1: como [read_outside], sin contar el catálogo de las apps de Jean ni lo que solo se anota en ellas (app_links.DIRECTAS)."""
-        from .app_links import DIRECTAS
-        from .guard import es_de_fuera
-        propia = lambda n, a: n == "apps_conectadas" or (n == "usar_app" and (a.get("app"), a.get("herramienta")) in DIRECTAS)
-        return self._web_used or self._outside or any(es_de_fuera(n) and not propia(n, a) for n, a in self.calls())
+        return self._web_used or self._outside or _de_terceros(self.calls())
+
+    def hay_texto_ajeno(self) -> bool:
+        """0.34: ¿sigue en la conversación algún texto de terceros, de este turno o de los que aún se recuerdan (también tras
+        reiniciar el hub)? Es más amplio que [leyo_terceros]: lo usa lo que se queda para siempre (la memoria)."""
+        return self.leyo_terceros() or any(self._ajenos)
 
     def forget(self) -> None:
         """Olvida la conversación que lleva en la cabeza (la guardada la borra el almacén)."""
         self._turns.clear()
+        self._ajenos.clear()
+        self._web_used = self._outside = False
+        self._trace = []
 
     def brief(self) -> str:
         return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
@@ -155,6 +178,7 @@ class Agent:
                     return alt
             if kind == "BadRequestError" and self._turns:   # si lo que rechaza es el historial, no debe fallar para siempre
                 self._turns.clear()
+                self._ajenos.clear()
                 self._save()
             sorry = f"Tuve un problema al consultar a Claude ({kind})."
             if kind in _ACCOUNT_ERRORS or "credit balance" in str(e):
@@ -171,14 +195,16 @@ class Agent:
         self._remember([{"role": "user", "content": remembered_as or utterance}, *self._trace, {"role": "assistant", "content": reply}])
         return reply
 
-    def remember_turn(self, user: str, reply: str) -> None:
-        """Anota un intercambio que no pasó por el modelo (p. ej. «sí» → «Enviado.») para que no se contradiga después."""
+    def remember_turn(self, user: str, reply: str, ajeno: bool = False) -> None:
+        """Anota un intercambio que no pasó por el modelo (p. ej. «sí» → «Enviado.») para que no se contradiga después.
+        [ajeno]: lo dicho cita texto de terceros (la oferta por un aviso)."""
         said = f"{user}\n{PROGRAM_NOTE}" if user.strip() else PROGRAM_NOTE
-        self._remember([{"role": "user", "content": said}, {"role": "assistant", "content": reply.strip() or "Listo."}])
+        self._remember([{"role": "user", "content": said}, {"role": "assistant", "content": reply.strip() or "Listo."}], ajeno)
 
-    def _remember(self, turn: list[dict]) -> None:
+    def _remember(self, turn: list[dict], ajeno: bool | None = None) -> None:
         self._turns.append(turn)
-        del self._turns[:-KEEP_TURNS]
+        self._ajenos.append(self.leyo_terceros() if ajeno is None else ajeno)
+        del self._turns[:-KEEP_TURNS], self._ajenos[:-KEEP_TURNS]
         self._save()
 
     def _known(self) -> str:
