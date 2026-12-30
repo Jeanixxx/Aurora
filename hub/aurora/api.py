@@ -51,7 +51,7 @@ MAX_ID = 2**62   # más grande no cabe en la base
 READ_ONLY = frozenset({"gmail_search", "gmail_read", "drive_search", "drive_read", "gcal_list", "que_hice", "notion_search",
                        "notion_read", "consultar_agenda", "consultar_abaco", "list_reminders", "read_notifications", "list_tasks",
                        "read_notes", "what_i_know", "archivo_notificaciones", "duet_buzon", "duet_esperan_si", "duet_resultados", "duet_nuevos",
-                       "compras_sugerencias"})
+                       "compras_sugerencias", "dinero"})
 # 0.28: redes de las que el hub acepta pedidos: la casa (privadas), el propio equipo y Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48)
 TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
@@ -307,7 +307,7 @@ class Gate:
 
 SLOW = 3.0
 MCP_PATH = "/mcp"
-PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/eureka/sort", "/connectors"}
+PATIENT = {"/commands", "/utterance", "/utterance/stream", "/briefing", "/eureka/propose", "/eureka/sort", "/connectors", "/finanzas"}
 
 
 @contextmanager
@@ -322,7 +322,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None, respaldos=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, respaldos=None, dinero=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -914,6 +914,25 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
             return reply
 
     api.state.brief = run_brief
+
+    def avisa(text: str, remembered: str) -> bool:
+        """0.34: Aurora dice algo por su cuenta y lo deja en la conversación para entender la respuesta. False: hay una pregunta
+        esperando su «sí» (o el hub sigue ocupado) y hablar encima la confundiría."""
+        if not lock.acquire(timeout=busy_wait):
+            return False
+        with _held(lock):
+            if gate.pending() is not None:
+                return False
+            outbox.push({"type": "speak", "text": text})
+            agent.remember_turn(remembered, text)
+            return True
+
+    api.state.avisa = avisa
+
+    @api.get("/finanzas")
+    def finanzas():
+        """0.34: cuánto se puede gastar hoy, {today, until, line}, o {} si no hay un número cierto. Sin el candado del hub: puede esperar al teléfono."""
+        return dinero.finanzas() if dinero is not None else {}
 
     @api.post("/briefing")
     def briefing():

@@ -50,14 +50,18 @@ class Outbox:
         self.last_id: str | None = None
         self.last_reply_id: str | None = None
         self._prisa = 0.0     # 0.34: cuándo pidió algo más el usuario mientras se esperaba un acuse (ver [espera])
+        self.oyentes: list = []   # 0.34: se llaman con (id, orden, None) al salir y (id, orden, (ok, detalle)) al volver (dinero.py)
+        self._cmds: dict[str, dict] = {}
         self.on_push = None   # 0.31: se llama con el id de cada orden nueva (el timbre de ntfy, ver timbre.py)
 
     def push(self, cmd: dict, on_delivered=None) -> str:
         cid = uuid.uuid4().hex
+        self._cmds[cid] = cmd
+        self._cuenta(cid, None)   # antes de entrar a la fila: el teléfono puede contestar en el instante en que la vea
         with self._lock:
             now = self._clock()
             for old in [c for c, t in self._born.items() if now - t > self.KEEP]:
-                self._born.pop(old); self._events.pop(old, None); self._results.pop(old, None); self._inflight.pop(old, None)
+                self._born.pop(old); self._events.pop(old, None); self._results.pop(old, None); self._inflight.pop(old, None); self._cmds.pop(old, None)
             self._born[cid] = now
             self._events[cid] = threading.Event()
             self._q.append(({**cmd, "id": cid}, self._clock()))
@@ -73,6 +77,14 @@ class Outbox:
             except Exception:
                 logging.exception("no pude avisar de la orden nueva")
         return cid
+
+    def _cuenta(self, cid: str, res: tuple[bool, str] | None) -> None:
+        cmd = self._cmds.get(cid)
+        for oye in self.oyentes if cmd is not None else ():
+            try:
+                oye(cid, cmd, res)
+            except Exception:
+                logging.exception("falló quien oye la cola de órdenes")
 
     def pendiente(self, cid: str) -> bool:
         """0.31: ¿la orden sigue en la fila, sin que el teléfono la haya recogido?"""
@@ -134,6 +146,7 @@ class Outbox:
             if ev is None:
                 return False
             self._results[cid] = (ok, detail)
+        self._cuenta(cid, (ok, detail))   # antes de soltar a quien espera: lo que conteste ya no debe usar datos viejos
         ev.set()
         return True
 

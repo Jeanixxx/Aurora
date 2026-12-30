@@ -23,6 +23,7 @@ from .phone_calendar import PhoneCalendar
 from .backup import backup_before_upgrade, backup_if_due
 from .config import Config
 from .daily import DailySummary, daily_tools
+from .dinero import Dinero, dinero_tools
 from .prompts import MORNING_PROMPT
 from .env import load_env
 from .google import GoogleConnector
@@ -79,6 +80,7 @@ def build_app(db_path: str = "aurora.db"):
     api: dict = {}   # el resumen necesita el candado que vive en la API
     daily = DailySummary(store, lambda: api["app"].state.brief(MORNING_PROMPT),
                          lambda text: outbox.push({"type": "speak", "text": text}))
+    dinero = Dinero(outbox, store)   # 0.34: cuánto puede gastar, si le alcanza y los avisos de dinero
     held: dict = {}
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
@@ -88,7 +90,7 @@ def build_app(db_path: str = "aurora.db"):
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
              + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
              + enlaces.tools()
-             + notion.tools() + google.tools() + google.edit_tools(gate))
+             + dinero_tools(dinero) + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
     tools += tunnel.tools()
     # 0.31: servidores MCP que Jean conecte en hub/mcp.json (docs/mcp.md); lo que no cambia nada corre, lo demás pregunta
@@ -129,6 +131,10 @@ def build_app(db_path: str = "aurora.db"):
                     daily.tick()
             except Exception:
                 logging.exception("fallo al armar el resumen diario")
+            try:
+                dinero.tick()
+            except Exception:
+                logging.exception("fallo al revisar el dinero")
             time.sleep(30)
 
     threading.Thread(target=loop, daemon=True).start()
@@ -144,11 +150,12 @@ def build_app(db_path: str = "aurora.db"):
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos,
+                      private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos, dinero=dinero,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),
                             "mcp": mcp is not None, "modelo_local": bool(local_url)})  # obligatorio: el hub escucha en la red local
+    dinero.avisa = api["app"].state.avisa
     return api["app"]
 
 
