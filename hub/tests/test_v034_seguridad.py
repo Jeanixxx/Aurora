@@ -1,5 +1,11 @@
 """0.34, seguridad: un «sí» de verdad, texto ajeno en la conversación, códigos de verificación, «olvida todo» y empaquetado."""
+import os
+import shutil
+import subprocess
+import sys
+import tomllib
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -293,3 +299,86 @@ def test_olvidar_un_solo_dato_sigue_igual(tmp_path):
     _, store, gate, _ = lleno(tmp_path)
     olvida = {t.name: t.fn for t in memory_tools(store, gate, lambda: "")}["forget"]
     assert olvida(text="secretodato") == "Olvidé eso." and gate.pending() is None and store.habits() != []
+
+
+# ---------------------------------------------------------------- 5. instalar y actualizar
+
+HUB = Path(__file__).resolve().parent.parent
+PWSH = os.environ.get("AURORA_PWSH") or shutil.which("pwsh")   # GitHub lo trae; aquí se corre el script de verdad, con git y un pip falso
+
+
+def test_el_paquete_se_arma_aunque_exista_la_carpeta_de_respaldos(tmp_path):
+    assert tomllib.loads((HUB / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["packages"] == ["aurora"]
+    pytest.importorskip("setuptools")
+    copia = tmp_path / "hub"
+    shutil.copytree(HUB, copia, ignore=shutil.ignore_patterns(".venv", "*.egg-info", "__pycache__", "*.db*", "llama", "modelos"))
+    (copia / "respaldos").mkdir(exist_ok=True)
+    r = subprocess.run([sys.executable, "-c", "from setuptools import build_meta as b; print(b.prepare_metadata_for_build_wheel('.'))"], cwd=copia,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert (copia / r.stdout.split()[-1] / "top_level.txt").read_text().split() == ["aurora"]
+
+
+def _git(d, *a):
+    return subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *a], cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def pc(tmp_path):
+    """Una PC de mentira: su clon en la versión vieja, una nueva en origin y un python que solo apunta lo que le piden a pip."""
+    if not PWSH:
+        pytest.skip("no hay PowerShell")
+    origen, casa = tmp_path / "origen", tmp_path / "casa"
+    (origen / "hub").mkdir(parents=True)
+    shutil.copy(HUB.parent / "actualizar.ps1", origen)
+    (origen / ".gitignore").write_text(".venv/\n")
+    (origen / "hub" / "pyproject.toml").write_text("x")
+    (origen / "hub" / "requirements.lock").write_text("viejo==1\n")
+    _git(origen, "init", "-q", "-b", "main"); _git(origen, "add", "-A"); _git(origen, "commit", "-qm", "vieja")
+    _git(tmp_path, "clone", "-q", str(origen), str(casa))
+    (origen / "hub" / "requirements.lock").write_text("nuevo==2\n")
+    _git(origen, "commit", "-qam", "nueva")
+    py = casa / "hub" / ".venv" / "Scripts" / "python.exe"
+    py.parent.mkdir(parents=True)
+    # falla según FALLA: «lock» al instalar las librerías nuevas, «hub» al instalar el propio hub, vacío = nunca
+    py.write_text("""#!/bin/sh
+echo "$@ :: $(cat hub/requirements.lock)" >> pip.txt
+case "$FALLA:$*" in lock:*requirements.lock) grep -q nuevo hub/requirements.lock && exit 1;; hub:*--no-deps*) grep -q nuevo hub/requirements.lock && exit 1;; esac
+exit 0
+""")
+    py.chmod(0o755)
+
+    def corre(falla=""):
+        # lo que solo existe en Windows se cambia por un apunte: así se ve si llegó a cerrar o arrancar el hub
+        prep = ("function Get-CimInstance { Add-Content toco.txt 'cierra' }; function Get-ScheduledTask { }; function Start-Process { Add-Content toco.txt 'arranca' }; "
+                "function Start-Sleep { }; function Invoke-WebRequest { }; & ./actualizar.ps1 -SinTelefono")
+        r = subprocess.run([PWSH, "-NoProfile", "-Command", prep], cwd=casa, capture_output=True, text=True,
+                           env={**os.environ, "FALLA": falla, "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT": "1", "NO_COLOR": "1"})
+        toco = casa / "toco.txt"
+        hecho = toco.read_text().split() if toco.exists() else []
+        toco.unlink(missing_ok=True)
+        return r.returncode, " ".join((r.stdout + r.stderr).split()), hecho
+    corre.casa, corre.version = casa, lambda: _git(casa, "log", "-1", "--format=%s")
+    return corre
+
+
+def test_actualizar_instala_reinicia_y_no_repite_lo_ya_instalado(pc):
+    codigo, dicho, hecho = pc()
+    assert codigo == 0 and "Dependencias listas" in dicho and "arranca" in hecho and pc.version() == "nueva", dicho
+    antes = (pc.casa / "pip.txt").read_text()
+    assert pc()[0] == 0 and (pc.casa / "pip.txt").read_text() == antes
+
+
+@pytest.mark.parametrize("falla,que", [("lock", "las librerías"), ("hub", "el propio hub")])
+def test_si_pip_falla_no_toca_el_hub_y_regresa_a_la_version_anterior(pc, falla, que):
+    codigo, dicho, hecho = pc(falla)
+    assert codigo != 0 and f"No pude instalar {que}" in dicho and "versión anterior" in dicho and hecho == [], dicho
+    assert pc.version() == "vieja" and "viejo==1" in (pc.casa / "pip.txt").read_text().splitlines()[-1]   # y sus librerías de antes
+    codigo, dicho, hecho = pc()   # con internet otra vez, la siguiente vuelta sí queda
+    assert codigo == 0 and "arranca" in hecho and pc.version() == "nueva", dicho
+
+
+def test_sin_entorno_de_python_dice_que_falta_y_no_toca_nada(pc):
+    shutil.rmtree(pc.casa / "hub" / ".venv")
+    codigo, dicho, hecho = pc()
+    assert codigo != 0 and "PC nueva" in dicho and hecho == [] and pc.version() == "vieja", dicho
