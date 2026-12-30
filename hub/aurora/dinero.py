@@ -774,7 +774,9 @@ SIN_REMEDIO = {"no_instalada": "Ábaco no está instalada en el teléfono.", "fi
 class Dinero:
     """Pide la copia de Ábaco, la guarda un rato y la olvida en cuanto algo cambia allá (lo oye de la cola de órdenes)."""
 
-    def __init__(self, outbox, store=None, now: Callable[[], datetime] = datetime.now, clock=time.monotonic, wait: float = 8.0):
+    def __init__(self, outbox, store=None, now: Callable[[], datetime] = datetime.now, clock=time.monotonic, wait: float = 8.0,
+                 maneja: Callable[[], bool] = lambda: False):
+        self._maneja = maneja           # en el coche no se le habla de cobros: se le dice al bajar
         self._outbox, self._store, self._now, self._clock, self._wait = outbox, store, now, clock, wait
         self._lock = threading.Lock()   # solo para leer o cambiar la copia: nunca se queda tomado mientras se espera al teléfono
         self._snap: dict | None = None
@@ -897,7 +899,7 @@ class Dinero:
     def tick(self) -> bool:
         """Una vuelta del reloj del hub. Pide la copia a lo mucho en cuatro rondas al día y dice una cosa por ronda. True si avisó."""
         ahora = self._now()
-        if self._store is None or self.avisa is None or not puede_hablar(ahora, urgente=True) or self._clock() < self._espera:
+        if self._store is None or self.avisa is None or not puede_hablar(ahora, urgente=True) or self._clock() < self._espera or self._maneja():
             return False
         ronda = f"{ahora.date().isoformat()}:{max(h for h in RONDAS if h <= ahora.hour)}"
         if self._store.setting("dinero_ronda") == ronda and not (self._pronto and puede_hablar(ahora)):
