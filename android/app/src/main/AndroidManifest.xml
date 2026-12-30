@@ -42,6 +42,9 @@
         <!-- 0.31: Shizuku, para los ajustes del teléfono -->
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.spotify.music" />
+        <!-- 0.35: el botón listo de un pendiente abre el chat con el texto puesto -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.music" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
