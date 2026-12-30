@@ -40,7 +40,7 @@ todo el camino sería el riesgo más grande de todos. Si en la prueba Maps se ca
   Solo lo ven adb, otra app con permiso en Shizuku, o root.
 - Entre comprobar que la pantalla del PIN está al frente y escribirlo pasa un instante. Si justo ahí se abriera otra ventana, podría caer en ella.
 - La llave que cifra el PIN debe servir con el teléfono bloqueado. Quien ya controle el sistema (root) podría usarla.
-- Al bloquear, Android obedece el ajuste «El botón de encendido bloquea al instante». Si está apagado puede tardar, y Aurora se apagará la función.
+- Al bloquear, Android obedece el ajuste «El botón de encendido bloquea al instante». Si está apagado puede tardar; entonces Aurora avisa y apaga la función.
 
 ## Cómo probarlo la primera vez (con el teléfono en la mano, en casa)
 1. Asegúrate de recordar tu PIN y de que en Seguridad > Bloqueo de pantalla (engrane) esté encendido «El botón de encendido bloquea al instante».
