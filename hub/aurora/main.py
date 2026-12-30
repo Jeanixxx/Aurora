@@ -35,6 +35,7 @@ from .modelo_local import ModeloLocal
 from .reglas import Respaldo
 from .when import reloj
 from .notion import NotionConnector
+from .olvido import olvida_todo
 from .outbox import Outbox
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
@@ -60,7 +61,8 @@ def build_app(db_path: str = "aurora.db"):
     cfg, outbox = Config(), Outbox()
     gate = ReplyGate(lambda chat, text: outbox.push({"type": "reply", "chat": chat, "text": text}))
     # lo aprendido del usuario se respalda ANTES de que la versión nueva migre la base
-    backup_before_upgrade(db_path, Path(__file__).resolve().parent.parent / "respaldos", __version__)
+    respaldos = Path(__file__).resolve().parent.parent / "respaldos"
+    backup_before_upgrade(db_path, respaldos, __version__)
     store = Store(db_path)
     health = store.quick_check()
     if health != "ok":   # no se arregla sola: que quede escrito y a la vista, con los respaldos al lado
@@ -78,7 +80,7 @@ def build_app(db_path: str = "aurora.db"):
     heard = lambda: getattr(held.get("agent"), "heard", "")   # lo que dijo el usuario en este turno
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
     tools = (daily_tools(daily) + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard)
-             + memory_tools(store, gate) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho)
+             + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho)
              + app_link_tools(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho)
              + notion.tools() + google.tools() + google.edit_tools(gate))
     tunnel = Tunnel(notion, store, sched, os.environ.get("DUET_BUZON_ID", ""), os.environ.get("DUET_CANAL_ID", ""))
@@ -112,7 +114,7 @@ def build_app(db_path: str = "aurora.db"):
     def summaries():   # aparte: armarlo tarda y no debe retrasar los recordatorios
         while True:
             try:
-                backup_if_due(store, Path(__file__).resolve().parent.parent / "respaldos", datetime.now())
+                backup_if_due(store, respaldos, datetime.now())
             except Exception:
                 logging.exception("fallo al respaldar la base")
             try:
@@ -135,7 +137,7 @@ def build_app(db_path: str = "aurora.db"):
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
     api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
-                      private_only=solo_red, timbre=timbre, mcp=mcp,
+                      private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),
                       sorter=Sorter(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model), tunnel=tunnel,
                       info={"version": __version__, "model": cfg.model, "web": web, "tools": len(tools),

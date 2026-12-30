@@ -25,6 +25,7 @@ from .finance import money
 from .connectors import Connector
 from .inbox import Inbox, Notification
 from .insights import detect_insight
+from .olvido import copias, olvida_todo
 from .outbox import Outbox, partial
 from .reply_gate import ReplyGate, ofrece_anotar, say
 from . import compras, repetidos
@@ -315,7 +316,7 @@ def _held(lock: threading.Lock):
 def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, token: str | None = None,
                result_timeout: float = 12.0, connectors: list[Connector] = (), info: dict | None = None, store=None,
                busy_wait: float = 20.0, sched=None, proposer: Proposer | None = None, sorter: Sorter | None = None, now=datetime.now, tunnel=None,
-               private_only: bool = False, timbre=None, mcp=None) -> FastAPI:
+               private_only: bool = False, timbre=None, mcp=None, respaldos=None) -> FastAPI:
     throttle, started = AuthThrottle(), time.monotonic()
 
     def auth(request: Request, authorization: str | None = Header(default=None)):
@@ -611,8 +612,13 @@ def create_app(agent: Agent, inbox: Inbox, gate: ReplyGate, outbox: Outbox, toke
         @api.delete("/learned")
         def forget_all():
             with lock:   # que una petición en curso no vuelva a guardar lo que se está borrando
-                agent.forget()
-                return {"deleted": store.forget_everything()}
+                if gate.pending() is not None:   # una pregunta a medias («¿guardo en mi memoria…?») también se olvida
+                    gate.answer("no")
+                gate.olvida_aprobado()
+                offered.clear()
+                n, dicho = olvida_todo(store, inbox, agent, respaldos)
+                # 0.34: los respaldos no se borran solos; si hay, se dice cuántos y de cuándo («say»: lo que enseña la app)
+                return {"deleted": n, "say": dicho, "backups": copias(respaldos)[0]} if copias(respaldos)[0] else {"deleted": n}
 
     if sched is not None and store is not None:
         @api.get("/reminders/upcoming")

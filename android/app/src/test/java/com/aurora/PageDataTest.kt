@@ -19,6 +19,12 @@ class PageDataTest {
         assertEquals(listOf("/learned/facts/2", "/learned/habits/5"), PageData.learned(body).map { it.forget })
     }
 
+    @Test fun olvidarTodoDiceLoQueContestaElHub() {
+        assertEquals("Olvidé todo. En la PC quedan 3 copias.", PageData.dicho("""{"deleted":2,"say":" Olvidé todo. En la PC quedan 3 copias. ","backups":3}"""))
+        assertEquals(null, PageData.dicho("""{"deleted":2}"""))   // sin copias, o un hub anterior
+        assertEquals(null, PageData.dicho("no es json"))
+    }
+
     @Test fun oddShapesAreSkippedNotFatal() {
         assertEquals(emptyList<PageItem>(), PageData.tasks("no es json"))
         assertEquals(emptyList<PageItem>(), PageData.reminders("""{"items":[{"id":1},"x",7]}"""))

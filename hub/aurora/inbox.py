@@ -108,6 +108,15 @@ class Inbox:
                 self._store.forget_archive_app(app)   # pediste no leerla: tampoco se queda en el archivo
         return len(keys)
 
+    def forget_all(self) -> int:
+        """«Olvida todo» (0.34): ningún aviso, ni en la cabeza ni guardado. Lo que siga en la barra vuelve a llegar con la próxima vuelta."""
+        with self._lock:
+            n = len(self._items)
+            if self._items and self._store is not None:
+                self._store.delete_notifications(list(self._items))
+            self._items.clear()
+            return n
+
     def mark_seen(self, key: str) -> bool:
         with self._lock:
             n = self._items.get(key)

@@ -8,6 +8,7 @@ from . import compras
 from .calendar import Calendar
 from .inbox import Inbox
 from .learning import check_fact
+from .olvido import es_todo
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 from .similar import parecidos, suena_a_tarea
@@ -499,7 +500,8 @@ def task_tools(store, now: Callable[[], datetime] = datetime.now, gate: ReplyGat
     return tools
 
 
-def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
+def memory_tools(store, gate: ReplyGate | None = None, olvida_todo: Callable[[], str] | None = None) -> list[Tool]:
+    """olvida_todo (0.34): borra todo lo aprendido, la conversación y los avisos, y devuelve lo que se dice (ver olvido.py)."""
     def remember(text: str) -> str:
         why = check_fact(text)
         if why:
@@ -508,6 +510,11 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
         return "Guardé eso."
 
     def forget(text: str) -> str:
+        if es_todo(text) and olvida_todo is not None and gate is not None:
+            q = gate.propose("¿Olvido todo lo que sé de usted, la conversación y los avisos guardados? No se puede deshacer; sus pendientes, "
+                             "recordatorios y notas se quedan.", olvida_todo, ok=lambda dicho: dicho, fail="No pude olvidarlo", verb="undo",
+                             local=True, screen="learned")
+            return f"NO olvidado todavía. Pregúntale al usuario exactamente: {q}"
         if len(text.strip()) < 3:
             return "Eso es demasiado corto y borraría de más. Pregúntale al usuario qué quiere que olvides."
         n = store.forget_memory(text) + store.forget_habit_fragment(text)
@@ -585,7 +592,7 @@ def memory_tools(store, gate: ReplyGate | None = None) -> list[Tool]:
         Tool("read_notes", "Lee las notas del usuario, con su fecha; es su bitácora de trabajo y vida. Usa buscar para encontrar a qué se refiere algo.",
              {"type": "object", "properties": {"buscar": {"type": "string"}}}, read_notes),
         Tool("remember", "Guarda un dato estable del usuario (una frase corta).", obj(text=1), remember),
-        Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto.", obj(text=1), forget),
+        Tool("forget", "Olvida los datos y hábitos guardados que contengan este texto. text=todo si pide olvidar todo (pide su sí).", obj(text=1), forget),
         Tool("what_i_know", "Dice qué sabes del usuario (datos guardados y hábitos aprendidos). Úsala si pregunta qué sabes de él.", {"type": "object", "properties": {}}, what_i_know),
         Tool("avisos_proactivos", "Enciende o apaga las ofertas que haces por las notificaciones (cargos del banco, entregas, rendimiento, trabajo). "
              "Úsala solo si el usuario pide que dejes de (o vuelvas a) ofrecer cosas por sus notificaciones.",

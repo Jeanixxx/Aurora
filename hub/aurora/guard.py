@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Callable
 
 from .learning import check_fact
+from .olvido import es_todo
 from .reply_gate import ReplyGate
 from .tools import Tool
 
@@ -42,8 +43,9 @@ def guard(tools: list[Tool], agent: Callable[[], object], gate: ReplyGate) -> li
     def wrap(t: Tool) -> Callable[..., str]:
         def run(**kwargs):
             memoria = t.name in MEMORIA
-            if not (agent().hay_texto_ajeno() if memoria else agent().read_outside()) or (memoria and check_fact(kwargs.get("text", ""))):
-                return t.fn(**kwargs)   # lo que ni se puede guardar no se pregunta: la herramienta dice por qué
+            if not (agent().hay_texto_ajeno() if memoria else agent().read_outside()) or (memoria and check_fact(kwargs.get("text", ""))) \
+                    or (t.name == "forget" and es_todo(kwargs.get("text", ""))):
+                return t.fn(**kwargs)   # lo que ni se puede guardar no se pregunta (la herramienta dice por qué); «olvida todo» ya pregunta
             done: list[str] = []
             q = gate.propose(preguntas[t.name](kwargs), lambda: done.append(str(t.fn(**kwargs))) or "",
                              ok=lambda _: done[0] if done else "Hecho.", fail="No pude hacerlo", verb="note" if memoria else "", local=True,
