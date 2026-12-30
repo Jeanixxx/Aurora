@@ -31,7 +31,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `index.html` (las capas, sin lógica), `app.css` (colores de noche y de día, tamaños, movimiento), `literata.woff2` (la letra; licencia al lado).
 - `datos.js` (`D`: lo que se dibuja, y el reloj), `puente.js` (`N`: leer, cambiar y deshacer en el teléfono; `C`: cómo se escribe cada cambio),
   `base.js` (íconos, fechas, vibración, animaciones, ventanas y muelle), `ventanas.js` (cada ventana), `calendario.js` (Día, Semana y Mes),
-  `aurora.js` (la entrada, hablar, agregar escribiendo y «ordenar el día»), `hojas.js` (lo que sube desde abajo), `gestos.js` (dedo, botones `A`,
+  `aurora.js` (la entrada, hablar y agregar escribiendo), `ordenar.js` (ordenar el día y el «mazo»: una cosa a la vez), `limpiar.js` (limpiar notas), `hojas.js` (lo que sube desde abajo), `gestos.js` (dedo, botones `A`,
   avisos del teléfono `FROM` y regresar).
 - Todo cambio pasa por `N.cambiar` y se dibuja con lo que contesta `AgendaStore`: la pantalla no guarda nada por su cuenta.
 - `#p-agenda` y `.page` llevan su ancho escrito: con un WebView viejo (113), sin él las ventanas se enciman.

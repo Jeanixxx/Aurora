@@ -65,6 +65,18 @@ jobs:
       - run: pip install -q playwright   # usa el Chrome que ya trae la máquina
       - name: Tocar cada botón
         run: python3 android/pruebas-interfaz/acciones.py
+      - name: Ordenar el día con el dedo
+        if: always()
+        run: python3 android/pruebas-interfaz/ordenar.py
+      - name: Limpiar las notas
+        if: always()
+        run: python3 android/pruebas-interfaz/limpiar.py
+      - name: Lo que Aurora deja listo
+        if: always()
+        run: python3 android/pruebas-interfaz/proactiva.py
+      - name: Todas las ventanas dicen lo mismo
+        if: always()
+        run: python3 android/pruebas-interfaz/ventanas.py
       - name: Retratar cada ventana
         if: always()
         run: python3 android/pruebas-interfaz/capturas.py capturas-out
