@@ -280,6 +280,9 @@ class Foto:
         for de in ("suscripcion", "deuda", "tarjeta", "meses"):
             otros, nuevos = list(out), []
             for tipo, nombre, monto, dia, (paso, ancla), debe in self._series:
+                # 0.35: una suscripción con fecha de hace meses es una fecha vieja, no varios cobros juntos: cuenta una vez hoy
+                while tipo == de and debe is None and (sigue := self._sigue(dia, paso, ancla)) <= self.hoy:
+                    dia = sigue
                 while tipo == de and dia <= hasta and (debe is None or debe > 0):
                     m = monto if debe is None else min(monto, debe)
                     c = Cobro(max(dia, self.hoy), nombre, m, de)

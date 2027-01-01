@@ -23,6 +23,12 @@ def partial(detail: str) -> str | None:
     return note[:1].upper() + note[1:] + "." + (f" Es para {quien.group(1).strip()}." if quien else "")
 
 
+def sin_certeza(cmd: dict, ok: bool, detail: str) -> bool:
+    """0.35: la app recibió la orden pero no alcanzó a decir si la hizo («tardó demasiado y no sé si quedó anotado»). No es un «no»: darla
+    por fallida invita a repetirla, y un gasto repetido queda doble."""
+    return not ok and cmd.get("type") in ("app_run", "abaco_add", "abaco_undo") and "no sé si quedó" in (detail or "").lower()
+
+
 def sonando(detail: str) -> str:
     """0.34: lo que de verdad suena, según el teléfono («ok|sonando=Título — Artista»), o "" si no lo dijo."""
     m = re.search(r"\|sonando=(.+)$", detail or "")
@@ -184,4 +190,5 @@ class Outbox:
                 self._q = deque((c, t) for c, t in self._q if c["id"] != cid)
                 self._inflight.pop(cid, None)   # tampoco se reenvía: al usuario ya se le dijo que no se confirmó
             return None
-        return self._results.get(cid)
+        res = self._results.get(cid)
+        return None if res is not None and sin_certeza(self._cmds.get(cid, {}), *res) else res   # se dice igual que una orden sin acuse

@@ -1,5 +1,7 @@
 """Copia diaria de la base del hub (recordatorios, pendientes, memoria) en hub/respaldos. Se guardan las últimas 14."""
 import logging
+import os
+import shutil
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,9 +23,29 @@ def backup_if_due(store, folder, now: datetime, keep: int = 14) -> Path | None:
     partial = target.with_suffix(".tmp")
     store.copy_to(partial)
     partial.replace(target)   # nunca queda un respaldo a medias con el nombre bueno
+    _segunda_copia(target, keep)
+    _poda(folder, keep)
+    return target
+
+
+def _poda(folder: Path, keep: int) -> None:
     for extra in sorted(folder.glob("aurora-????-??-??.db"))[:-keep]:
         extra.unlink()
-    return target
+
+
+def _segunda_copia(hecho: Path, keep: int) -> None:
+    """0.35: el mismo respaldo en otra carpeta (AURORA_RESPALDO_COPIA: una USB, OneDrive…), por si falla el disco de la PC.
+    Si no está conectada, el respaldo de siempre ya quedó: se avisa en hub.log y mañana se intenta otra vez."""
+    otra = os.environ.get("AURORA_RESPALDO_COPIA", "").strip()
+    if not otra:
+        return
+    try:
+        partial = Path(otra) / f"{hecho.stem}.tmp"
+        shutil.copyfile(hecho, partial)
+        partial.replace(partial.with_suffix(".db"))
+        _poda(Path(otra), keep)
+    except OSError as e:
+        logging.warning("No pude dejar la segunda copia del respaldo en %s: %s", otra, e)
 
 
 def backup_before_upgrade(db_path, folder, version: str) -> Path | None:

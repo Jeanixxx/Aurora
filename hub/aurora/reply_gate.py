@@ -174,6 +174,16 @@ class ReplyGate:
         d = self._pending
         return "" if d is None else (d.text if d.run is not None else f"Para {d.destino or d.chat}: {d.text}. ¿La envío?")
 
+    def por_decir(self, reply: str) -> str:
+        """0.35: la pregunta pendiente si [reply] no la hace, o "" si ya la hace. La escribe el modelo, y un «sí» solo vale por lo que de verdad
+        se oyó: deben estar todas las palabras de lo que se va a hacer (el orden y los signos no importan)."""
+        d = self.pending()
+        if d is None:
+            return ""
+        que = d.text if d.run is not None else f"{d.destino or d.chat} {d.text}"
+        palabras = lambda t: set(re.findall(r"\w+", _llano(t)))
+        return "" if "?" in reply and palabras(que) <= palabras(reply) else self.reprompt()
+
     @staticmethod
     def _kind(answer: str, verb: str = "send", question: str = "") -> str:
         words = re.sub(r"[^\wáéíóúüñ]+", " ", answer.lower()).split()

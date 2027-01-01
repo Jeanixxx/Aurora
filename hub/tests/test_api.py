@@ -284,10 +284,10 @@ def test_dialer_only_is_reported_honestly_and_not_learned(tmp_path):
     assert store.habits() == []                            # una llamada sin hacer no enseña nada
 
 
-def test_briefing_that_proposes_something_keeps_the_phone_listening(tmp_path):
+def test_briefing_never_proposes_because_it_reads_third_party_text_unasked(tmp_path):
     client = FakeClient(tool("draft_reply", chat="Mamá", text="Ya voy"), text("¿Le contesto a mamá?"))
     c = make(tmp_path, client)
-    assert c.post("/briefing").json()["awaiting"] is True
+    assert c.post("/briefing").json()["awaiting"] is False   # 0.35: el resumen solo consulta
 
 
 def test_a_request_while_another_is_stuck_answers_busy_instead_of_queuing(tmp_path):

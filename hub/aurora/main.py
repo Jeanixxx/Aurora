@@ -95,7 +95,8 @@ def build_app(db_path: str = "aurora.db"):
     dicho = lambda: heard().split("\n\n(Nota del programa", 1)[0]   # 0.32.1: sin el texto de la pantalla, que es de terceros
     # 0.34: las apps de Jean (Ábaco incluido) y lo que Aurora hizo en ellas, para deshacerlo
     di = lambda frase: held["agent"].di(frase)   # «un momento», si algo tarda y se contesta en vivo
-    enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di, turno=lambda: held["agent"].paso()[0])
+    enlaces = Enlaces(outbox, gate, fuera=lambda: held["agent"].leyo_terceros(), oido=dicho, hechas=Hechas(store), di=di, turno=lambda: held["agent"].paso()[0],
+                       bloqueado=lambda: held["agent"].bloqueado)
     tools = (daily_tools(daily) + empujones.tools() + build_tools(sched, inbox, PhoneCalendar(outbox), gate, google.gcal_add if google.configured else None, heard=heard, chats=Chats(outbox))
              + memory_tools(store, gate, lambda: olvida_todo(store, inbox, held["agent"], respaldos)[1]) + context_tools(store) + task_tools(store, gate=gate, heard=heard) + phone_tools(outbox, gate, habits=habits, oido=dicho, enlaces=enlaces, di=di)
              + enlaces.tools()
@@ -170,7 +171,7 @@ def build_app(db_path: str = "aurora.db"):
     timbre = Timbre(store)   # 0.31: ntfy despierta al teléfono cuando una orden espera (la dirección la registra la app)
     # 0.28: el hub solo contesta a tu red y a Tailscale (AURORA_SOLO_RED=0 lo apaga, p. ej. detrás de otro proxy)
     solo_red = os.environ.get("AURORA_SOLO_RED", "1").strip() != "0"
-    api["app"] = create_app(agent, inbox, gate, outbox, token=token, connectors=[notion, google], store=store, sched=sched,
+    api["app"] = create_app(agent, inbox, gate, outbox, token=token, mcp_token=os.environ.get("AURORA_MCP_TOKEN", "").strip(), connectors=[notion, google], store=store, sched=sched,
                       private_only=solo_red, timbre=timbre, mcp=mcp, respaldos=respaldos, dinero=dinero,
                       hazlo=hazlo, coche=coche, bloqueos=bloqueos,
                       proposer=Proposer(anthropic.Anthropic(timeout=25.0, max_retries=0), cfg.model),

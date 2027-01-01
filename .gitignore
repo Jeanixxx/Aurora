@@ -3,6 +3,10 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 *.db
+# 0.35: el diario de la base trae lo más reciente (avisos, conversación), y estas copias también
+*.db-wal
+*.db-shm
+hub/respaldos/
 google_credentials.json
 google_token.json
 *.ppn

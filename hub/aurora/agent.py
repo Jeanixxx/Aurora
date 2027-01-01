@@ -96,6 +96,7 @@ class Agent:
         self._en_vivo: Callable[[str], None] | None = None   # 0.34: por dónde se habla en este turno, si se contesta en vivo
         self._only: frozenset[str] | None = None
         self._web_used = False   # la búsqueda de internet corrió en este turno (bloques del servidor, no del trace)
+        self.bloqueado = False   # 0.35: el teléfono estaba bloqueado al pedirlo: mover dinero pregunta (app_links.py)
         self._outside = False    # el turno trae texto de fuera desde el principio (lo que había en la pantalla)
         self._history = history   # dónde se guarda la conversación (con setting/set_setting); None = solo en memoria
         self._respaldo = respaldo   # 0.32: reglas y modelo local cuando Claude no contesta (reglas.py)
@@ -163,11 +164,12 @@ class Agent:
         self._web_used = self._outside = False
         self._trace = []
 
-    def brief(self) -> str:
-        return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)")
+    def brief(self, only: frozenset[str] | None = None) -> str:
+        return self.handle(BRIEF_PROMPT, voice=True, remembered_as="(resumen al empezar el trayecto)", only=only)
 
     def handle(self, utterance: str, voice: bool = False, remembered_as: str | None = None,
-               on_text: Callable[[str], None] | None = None, only: frozenset[str] | None = None, outside: bool = False) -> str:
+               on_text: Callable[[str], None] | None = None, only: frozenset[str] | None = None, outside: bool = False,
+               bloqueado: bool = False) -> str:
         """on_text recibe cada frase en cuanto está lista (para empezar a hablar sin esperar el final).
         only: las únicas herramientas permitidas en este turno (el código las impone, no el modelo)."""
         self.asked = False
@@ -175,6 +177,7 @@ class Agent:
         self.heard = utterance   # lo que pidió el usuario en este turno (para revisar horas de madrugada en el código)
         self._web_used = False
         self._outside = outside
+        self.bloqueado = bloqueado
         self._trace = []   # un mensaje en blanco no debe heredar las herramientas (ni la ventana) del turno anterior
         self._only = only
         if not utterance.strip():   # un mensaje vacío lo rechaza la API, y dejaría la conversación atorada

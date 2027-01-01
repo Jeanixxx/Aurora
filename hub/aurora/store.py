@@ -85,6 +85,7 @@ class Store:
             # (un apagón puede perder el último instante, nunca corromper la base). Se queda grabado en el archivo.
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA synchronous=NORMAL")
+            self._db.execute("PRAGMA journal_size_limit=1048576")   # 0.35: el diario vuelve a 1 MB en vez de quedarse del tamaño más grande
         except sqlite3.Error:
             logging.warning("La base no aceptó el modo WAL; sigue en el modo anterior", exc_info=True)
         self._db.execute(
