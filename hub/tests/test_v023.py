@@ -12,7 +12,7 @@ from aurora.outbox import Outbox
 from aurora.reply_gate import ReplyGate
 from aurora.scheduler import Scheduler
 from aurora.store import Store
-from aurora.tools import build_tools, context_tools, early_ok, task_tools
+from aurora.tools import build_tools, context_tools, task_tools
 from tests.test_agent import FakeClient
 
 NOW = datetime(2026, 12, 18, 12, 0)
@@ -63,15 +63,6 @@ def test_completing_a_repeating_reminder_moves_it_forward(tmp_path):
 
 
 # ------------------------------------------------------------------ madrugada
-
-def test_early_hours_need_the_user_to_say_so():
-    four = datetime(2026, 12, 19, 4, 0)
-    assert not early_ok(four, "recuérdame a las 4 ir por las placas", False)
-    assert early_ok(four, "a las 4 de la mañana", False)
-    assert early_ok(four, "a las 4 de la madrugada", False)
-    assert early_ok(four, "lo que sea", True)
-    assert early_ok(datetime(2026, 12, 19, 16, 0), "a las 4", False)
-
 
 def test_set_reminder_turns_an_unconfirmed_early_hour_into_the_afternoon(tmp_path):
     store, sched, _ = _sched(tmp_path)

@@ -38,10 +38,7 @@ class V027Test {
     }
 
     @Test fun purchasesAreNotChoresAnymore() {
-        val v = Agenda.taskView(state.items, today)
-        assertTrue((v.tops + v.late + v.today + v.next + v.noDate + v.done).none { it.isShopping })
         assertTrue(Agenda.column(state.items, Item.Status.TODO).none { it.isShopping })
-        assertEquals(1, v.counts[Agenda.Filter.ALL])
     }
 
     @Test fun linesReadLikeAPerson() {
@@ -109,21 +106,6 @@ class V027Test {
     }
 
     // ---- Hoy
-
-    @Test fun todayTilesComeFromTheSameAgenda() {
-        val t = TodayCards.tiles(state, today)
-        assertEquals(4, t.shopping)
-        assertEquals(listOf("jitomate", "tortilla", "garrafones"), t.shoppingNames)
-        assertEquals(1, t.tops); assertEquals(listOf("llamar al técnico"), t.topNames)
-    }
-
-    @Test fun todayHeaderGreetsAndCounts() {
-        assertEquals("Buenas tardes" to "Martes 22 de diciembre", TodayCards.header(15, today, 3, 8, online = true))   // el anillo dice 3/8
-        assertEquals("Martes 22 de diciembre · todo listo", TodayCards.header(9, today, 8, 8, online = true).second)
-        assertEquals("Martes 22 de diciembre", TodayCards.header(9, today, 0, 0, online = true).second)
-        assertTrue(TodayCards.header(22, today, 1, 2, online = false).second.contains("sin conexión"))
-        assertEquals("Buenas noches", TodayCards.header(22, today, 1, 2, online = true).first)
-    }
 
     @Test fun moneyTileShowsTheAmountAlone() {
         val snap = """{"totals":{"available":3258.0},"accounts":[{"name":"Efectivo","balance":2160.0}]}"""

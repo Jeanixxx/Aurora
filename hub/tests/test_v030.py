@@ -5,7 +5,7 @@ from datetime import datetime
 from aurora.reply_gate import ReplyGate
 from aurora.scheduler import Scheduler
 from aurora.store import Store
-from aurora.supuestos import decidir_hora, mismo_texto
+from aurora.supuestos import decidir_hora
 from aurora.tools import build_tools, memory_tools, task_tools
 
 NOW = datetime(2026, 12, 21, 14, 0)          # lunes 2 de la tarde
@@ -65,11 +65,6 @@ def test_tomorrow_after_midnight_means_today_after_sleeping():
 def test_a_normal_hour_is_left_alone():
     h = decidir_hora(datetime(2026, 12, 22, 9, 0), "mañana a las 9", NOW)
     assert h.when == datetime(2026, 12, 22, 9, 0) and h.aviso == ""
-
-
-def test_same_text_ignores_accents_case_and_filler():
-    assert mismo_texto("Llamar a mamá", "llamar mama")
-    assert not mismo_texto("Llamar a mamá", "Llamar a papá")
 
 
 # ---- las herramientas ya no preguntan

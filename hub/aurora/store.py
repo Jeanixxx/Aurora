@@ -971,11 +971,6 @@ class Store:
             self._commit()
         return len(gone)
 
-    def task_days(self) -> dict[int, str]:
-        """Pendientes sin hacer que tienen día (AAAA-MM-DD)."""
-        with self._lock:
-            return dict(self._db.execute("SELECT id, day FROM tasks WHERE done_at IS NULL AND day IS NOT NULL"))
-
     def task(self, id: int) -> str | None:
         with self._lock:
             row = self._db.execute("SELECT text FROM tasks WHERE id = ? AND done_at IS NULL", (id,)).fetchone()

@@ -24,8 +24,6 @@ ASKED = {"chat": "chat", "hoy": "today", "recordatorios": "reminders", "pendient
 VISTAS = {"dia": ("calendar", "day"), "semana": ("calendar", "week"), "mes": ("calendar", "month"),
           "lista": ("tasks", "list"), "tablero": ("tasks", "board")}
 FILTROS = {"todos": "all", "hoy": "today", "proximos": "next", "sin_fecha": "none"}
-# la vista que pide cada vista: si dijo «la semana» sin ventana, es el calendario
-WINDOW_OF_VIEW = {"calendar": "calendar", "tasks": "tasks"}
 
 
 def valid_date(value: str | None) -> str | None:

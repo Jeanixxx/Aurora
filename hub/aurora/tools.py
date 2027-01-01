@@ -12,7 +12,7 @@ from .olvido import es_todo
 from .reply_gate import ReplyGate
 from .scheduler import Scheduler
 from .similar import parecidos, suena_a_tarea
-from .supuestos import decidir_hora, dijo_temprano
+from .supuestos import decidir_hora
 from .when import fecha, manana_dudoso, momento
 
 REPEATS = {"daily": "cada día", "weekdays": "entre semana", "weekly": "cada semana", "biweekly": "cada 2 semanas",
@@ -65,10 +65,6 @@ def naive(iso: str) -> datetime:
 # «a las 4» casi nunca es de madrugada: entre las 0 y las 5 cuenta si el usuario lo dijo o lo confirmó (0.30: si no, el
 # código entiende la tarde y lo dice; ver supuestos.py)
 EARLY_HOURS = range(0, 6)
-
-
-def early_ok(when: datetime, heard: str, confirmed: bool) -> bool:
-    return when.hour not in EARLY_HOURS or confirmed or dijo_temprano(heard)
 
 
 def _says(item: dict) -> str:

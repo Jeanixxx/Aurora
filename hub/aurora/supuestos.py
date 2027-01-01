@@ -14,7 +14,6 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .similar import palabras
 from .when import fecha, manana_dudoso, ya_paso
 
 
@@ -63,9 +62,3 @@ def dijo_temprano(heard: str) -> bool:
 
 
 _DIJO_TEMPRANO = re.compile(r"madrugada|de la mañana|en la mañana|por la mañana|temprano|\ba\.?\s?m\b|\b(0|00):\d\d", re.IGNORECASE)
-
-
-def mismo_texto(a: str, b: str) -> bool:
-    """Las dos frases dicen exactamente lo mismo (sin acentos, mayúsculas, signos ni palabras de relleno)."""
-    a_, b_ = palabras(a), palabras(b)
-    return bool(a_) and a_ == b_

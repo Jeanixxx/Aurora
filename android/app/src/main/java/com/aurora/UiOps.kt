@@ -20,7 +20,6 @@ data class UiCommand(val view: UiView?, val ops: List<UiOp>) {
         private val KINDS = setOf("reminder", "task", "note")
         private val COLUMNS = setOf("todo", "doing", "done")
         private val DAY = Regex("""^\d{4}-\d{2}-\d{2}$""")
-        const val MAX_ANIMATED = 3   // con muchos cambios se animan los 3 primeros y el resto solo se refresca
 
         fun parse(reply: JSONObject?): UiCommand? {
             val ui = reply?.optJSONObject("ui") ?: return null

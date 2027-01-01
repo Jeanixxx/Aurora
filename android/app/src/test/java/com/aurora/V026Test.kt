@@ -23,25 +23,6 @@ class V026Test {
 
     // ---- Hoy: lo mismo que el Calendario de hoy, en el orden en que pasa
 
-    @Test fun todayCardsAreTheCalendarOfToday() {
-        val events = listOf(AgendaEvent("Dentista", "2026-12-21T13:00", false, "Centro", 45), AgendaEvent("Mañana", "2026-12-22T09:00", false, ""),
-                            AgendaEvent("Navidad familia", "2026-12-21T00:00", true, ""))
-        val cards = TodayCards.build(state, events, today, nowKey)
-        assertEquals(listOf("proveedor", "junta de mantenimiento", "Dentista", "llevar factura", "desparasitar gatos", "Navidad familia", "tarjeta"),
-                     cards.map { it.title })
-        assertTrue(cards[0].late)
-        assertEquals("10:00", cards[1].end)
-        assertEquals("13:45", cards[2].end)
-        assertEquals(TodayCard.Kind.EVENT, cards[2].kind); assertNull(cards[2].item)
-        assertTrue(cards.last().done)
-        assertFalse(cards.any { it.title == "otro día" || it.title == "espuma para colchón" })
-    }
-
-    @Test fun progressCountsDoneAndFinishedEvents() {
-        val cards = TodayCards.build(state, listOf(AgendaEvent("Café", "2026-12-21T08:00", false, "", 30)), today, nowKey)
-        assertEquals(2 to cards.size, TodayCards.progress(cards, nowKey))   // la tarjeta hecha y el café que ya terminó
-    }
-
     @Test fun moneyLineFromAbaco() {
         val snap = """{"totals":{"available":3258.5},"accounts":[{"name":"Efectivo","balance":2160},{"name":"Débito","balance":1098.15}]}"""
         assertEquals("Disponible $3,258.50" to "Efectivo $2,160.00 · Débito $1,098.15", TodayCards.money(snap))
@@ -54,7 +35,6 @@ class V026Test {
         assertEquals(listOf("e-1", "e-2"), items.map { it.key })
         assertTrue(items.all { it.isEvent && !it.isReminder && !it.isTask })
         assertNull(items[1].time)
-        assertEquals(Tone.EVENT, Agenda.lookOf(items[0], nowKey))
     }
 
     // ---- pares repetidos
@@ -85,8 +65,6 @@ class V026Test {
     // ---- compras
 
     @Test fun shoppingTravelsAsATaskWithItsList() {
-        // 0.27: ya no es un filtro de Pendientes (tiene su pestaña, ver V027Test), pero sigue siendo un pendiente con lista
-        assertFalse(Agenda.taskView(state.items, today).let { v -> (v.noDate + v.today + v.next + v.late).any { it.id == 6 } })
         val added = AgendaEdit.apply(state, Change("add", "task", -3, mapOf("text" to "jabón", "list" to "compras")), "2026-12-21T10:30:00")
         assertTrue(added.find(Item.Kind.TASK, -3)!!.isShopping)
         val (_, path, body) = AgendaEdit.request(Change("add", "task", -3, mapOf("text" to "jabón", "list" to "compras")))
@@ -107,11 +85,6 @@ class V026Test {
         val (method, path, body) = AgendaEdit.request(c)
         assertEquals("POST", method); assertEquals("/notes/3/move", path); assertEquals(1, JSONObject(body!!).getInt("before"))
         assertFalse(c.touchesAlarms)
-    }
-
-    @Test fun notesKeepTheHubOrder() {
-        val (_, rest) = Agenda.notesView(listOf(Note(3, "c", "2026-12-01"), Note(1, "a", "2026-12-20")), "")
-        assertEquals(listOf(3, 1), rest.map { it.id })
     }
 
     // ---- historial

@@ -29,7 +29,6 @@ const shortDay = d => `${DN[dow(d)].slice(0, 3)} ${dnum(d)}`;
 const MA = m => MN[m].slice(0, 3);
 /** Lo más corto que se entiende: hoy, mañana, jue 24, dom 3 ene. */
 const rel = d => d === HOY ? 'hoy' : d === add(HOY, 1) ? 'mañana' : d === add(HOY, -1) ? 'ayer' : shortDay(d) + (d.slice(0, 7) === HOY.slice(0, 7) ? '' : ' ' + MA(mon(d)));
-const relDay = d => d === HOY ? 'hoy' : d === add(HOY, 1) ? 'mañana' : d === add(HOY, -1) ? 'ayer' : `${DN[dow(d)]} ${dnum(d)}`;
 const isLate = i => !i.done && i.k !== 'ev' && i.day && (i.late || i.day < HOY || (i.k === 'rem' && i.day === HOY && i.time && mins(i.time) < AHORA));
 const byTime = (a, b) => (a.day || '9').localeCompare(b.day || '9') || (a.time || '').localeCompare(b.time || '') || (b.done ? 1 : 0) - (a.done ? 1 : 0);
 const get = id => { id = real(id); return D.items.find(i => i.id === id) || (id[0] === 'e' ? cita(id) : undefined); };

@@ -50,7 +50,7 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   `Vibra.kt` y `Haptics.kt` (vibraciones con significado).
 
 **Conversación**
-- `Receipt.kt` (0.29: qué dice cada tarjeta de lo anotado), `ChatTurn.kt` (un turno con el hub, en vivo), `LyricsText.kt`,
+- `Receipt.kt` (0.29: qué dice cada tarjeta de lo anotado), `ChatTurn.kt` (un turno con el hub, en vivo),
   `Conversation.kt` (historial compartido con el modo coche), `ChatArchive.kt` y `ChatExport.kt` (copiar todo el chat).
 
 **Hoy y Agenda**
@@ -92,7 +92,6 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
   `MusicaTelefono.kt` mira y maneja los reproductores en su propio hilo y guarda los últimos 30 intentos (Conexiones, «Música»). `MusicApps.kt`: las apps.
 - Sin la PC (0.35): `SinPc.kt`, sin Android, entiende pausa, siguiente, volumen, llamar, linterna, hora y notas cuando el hub no contesta, y
   `PcViva` recuerda si contesta; `SinPcTelefono.kt` lo hace. Lo usan `Charla` y `HubAdapter`.
-- `LearnedText.kt`: textos de «Lo que sé de usted».
 
 **Apps de Jean**
 - Ábaco: `AbacoReader.kt`, `AbacoWriter.kt`, `AbacoSnapshot.kt`. Eureka: `EurekaBridge.kt`, `EurekaIdentity.kt`, `EurekaTrust.kt`, `EurekaWriter.kt`.
