@@ -27,7 +27,7 @@ class NotificationReply : BroadcastReceiver() {
             try {
                 HubClient.load(app)
                 Conversation.add(Conversation.Msg(true, said))
-                val r = HubClient.call("POST", "/utterance", JSONObject().put("text", said).put("voice", false).toString())
+                val r = HubClient.call("POST", "/utterance", JSONObject().put("text", said).put("voice", false).put("bloqueado", Desbloqueo.bloqueado(app)).toString())
                 val answer = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault("Listo.") else HubClient.explain(r)
                 Conversation.add(Conversation.Msg(false, answer, r.ok))
                 show(app, id, answer, reply = true)

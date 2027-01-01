@@ -26,4 +26,15 @@ class AlarmPlanTest {
         assertEquals(null, AlarmPlan.soonAt(a(1, "2026-12-11T09:10:00"), now))
         assertEquals(null, AlarmPlan.soonAt(a(1, "mañana"), now))
     }
+
+    /** 0.35.2: con el teléfono apagado a la hora, nadie avisaba: el hub creía que ya había sonado aquí. */
+    @Test fun loQueNoSonoSeAvisaUnaVezYSoloSiEsReciente() {
+        val antier = AlarmPlan.Item(1, "2026-12-29T08:00:00", "viejo")
+        val perdida = AlarmPlan.Item(2, "2026-12-31T04:00:00", "placas")
+        val sono = AlarmPlan.Item(3, "2026-12-31T05:00:00", "agua")
+        val sigue = AlarmPlan.Item(4, "2026-12-31T09:00:00", "junta")
+        val fue = { rang: Set<String> -> AlarmPlan.perdidas(listOf(sigue, perdida, antier, sono, perdida), rang, "2026-12-30T07:00:00", "2026-12-31T07:00:00") }
+        assertEquals(listOf(perdida), fue(setOf(sono.key)))
+        assertEquals(emptyList<AlarmPlan.Item>(), fue(setOf(sono.key, perdida.key)))
+    }
 }

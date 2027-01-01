@@ -14,6 +14,13 @@ object AlarmPlan {
 
     fun toSet(wanted: List<Item>, now: String): List<Item> = wanted.filter { it.due > now }
 
+    /**
+     * 0.35.2: las que llegaron a su hora y nunca sonaron (el teléfono estaba apagado), de [desde] para acá. [sonaron]: sus claves.
+     * El hub las da por sonadas porque el teléfono dijo tenerlas: si no se avisan aquí, no avisa nadie.
+     */
+    fun perdidas(old: List<Item>, sonaron: Set<String>, desde: String, hasta: String): List<Item> =
+        old.filter { it.due > desde && it.due <= hasta && it.key !in sonaron }.distinctBy { it.key }.sortedBy { it.due }
+
     /** 0.25: cuántos minutos antes aparece el aviso «a punto de sonar» (Live Update). */
     const val SOON_MINUTES = 10L
 

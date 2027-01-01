@@ -112,7 +112,7 @@ class HubAdapter(private val ctx: Context) : HubPort {
             SinPcTelefono.antes(ctx, text)?.let { local(it, done); return@Thread }
             var closed: StreamLines.Done? = null
             var spoke = false
-            val r = HubClient.callLines("/utterance/stream", JSONObject().put("text", text).put("voice", true).toString()) { line ->
+            val r = HubClient.callLines("/utterance/stream", pedido(text)) { line ->
                 when (val e = StreamLines.parse(line)) {
                     is String -> { spoke = true; CarBus.addLive(e); onSentence(e) }   // la pantalla muestra lo que se dice
                     is StreamLines.Done -> closed = e
@@ -136,13 +136,16 @@ class HubAdapter(private val ctx: Context) : HubPort {
         }.start()
     }
 
+    /** 0.35.2: con el teléfono bloqueado el hub pregunta antes de mover dinero. */
+    private fun pedido(text: String) = JSONObject().put("text", text).put("voice", true).put("bloqueado", Desbloqueo.bloqueado(ctx)).toString()
+
     override fun ask(text: String, done: (String, Boolean) -> Unit) {
         Conversation.add(Conversation.Msg(true, text))
         legacy(text, done)
     }
 
     private fun legacy(text: String, done: (String, Boolean) -> Unit) {
-        HubClient.post("/utterance", JSONObject().put("text", text).put("voice", true).toString()) { r ->
+        HubClient.post("/utterance", pedido(text)) { r ->
             val reply = if (r.ok) runCatching { JSONObject(r.body).getString("reply") }.getOrDefault(r.body) else HubClient.explain(r)
             val awaiting = r.ok && runCatching { JSONObject(r.body).optBoolean("awaiting", false) }.getOrDefault(false)
             Conversation.add(Conversation.Msg(false, reply, r.ok))
@@ -228,24 +231,27 @@ class FocusAdapter(ctx: Context, private val pausa: () -> Boolean = { false }) :
 
 /**
  * [enLlamada]: con el micrófono de los audífonos abierto, el tono va por el canal de la llamada o no se oye (0.33).
- * 0.35.1: además vibra. Abrir el micrófono: un toque y el tono ACK. Cerrarlo: dos toquecitos suaves y un tono más grave,
+ * 0.35.1: además vibra. Abrir el micrófono: un toque y un tono agudo. Cerrarlo: dos toquecitos suaves y un tono grave,
  * para distinguir «ya me oye» de «ya no me oye». Respeta el ajuste de vibración de «Tú y Aurora».
+ * 0.35.2: [falta], lo que tardan los audífonos en volver a sonar bien: el fin espera eso, y si Aurora ya contesta no suena encima.
  */
-class ToneCue(private val ctx: Context, private val enLlamada: () -> Boolean = { false }) : Cue {
+class ToneCue(private val ctx: Context, private val falta: () -> Long = { 0L }, private val enLlamada: () -> Boolean = { false }) : Cue {
     override fun beep() {
         Haptics.play(ctx, Haptics.Kind.LISTEN)
-        tono(ToneGenerator.TONE_PROP_ACK)
+        tono(ToneGenerator.TONE_PROP_ACK, 150)
     }
 
     override fun fin() {
         Haptics.play(ctx, Haptics.Kind.CIERRA)
-        tono(ToneGenerator.TONE_PROP_BEEP2)
+        main.postDelayed({
+            if (CarBus.state != CarState.SPEAKING && CarBus.state != CarState.LISTENING) tono(ToneGenerator.TONE_PROP_NACK, 220)
+        }, falta())
     }
 
-    private fun tono(clase: Int) {
+    private fun tono(clase: Int, ms: Int) {
         runCatching {
             val g = ToneGenerator(if (enLlamada()) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC, 70)
-            g.startTone(clase, 150)
+            g.startTone(clase, ms)
             main.postDelayed({ g.release() }, 400)
         }
     }

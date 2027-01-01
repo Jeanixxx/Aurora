@@ -21,7 +21,10 @@ import java.time.format.DateTimeFormatter
 object PhoneAlarms {
     private const val KEY = "alarms"
     private const val SNOOZED = "snoozed"   // las pospuestas desde la notificación: el hub no las conoce
+    private const val SONARON = "alarms_rang"   // 0.35.2: las que ya sonaron, para no avisarlas otra vez al encender el teléfono
     private const val SNOOZE_MINUTES = 10L
+    private const val PERDIDA_HORAS = 24L       // más vieja que esto ya no se avisa de golpe: queda vencida en la Agenda
+    private const val GRACIA_MINUTOS = 2L       // Android puede atrasar un poco una alarma: antes de esto no se da por perdida
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
@@ -47,6 +50,7 @@ object PhoneAlarms {
         if (!r.ok) return   // hub apagado o anterior: las alarmas puestas se quedan como están
         val wanted = parse(runCatching { JSONObject(r.body).optJSONArray("items") }.getOrNull() ?: return)
         val now = now()
+        avisaPerdidas(ctx)   // antes de cambiar la lista guardada: después ya no se sabría cuáles eran
         AlarmPlan.toCancel(saved(ctx), wanted, now).forEach { cancel(ctx, it) }
         val set = AlarmPlan.toSet(wanted, now).filter { schedule(ctx, it) }
         val json = store(ctx, KEY, set)
@@ -65,7 +69,25 @@ object PhoneAlarms {
 
     /** Al reiniciar el teléfono Android borra las alarmas: se vuelven a poner desde lo guardado. */
     @Synchronized fun restore(ctx: Context) {
+        avisaPerdidas(ctx)
         AlarmPlan.toSet(saved(ctx) + saved(ctx, SNOOZED), now()).forEach { schedule(ctx, it) }
+    }
+
+    private fun sonaron(ctx: Context) = prefs(ctx).getString(SONARON, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+
+    /** Ya sonó (o ya se avisó tarde): se recuerdan las últimas. */
+    @Synchronized fun sono(ctx: Context, key: String) {
+        prefs(ctx).edit().putString(SONARON, (sonaron(ctx) - key + key).takeLast(200).joinToString("\n")).apply()
+    }
+
+    /** 0.35.2: lo que debía sonar con el teléfono apagado se avisa al encenderlo, diciendo de qué hora era. */
+    private fun avisaPerdidas(ctx: Context) {
+        val ahora = LocalDateTime.now()
+        AlarmPlan.perdidas(saved(ctx) + saved(ctx, SNOOZED), sonaron(ctx).toSet(), ahora.minusHours(PERDIDA_HORAS).format(ISO),
+            ahora.minusMinutes(GRACIA_MINUTOS).format(ISO)).forEach {
+            sono(ctx, it.key)
+            Notifier.reminder(ctx, Notifier.REMINDER_PREFIX + it.text, " (era a las ${it.due.substring(11, 16)} y no pudo sonar)")
+        }
     }
 
     /** «En 10 minutos»: otra alarma en el propio teléfono, que suena aunque la PC esté apagada. */
@@ -117,18 +139,21 @@ object PhoneAlarms {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = Notifier.REMINDER_PREFIX + (intent.getStringExtra("text") ?: return)
-        intent.data?.path?.removePrefix("/")?.let { SoonNotice.clear(context, it) }   // «id/hora», la misma clave de PhoneAlarms.key
+        intent.data?.path?.removePrefix("/")?.let {   // «id/hora», la misma clave de PhoneAlarms.key
+            SoonNotice.clear(context, it)
+            PhoneAlarms.sono(context, it.replace('/', '@'))   // como AlarmPlan.Item.key
+        }
         Notifier.reminder(context, text)
         Conversation.add(Conversation.Msg(false, text))
-        if (CarVoiceService.running || MainActivity.visible) {
-            AuroraVoice.init(context.applicationContext)
-            AuroraVoice.say(text)
-        }
+        AvisoEnVoz.di(context, text)
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) PhoneAlarms.restore(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            PhoneAlarms.restore(context)
+            AuroraListener.reconecta(context)
+        }
     }
 }

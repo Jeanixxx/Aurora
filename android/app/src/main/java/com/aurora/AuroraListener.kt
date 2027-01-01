@@ -1,6 +1,8 @@
 package com.aurora
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.os.Bundle
@@ -23,6 +25,11 @@ class AuroraListener : NotificationListenerService() {
     companion object {
         const val SYNC_MILLIS = 60_000L
         const val WAIT_SECONDS = 20
+
+        /** 0.35.2: si Android la desconectó, pide volver. Sin esto no llegan avisos ni órdenes hasta que él quiera. */
+        fun reconecta(ctx: Context) {
+            runCatching { NotificationListenerService.requestRebind(ComponentName(ctx, AuroraListener::class.java)) }   // sin el permiso de avisos no hace nada
+        }
     }
 
     private fun sync() {
@@ -75,6 +82,7 @@ class AuroraListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         generation.incrementAndGet()
+        reconecta(applicationContext)
     }
 
     /** La notificación como la ve el hub, o null si no es para ti (música, descargas, apps sin texto…). */

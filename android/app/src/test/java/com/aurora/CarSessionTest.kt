@@ -51,6 +51,15 @@ class CarSessionTest {
         assertTrue(f.log.indexOf("fin") > f.log.indexOf("beep"))
     }
 
+    /** 0.35.2: apagarla no es «ya te oí»; un silencio tras el tono de inicio sí avisa que dejó de escuchar. */
+    @Test fun elFinNoSuenaAlApagarla() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!(); s.stop()
+        assertEquals(0, f.log.count { it == "fin" })
+        val g = Fakes(); g.session().apply { start() }; g.wakeCb!!(); g.onText!!(null)
+        assertEquals(1, g.log.count { it == "fin" })
+    }
+
     @Test fun happyPath() {
         val f = Fakes(); val s = f.session()
         s.start()

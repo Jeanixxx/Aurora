@@ -32,6 +32,9 @@ object AgendaStore {
     class Pending internal constructor(val change: Change, val before: AgendaState) {
         enum class Stage { DELAYED, SENDING, SENT, QUEUED }
         var stage = Stage.SENDING
+        // 0.35.2: cuándo lo hiciste, no cuándo entró a la fila: si el hub sí lo recibió y solo se perdió la respuesta, al repetirlo ve que
+        // lo suyo es más nuevo y no lo aplica dos veces (un recordatorio que se repite se saltaba un día)
+        val at = nowIso()
         var seq = 0L
         var after = Int.MAX_VALUE   // número de la actualización tras la cual ya está en lo que dice el hub
         internal var timer: Runnable? = null
@@ -248,7 +251,7 @@ object AgendaStore {
             else -> server.find(Item.Kind.TASK, p.change.id)?.updatedAt
         }
         p.seq = nextSeq()
-        queue.add(SyncQueue.Entry(p.seq, nowIso(), p.change, base))
+        queue.add(SyncQueue.Entry(p.seq, p.at, p.change, base))
         save()
         render()
         if (p.change.touchesAlarms) applyLocalAlarms()

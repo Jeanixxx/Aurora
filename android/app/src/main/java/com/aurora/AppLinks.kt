@@ -35,17 +35,22 @@ object AppLinks {
     fun run(ctx: Context, app: String, requestId: String, tool: String, args: JSONObject): Pair<Boolean, String> =
         call(ctx, app, "run", requestId, JSONObject().put("tool", tool).put("args", args))
 
-    private fun call(ctx: Context, app: String, method: String, requestId: String, request: JSONObject): Pair<Boolean, String> {
-        val link = KNOWN[app] ?: return false to "Aurora no conoce la app «$app»."
+    /** Por qué no hablarle a la app que dice ser [link], o null si es ella. */
+    fun desconfia(ctx: Context, link: Link): String? {
         val owner = ctx.packageManager.resolveContentProvider(link.authority, 0)?.packageName
         val huellas = if (owner == link.pkg) Firmas.huellas(ctx, owner) else emptyList()
-        AppLinkReply.distrust(link.name, link.pkg, link.sha256, owner, huellas)?.let { return false to it }
+        return AppLinkReply.distrust(link.name, link.pkg, link.sha256, owner, huellas)
+    }
+
+    private fun call(ctx: Context, app: String, method: String, requestId: String, request: JSONObject): Pair<Boolean, String> {
+        val link = KNOWN[app] ?: return false to "Aurora no conoce la app «$app»."
+        desconfia(ctx, link)?.let { return false to it }
         fun pide() = ctx.contentResolver.call(link.authority, method, requestId, Bundle().apply { putString("json", request.toString()) })
         val out = try {
             // 0.35: Android puede tener la app dormida y contestar vacío la primera vez. Se repite con el mismo id: si sí lo hizo, no lo hace dos veces
             pide() ?: run { Thread.sleep(2_500); pide() }
         } catch (e: Exception) {
-            return false to "${link.name} no respondió (${e.javaClass.simpleName})."
+            return false to AppLinkReply.sinRespuesta(link.name, method, e)
         }
         return AppLinkReply.interpret(link.name, method, out?.getString("result"))
     }

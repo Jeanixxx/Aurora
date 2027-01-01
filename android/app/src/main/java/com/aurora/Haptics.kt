@@ -25,7 +25,7 @@ object Haptics {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("aurora", Context.MODE_PRIVATE)
 
-    /** Se lee al abrir la app; el ajuste vive en Conexiones. */
+    /** Se lee al arrancar el proceso ([AuroraApp]), también si lo arranca el botón de los audífonos; el ajuste vive en Conexiones. */
     fun load(ctx: Context) { enabled = prefs(ctx).getBoolean("haptics", true) }
 
     fun set(ctx: Context, on: Boolean) {

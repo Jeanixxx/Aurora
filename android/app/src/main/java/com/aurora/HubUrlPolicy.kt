@@ -43,8 +43,8 @@ object HubUrlPolicy {
 
     /**
      * Un nombre «privado» (corto, .local, .lan…) lo resuelve el DNS de la red en que estés: en un Wi-Fi ajeno podría
-     * apuntar a cualquier lado. Antes de mandar la contraseña sin cifrar, todas sus direcciones deben ser privadas o de
-     * Tailscale. null si se puede enviar; si no, el motivo. Si no se puede resolver, null: la conexión fallará sola.
+     * apuntar a cualquier lado, también a otro aparato de esa red. 0.35.2: antes de mandar la contraseña sin cifrar, todas
+     * sus direcciones deben ser de Tailscale; una de la casa solo vale escrita como IP (192.168…). null si se puede enviar; si no, el motivo. Si no se puede resolver, null: la conexión fallará sola.
      */
     fun resolvedProblem(url: String, resolve: (String) -> List<String>): String? {
         val u = try { URI(url.trim()) } catch (e: Exception) { return null }
@@ -53,7 +53,14 @@ object HubUrlPolicy {
         if (isIpLiteral(host) || host.lowercase() == "localhost") return null
         val addrs = try { resolve(host) } catch (e: Exception) { return null }
         if (addrs.isEmpty()) return null
-        return if (addrs.all { isPrivate(it.substringBefore('%')) && isIpLiteral(it.substringBefore('%')) }) null else
-            "«$host» apunta fuera de tu red privada o de Tailscale en esta red. No envío la contraseña sin cifrar: activa Tailscale."
+        return if (addrs.all { isTailscale(it.substringBefore('%')) }) null else
+            "En esta red «$host» no es tu PC de Tailscale. No envío la contraseña sin cifrar: activa Tailscale."
+    }
+
+    /** 100.64.0.0/10 y fd7a:115c:a1e0::/48, las direcciones que reparte Tailscale. */
+    fun isTailscale(ip: String): Boolean {
+        val p = ip.split('.').map { it.toIntOrNull() }
+        if (p.size == 4) return p[0] == 100 && p[1] in 64..127
+        return ip.lowercase().startsWith("fd7a:115c:a1e0:")
     }
 }

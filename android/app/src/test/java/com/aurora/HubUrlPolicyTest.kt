@@ -34,6 +34,14 @@ class HubUrlPolicyTest {
         assertNotNull(HubUrlPolicy.resolvedProblem("http://pc.local:8765", hostileWifi))
     }
 
+    /** 0.35.2: con Tailscale apagado, el Wi-Fi de un café puede contestar que la PC es otro aparato de su red. */
+    @Test fun aShortNameThatPointsToTheLocalWifiNeverGetsThePassword() {
+        for (ip in listOf("192.168.1.66", "10.0.0.9", "172.16.0.4", "127.0.0.1", "fe80::1%wlan0", "fd00::9"))
+            assertNotNull(ip, HubUrlPolicy.resolvedProblem("http://desktop-kjg0e0q:8765") { listOf(ip) })
+        assertNotNull(HubUrlPolicy.resolvedProblem("http://desktop-kjg0e0q:8765") { listOf("100.101.5.7", "192.168.1.66") })
+        assertNull(HubUrlPolicy.resolvedProblem("http://192.168.1.20:8765") { throw AssertionError("una IP escrita a mano no se busca") })
+    }
+
     @Test fun literalAddressesHttpsAndUnresolvableNamesNeedNoLookup() {
         val boom = { _: String -> throw AssertionError("no debía resolver") }
         assertNull(HubUrlPolicy.resolvedProblem("http://100.101.5.7:8765", boom))

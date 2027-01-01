@@ -64,7 +64,8 @@ object Ordenes {
         }.start()
     }
 
-    private val LENTAS = setOf("music", "media")
+    // 0.35.2: también las que esperan a otra app: si una se cuelga, los recordatorios y lo demás siguen llegando
+    private val LENTAS = setOf("music", "media", "app_tools", "app_run", "abaco", "abaco_add", "abaco_undo", "idea")
 
     private fun cumple(ctx: Context, c: JSONObject) {
         // 0.35: las que necesitan la pantalla pueden desbloquear con sus audífonos y vuelven a bloquear; las demás pasan de largo
@@ -119,11 +120,7 @@ object Ordenes {
                 val text = c.optString("text")
                 Notifier.reminder(ctx, text)
                 Conversation.add(Conversation.Msg(false, text)) // queda también en el chat
-                // Se lee en voz alta solo si Aurora está en uso (modo coche o app abierta); si no, queda la notificación
-                if (CarVoiceService.running || MainActivity.visible) {
-                    AuroraVoice.init(ctx)
-                    AuroraVoice.say(text)
-                }
+                AvisoEnVoz.di(ctx, text)
                 return null   // un recordatorio no espera acuse
             }
             // hub más nuevo que la app: se dice en vez de callar, para que el hub no espere en vano

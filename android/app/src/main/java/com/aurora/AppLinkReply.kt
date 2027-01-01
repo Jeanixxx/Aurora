@@ -16,6 +16,13 @@ object AppLinkReply {
         else -> null
     }
 
+    /**
+     * 0.35.2: la app se cerró o falló a media orden. Si era un cambio, pudo alcanzar a hacerlo: se dice «no sé si quedó», que el hub
+     * entiende como «sin confirmar» (outbox.sin_certeza) y no como un «no», para no repetirlo.
+     */
+    fun sinRespuesta(name: String, method: String, e: Exception): String =
+        "$name no respondió (${e.javaClass.simpleName})" + if (method == "tools") "." else " y no sé si quedó hecho."
+
     /** «tools» devuelve el catálogo tal cual (el hub lo revisa); «run» devuelve el mensaje de la app o su error. */
     fun interpret(name: String, method: String, raw: String?): Pair<Boolean, String> {
         raw ?: return false to "$name no respondió; ¿está actualizada?"

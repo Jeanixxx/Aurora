@@ -9,6 +9,7 @@ object AbacoReader {
 
     /** (ok, copia en JSON) o (false, motivo). No modifica nada en Ábaco. */
     fun read(ctx: Context): Pair<Boolean, String> {
+        AppLinks.desconfia(ctx, AppLinks.KNOWN.getValue("abaco"))?.let { return AbacoSnapshot.interpret(null, null) }   // no es ella: como si no estuviera
         var enabled: Int? = null
         var json: String? = null
         runCatching {

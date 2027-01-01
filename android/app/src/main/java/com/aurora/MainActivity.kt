@@ -77,7 +77,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubClient.load(this)
-        Haptics.load(this)
         AgendaStore.load(this)
         raiz = FrameLayout(this)
         setContentView(raiz)

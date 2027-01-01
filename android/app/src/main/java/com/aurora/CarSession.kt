@@ -71,14 +71,15 @@ class CarSession(
     private var suelta = 0L        // lo que se oye ahora es eso: los milisegundos que espera (0: te toca hablar a ti)
     private var hablaste = false   // la respuesta contesta algo que dijiste (y no un saludo, un error o una despedida)
     private var preguntaba = false // Aurora terminó preguntando: «ya» o «listo» son la respuesta, no una despedida
+    private var avisaFin = false   // 0.35.2: dejar de escuchar se avisa si sonó el inicio o si te oyó; no al cerrarse callada ni al apagarla
     private var abriendo = false   // el micrófono de los audífonos todavía no está listo
 
     private fun resetStream() { queue.clear(); streamed = false; talking = false; replyDone = false }
 
     private fun set(s: CarState) {
-        // cualquier salida de «escuchando» avisa con el fin, sin importar por dónde salió (respuesta, silencio, error o apagado)
-        if (state == CarState.LISTENING && s != CarState.LISTENING) cue.fin()
+        val dejo = state == CarState.LISTENING && s != CarState.LISTENING && avisaFin
         state = s; onState(s)
+        if (dejo) { avisaFin = false; cue.fin() }   // después de publicar el estado: el tono se calla si ya está contestando
     }
 
     companion object { const val MAX_FOLLOW_UPS = 6 }
@@ -130,6 +131,7 @@ class CarSession(
     private fun corta() {
         gen++
         abriendo = false
+        avisaFin = false
         resetStream()
         input.cancel()
         speaker.stop()
@@ -147,7 +149,8 @@ class CarSession(
         if (g != gen || !abriendo) return
         abriendo = false
         // aviso sonoro: con los ojos en el camino hay que saber que el micrófono se abrió. Al seguir escuchando no suena otra vez
-        if (suelta == 0L) cue.beep()
+        avisaFin = suelta == 0L
+        if (avisaFin) cue.beep()
         set(CarState.LISTENING)
         if (suelta == 0L) input.listen({ text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
         else input.listenCorto(suelta, { text -> onText(g, text) }, { msg -> onSpeechError(g, msg) })
@@ -168,6 +171,7 @@ class CarSession(
         if (suelta > 0 && (text.isNullOrBlank() || (!preguntaba && Seguir.despedida(text)))) { descansa(); return }   // se cierra callada
         if (text.isNullOrBlank()) { onSilence(g); return }
         hablaste = true
+        avisaFin = true
         silences = 0
         resetStream()
         val t = ++turn

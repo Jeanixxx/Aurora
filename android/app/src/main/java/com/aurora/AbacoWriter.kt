@@ -21,12 +21,13 @@ object AbacoWriter {
         call(ctx, "undo", requestId, JSONObject())
 
     private fun call(ctx: Context, method: String, requestId: String, request: JSONObject): Pair<Boolean, String> {
+        AppLinks.desconfia(ctx, AppLinks.KNOWN.getValue("abaco"))?.let { return false to it }
         val out = try {
             ctx.contentResolver.call(URI, method, requestId, Bundle().apply { putString("json", request.toString()) })
         } catch (_: IllegalArgumentException) {
             return false to "Ábaco no está instalada o es una versión que aún no acepta anotaciones; actualízala."
         } catch (e: Exception) {
-            return false to "Ábaco no respondió (${e.javaClass.simpleName})."
+            return false to AppLinkReply.sinRespuesta("Ábaco", method, e)
         }
         val raw = out?.getString("result") ?: return false to "Ábaco no respondió; ¿está actualizada?"
         val r = runCatching { JSONObject(raw) }.getOrNull() ?: return false to "Ábaco respondió algo que no entiendo."

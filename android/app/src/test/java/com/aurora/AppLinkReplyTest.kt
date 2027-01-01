@@ -56,4 +56,10 @@ class AppLinkReplyTest {
         assertTrue(AppLinkReply.distrust("Filament Studio", "mx.taller.app", h, "mx.taller.app", listOf(h, h))!!.contains("firma"))
         assertTrue(AppLinkReply.distrust("Filament Studio", "mx.taller.app", "", "mx.taller.app", listOf(h))!!.contains("firma"))
     }
+
+    /** 0.35.2: el hub busca «no sé si quedó» (outbox.sin_certeza) para no repetir un gasto que quizá sí se anotó. */
+    @Test fun siLaAppFallaAMediaOrdenSeDiceQueNoSeSabe() {
+        assertTrue(AppLinkReply.sinRespuesta("Ábaco", "run", RuntimeException()).contains("no sé si quedó"))
+        assertFalse(AppLinkReply.sinRespuesta("Ábaco", "tools", RuntimeException()).contains("no sé si quedó"))
+    }
 }

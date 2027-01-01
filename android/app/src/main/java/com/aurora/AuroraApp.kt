@@ -8,6 +8,7 @@ class AuroraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ChatArchive.init(this)
+        Haptics.load(this)
     }
 
     // 0.29: Whisper ocupa unos 300 MB mientras está cargado; si Aurora queda atrás o Android pide memoria, se suelta
