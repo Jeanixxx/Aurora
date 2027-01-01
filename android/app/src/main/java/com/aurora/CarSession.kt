@@ -22,7 +22,8 @@ interface HubPort {
 
 interface Speaker { fun say(text: String, done: () -> Unit); fun stop() }
 interface AudioFocusPort { fun acquire(); fun release() }
-interface Cue { fun beep() }
+/** [beep]: el micrófono ya se oye. [fin]: ya dejó de escuchar (la frase quedó, se cerró o se calló). */
+interface Cue { fun beep(); fun fin() {} }
 
 /**
  * 0.33: el camino del micrófono. [abre] avisa cuando ya se oye por los audífonos (enseguida si no hay) y [cierra] les devuelve
@@ -74,7 +75,11 @@ class CarSession(
 
     private fun resetStream() { queue.clear(); streamed = false; talking = false; replyDone = false }
 
-    private fun set(s: CarState) { state = s; onState(s) }
+    private fun set(s: CarState) {
+        // cualquier salida de «escuchando» avisa con el fin, sin importar por dónde salió (respuesta, silencio, error o apagado)
+        if (state == CarState.LISTENING && s != CarState.LISTENING) cue.fin()
+        state = s; onState(s)
+    }
 
     companion object { const val MAX_FOLLOW_UPS = 6 }
 

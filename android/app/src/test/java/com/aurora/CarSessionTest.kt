@@ -36,12 +36,21 @@ private class Fakes {
         override fun acquire() { log += "focus.acquire" }
         override fun release() { log += "focus.release" }
     }
-    val cue = object : Cue { override fun beep() { log += "beep" } }
+    val cue = object : Cue { override fun beep() { log += "beep" }; override fun fin() { log += "fin" } }
 
     fun session() = CarSession(wake, input, hub, speaker, focus, cue) { states += it }
 }
 
 class CarSessionTest {
+    @Test fun alDejarDeEscucharSuenaElFin() {
+        val f = Fakes(); val s = f.session()
+        s.start(); f.wakeCb!!()
+        assertEquals(0, f.log.count { it == "fin" })
+        f.onText!!("qué hora es")
+        assertEquals(1, f.log.count { it == "fin" })
+        assertTrue(f.log.indexOf("fin") > f.log.indexOf("beep"))
+    }
+
     @Test fun happyPath() {
         val f = Fakes(); val s = f.session()
         s.start()

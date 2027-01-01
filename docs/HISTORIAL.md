@@ -459,3 +459,11 @@ Jean juntó una lista de fallas y funciones y pidió que cada parte quedara con 
 - **Pantalla:** elegir día y hora con el dedo al ordenar pendientes, modo limpieza de notas, pasos listos. **Teléfono:** sin PC sigue sirviendo lo
   suyo; PIN cifrado para desbloquear con audífonos (`docs/pin.md`), apagado mientras él no lo encienda.
 - **Probado:** solo en computadora y teléfono virtual; nada en el teléfono de Jean.
+
+## App 0.35.1: el modo de audífonos avisa cuando deja de escucharte (29 dic 2026)
+- **Escuchar:** al abrir el micrófono, un toque de vibración y el tono de siempre.
+- **Fin:** al dejar de escuchar (frase recibida, silencio, error o apagado), dos toquecitos suaves y un tono más grave. Se distingue del inicio.
+- **Dónde:** `CarSession.kt` (`Cue.fin`, llamado desde el cambio de estado), `CarAdapters.kt` (`ToneCue`), `Haptics.kt` (`CIERRA`).
+- **Ajuste:** la vibración sigue el interruptor de «Tú y Aurora»; sin vibración queda el tono.
+- **Probado:** la prueba nueva de `CarSessionTest` no corrió en esta sesión (el verificador local no compila todo el proyecto).
+  Nada probado en el teléfono de Jean.

@@ -226,12 +226,26 @@ class FocusAdapter(ctx: Context, private val pausa: () -> Boolean = { false }) :
     }
 }
 
-/** [enLlamada]: con el micrófono de los audífonos abierto, el tono va por el canal de la llamada o no se oye (0.33). */
-class ToneCue(private val enLlamada: () -> Boolean = { false }) : Cue {
+/**
+ * [enLlamada]: con el micrófono de los audífonos abierto, el tono va por el canal de la llamada o no se oye (0.33).
+ * 0.35.1: además vibra. Abrir el micrófono: un toque y el tono ACK. Cerrarlo: dos toquecitos suaves y un tono más grave,
+ * para distinguir «ya me oye» de «ya no me oye». Respeta el ajuste de vibración de «Tú y Aurora».
+ */
+class ToneCue(private val ctx: Context, private val enLlamada: () -> Boolean = { false }) : Cue {
     override fun beep() {
+        Haptics.play(ctx, Haptics.Kind.LISTEN)
+        tono(ToneGenerator.TONE_PROP_ACK)
+    }
+
+    override fun fin() {
+        Haptics.play(ctx, Haptics.Kind.CIERRA)
+        tono(ToneGenerator.TONE_PROP_BEEP2)
+    }
+
+    private fun tono(clase: Int) {
         runCatching {
             val g = ToneGenerator(if (enLlamada()) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC, 70)
-            g.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+            g.startTone(clase, 150)
             main.postDelayed({ g.release() }, 400)
         }
     }
