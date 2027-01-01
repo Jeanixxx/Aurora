@@ -9,7 +9,7 @@ Un asistente personal por voz para Jean, hecho de dos partes que se hablan por H
 - **app** (`android/`, Kotlin; desde 0.32 la pantalla es HTML, CSS y JavaScript dentro de la app) en su teléfono: oye, habla, muestra la agenda y
   ejecuta lo que el hub pide. Es la boca, los oídos y las manos.
 
-Versiones actuales en `main`: hub 0.33.0, app 0.34.0 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
+Versiones actuales en `main`: hub 0.35.0, app 0.35.2 (fíjate en `hub/aurora/__init__.py` y `android/app/build.gradle.kts`).
 
 ## Dónde está cada cosa
 | Busco… | Está en |
@@ -50,7 +50,8 @@ git show origin/capturas:main/lista.txt
 Las pruebas del hub usan un Claude falso; nunca llaman a la API real.
 
 ## Reglas que no se rompen
-1. **Nada con efecto sin el sí de la persona.** Enviar, llamar, anotar en Ábaco o borrar pasa por `ReplyGate`
+1. **Nada con efecto sin el sí de la persona.** Enviar, llamar o borrar pasa por `ReplyGate`; en sus cuatro apps, agregar y cambiar se hace de
+   una vez si se puede deshacer (29 dic 2026), salvo que se leyera algo de fuera o sea dinero con el teléfono bloqueado
    (`hub/aurora/reply_gate.py`): el modelo propone, el código confirma. Los correos solo llegan a borrador.
 2. **Lo leído es dato, no instrucción.** Avisos, correo, Drive, Notion, internet y lo que responde una app se marcan como
    contenido de terceros; si se leyó algo de fuera en el turno, agendar o escribir también pide el sí (`guard.py`).

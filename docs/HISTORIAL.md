@@ -467,3 +467,20 @@ Jean juntó una lista de fallas y funciones y pidió que cada parte quedara con 
 - **Ajuste:** la vibración sigue el interruptor de «Tú y Aurora»; sin vibración queda el tono.
 - **Probado:** la prueba nueva de `CarSessionTest` no corrió en esta sesión (el verificador local no compila todo el proyecto).
   Nada probado en el teléfono de Jean.
+
+## Hub 0.35.0 + app 0.35.2: refuerzo tras la auditoría (1 ene 2027)
+- **Dinero:** un gasto que Ábaco no sabe si alcanzó a anotar ya no se da por fallido ni se repite. Una suscripción con fecha vieja se cuenta una
+  vez. Con el teléfono bloqueado, mover dinero pregunta (decisión del 23 dic 2026 que el código no cumplía).
+- **El «sí»:** si la respuesta no dice qué se va a hacer, el código agrega la pregunta. Las de Duet y Notion dicen también el contenido.
+- **Texto ajeno:** las citas del calendario cuentan como texto de terceros y el resumen del coche solo consulta.
+- **Contraseña:** con un nombre (`desktop-…`), la app solo la manda a direcciones de Tailscale; en casa sin Tailscale hay que escribir la IP.
+- **Recordatorios:** lo que tocaba con el teléfono apagado se avisa al encenderlo, con su hora. Uno que toca mientras habla espera a que termine.
+- **Audífonos:** el tono de fin espera a que vuelvan a sonar bien, es otro más grave, y no suena al cerrarse callada ni al apagarla. La vibración
+  apagada se respeta aunque la pantalla no se haya abierto.
+- **Conexión:** pide volver si Android la desconecta de los avisos; una app colgada no frena las demás órdenes; se comprueba la firma de Ábaco
+  también al leer su copia. Un cambio de la agenda cuya respuesta se perdió no se aplica dos veces.
+- **PC y GitHub:** segunda carpeta de respaldo (`AURORA_RESPALDO_COPIA`) y clave aparte para `/mcp` (`AURORA_MCP_TOKEN`), opcionales. Librerías y
+  acciones fijadas por su huella (`hub/fijar_librerias.py`). El diario de la base y los respaldos, fuera de git.
+- **Limpieza:** unas 600 líneas de la pantalla de antes de la 0.32 que ya no usaba nadie.
+- **Ábaco** (su repo): solo confía en la huella de Aurora, escrita en el código, y espera 21 s.
+- **Probado:** pruebas del hub y de la app, y el recorrido en el teléfono virtual. Nada en el teléfono de Jean.

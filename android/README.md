@@ -43,7 +43,6 @@ Un archivo cuyo comentario dice «Sin Android» es lógica pura y se puede proba
 - `Paso.kt` (0.35, sin Android: a quién y a qué número, con la lada de México) y `PasoTelefono.kt` (abre el chat, llama o navega): el botón listo de un pendiente.
 - `Charla.kt` (oír, mandar al hub y hablar), `Hoy.kt` (lo de Hoy y lo que sabe de usted), `Conexiones.kt` (hub, avisos, voz, palabra, coche y ajustes).
 - `AuroraViews.kt`: **`AuroraOrb`, la esfera de Aurora en modo coche** (su dibujo no se cambia); la interfaz tiene el mismo dibujo en `base.js`.
-- `Greeting.kt` (saludo según la hora).
 
 **Estilo compartido**
 - `Theme.kt` (`Look`: noche, día o como el teléfono; barras del sistema), `Palette.kt` (colores de modo coche), `TextScale.kt` (tamaño de letra),

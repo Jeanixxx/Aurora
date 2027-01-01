@@ -41,6 +41,9 @@ Claude (hub) --usar_app--> Outbox --app_run--> Aurora (teléfono) --ContentResol
   `apps_conectadas(app, buscar)` busca por palabras, sin acentos y con sinónimos (`buscar_apps.py`), y da los datos de lo que encontró, con tope
   de caracteres. `usar_app` con un nombre que no existe no hace nada y contesta con las más parecidas.
 - La misma cosa agregada dos veces con lo que Jean dijo una sola vez no se repite.
+- **«No sé si quedó» no es un «no»** (0.35): si la app contesta un error con esas palabras, el hub lo trata como una orden sin acuse: no la
+  repite, lo dice así y se puede deshacer. Una app que se queda sin tiempo debe contestar con esa frase (`outbox.sin_certeza`).
+- Con el teléfono bloqueado, lo que mueve dinero pide el sí (`app_links.DATOS_DE_DINERO`); la app lo avisa con `bloqueado` en `/utterance`.
 - Lo que responde la app es **dato, no instrucciones**: el hub lo marca así y, si en el mismo turno Aurora quiere agendar
   o escribir algo, pide el sí (guard.py).
 - Aurora comprueba que el proveedor `<paquete>.aurora` pertenece de verdad al paquete esperado antes de hablarle.

@@ -16,7 +16,8 @@ El hub ofrece en `/mcp` (Streamable HTTP, dentro de tu red y Tailscale) seis her
 | `anotar_nota` | guarda una nota |
 
 - Entra con la **misma contraseña del hub**, en la cabecera `Authorization: Bearer <AURORA_TOKEN>`, y solo desde tu red
-  o Tailscale (como todo el hub).
+  o Tailscale (como todo el hub). Mejor con una clave aparte: pon `AURORA_MCP_TOKEN` en `hub/.env` y dale esa a la otra
+  IA; solo abre `/mcp`, así que no sirve para hablarle a Aurora ni para contestar un «sí» (0.35).
 - No hay herramientas para borrar, enviar, llamar ni tocar dinero. Si algo pediría tu sí (por ejemplo, ya hay algo
   parecido apuntado), **no se hace**: la otra IA recibe «No lo hice: esto necesita el sí de Jean…». Nunca deja una
   pregunta esperando en la voz de Aurora.
