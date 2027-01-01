@@ -1,0 +1,65 @@
+[
+  {
+    "file": "animaciones\/entrada.gif",
+    "title": "Entrada de la app (primera vez del día)",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 93,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/respuesta.gif",
+    "title": "Mensaje enviado, «Pensando» y la respuesta línea por línea",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 121,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/esfera-estados.gif",
+    "title": "La esfera: escuchando, pensando, hablando y en reposo",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 121,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/deslizar-ventanas.gif",
+    "title": "Deslizar entre ventanas (Chat → Hoy → Agenda)",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 31,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/agenda-pestanas.gif",
+    "title": "Cambiar de pestaña en la Agenda (barra inferior)",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 43,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/hoja.gif",
+    "title": "Abrir y cerrar una hoja",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 29,
+    "step_ms": 50
+  },
+  {
+    "file": "animaciones\/aviso-deshacer.gif",
+    "title": "El aviso con «Deshacer» entra y sale",
+    "group": "Animaciones",
+    "theme": "noche",
+    "kind": "animacion",
+    "frames": 53,
+    "step_ms": 100
+  }
+]

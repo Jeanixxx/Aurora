@@ -1,0 +1,43 @@
+--------- beginning of main
+12-22 14:27:29.144 10434 10434 I AuroraPager: 384 ir a=1 desde=0 scrollX=0
+12-22 14:27:29.785 10434 10434 I AuroraPager: 384 tamaño 0x0 -> 1110x2223 scrollX=0
+12-22 14:27:32.771 10434 10434 I AuroraPager: 384 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-22 14:27:44.787 10434 10434 I AuroraPager: 384 gesto soltó movimientos=1 dedo=850 scrollX=1110
+12-22 14:27:44.787 10434 10434 I AuroraPager: 384 soltar desde=1 scrollX=1110 vx=0 dedo=850
+12-22 14:27:44.787 10434 10434 I AuroraPager: 384 ir a=2 desde=1 scrollX=1110
+12-22 14:27:45.217 10434 10434 I AuroraPager: 384 gesto soltó movimientos=3 dedo=850 scrollX=2089
+12-22 14:27:45.217 10434 10434 I AuroraPager: 384 soltar desde=2 scrollX=2089 vx=0 dedo=850
+12-22 14:27:45.217 10434 10434 I AuroraPager: 384 ir a=3 desde=2 scrollX=2089
+12-22 14:27:45.318 10434 10434 I AuroraPager: 384 tamaño 1110x2223 -> 1110x2267 scrollX=2089
+12-22 14:27:46.451 10434 10434 I AuroraPager: 384 reposo index=3 scrollX=3330 w=1110 pagina=3 mitad=false
+12-22 14:27:48.667 10434 10434 I AuroraPager: 384 gesto soltó movimientos=0 dedo=0 scrollX=3330
+12-22 14:27:52.823 10434 10434 I AuroraPager: 384 gesto soltó movimientos=4 dedo=-200 scrollX=3330
+12-22 14:27:56.944 10434 10434 I AuroraPager: 384 gesto soltó movimientos=8 dedo=-860 scrollX=2600
+12-22 14:27:56.944 10434 10434 I AuroraPager: 384 soltar desde=3 scrollX=2600 vx=0 dedo=-860
+12-22 14:27:56.944 10434 10434 I AuroraPager: 384 ir a=2 desde=3 scrollX=2600
+12-22 14:27:56.953 10434 10434 I AuroraPager: 384 tamaño 1110x2267 -> 1110x2223 scrollX=2600
+12-22 14:27:57.865 10434 10434 I AuroraPager: 384 reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-22 14:28:00.640 10434 10434 I AuroraPager: 384 gesto soltó movimientos=4 dedo=850 scrollX=2597
+12-22 14:28:00.640 10434 10434 I AuroraPager: 384 soltar desde=2 scrollX=2597 vx=0 dedo=850
+12-22 14:28:00.641 10434 10434 I AuroraPager: 384 ir a=3 desde=2 scrollX=2597
+12-22 14:28:00.648 10434 10434 I AuroraPager: 384 tamaño 1110x2223 -> 1110x2267 scrollX=2597
+12-22 14:28:01.661 10434 10434 I AuroraPager: 384 reposo index=3 scrollX=3330 w=1110 pagina=3 mitad=false
+12-22 14:28:04.213 10434 10434 I AuroraPager: 384 gesto soltó movimientos=0 dedo=0 scrollX=3330
+12-22 14:28:08.447 10434 10434 I AuroraPager: 384 gesto soltó movimientos=7 dedo=800 scrollX=3770
+12-22 14:28:08.447 10434 10434 I AuroraPager: 384 soltar desde=3 scrollX=3770 vx=0 dedo=800
+12-22 14:28:08.447 10434 10434 I AuroraPager: 384 ir a=4 desde=3 scrollX=3770
+12-22 14:28:08.468 10434 10434 I AuroraPager: 384 tamaño 1110x2267 -> 1110x2223 scrollX=3770
+12-22 14:28:09.471 10434 10434 I AuroraPager: 384 reposo index=4 scrollX=4440 w=1110 pagina=4 mitad=false
+12-22 14:28:12.375 10434 10434 I AuroraPager: 384 gesto soltó movimientos=4 dedo=-850 scrollX=3729
+12-22 14:28:12.396 10434 10434 I AuroraPager: 384 soltar desde=4 scrollX=3729 vx=0 dedo=-850
+12-22 14:28:12.396 10434 10434 I AuroraPager: 384 ir a=3 desde=4 scrollX=3729
+12-22 14:28:12.400 10434 10434 I AuroraPager: 384 tamaño 1110x2223 -> 1110x2267 scrollX=3729
+12-22 14:28:13.348 10434 10434 I AuroraPager: 384 reposo index=3 scrollX=3330 w=1110 pagina=3 mitad=false
+12-22 14:28:16.225 10434 10434 I AuroraPager: 384 gesto soltó movimientos=0 dedo=0 scrollX=3330
+12-22 14:28:20.488 10434 10434 I AuroraPager: 384 gesto soltó movimientos=8 dedo=700 scrollX=3330
+12-22 14:28:24.862 10434 10434 I AuroraPager: 384 gesto soltó movimientos=9 dedo=700 scrollX=3330
+12-22 14:28:27.339 10434 10434 I AuroraPager: 384 gesto soltó movimientos=8 dedo=700 scrollX=3454
+12-22 14:28:27.339 10434 10434 I AuroraPager: 384 soltar desde=3 scrollX=3454 vx=0 dedo=700
+12-22 14:28:27.339 10434 10434 I AuroraPager: 384 ir a=4 desde=3 scrollX=3454
+12-22 14:28:27.355 10434 10434 I AuroraPager: 384 tamaño 1110x2267 -> 1110x2223 scrollX=3454
+12-22 14:28:28.369 10434 10434 I AuroraPager: 384 reposo index=4 scrollX=4440 w=1110 pagina=4 mitad=false

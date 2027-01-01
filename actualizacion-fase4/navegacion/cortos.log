@@ -1,0 +1,19 @@
+--------- beginning of main
+12-22 09:01:56.373  5929  5929 I AuroraPager: 277 ir a=1 desde=0 scrollX=0
+12-22 09:01:59.026  5929  5929 I AuroraPager: 277 tamaño 0x0 -> 1110x2223 scrollX=0
+12-22 09:02:03.976  5929  5929 I AuroraPager: 277 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-22 09:02:15.198  5929  5929 I AuroraPager: 277 gesto soltó movimientos=9 dedo=150 scrollX=1223
+12-22 09:02:15.198  5929  5929 I AuroraPager: 277 soltar desde=1 scrollX=1223 vx=0 dedo=150
+12-22 09:02:15.198  5929  5929 I AuroraPager: 277 ir a=1 desde=1 scrollX=1223
+12-22 09:02:16.116  5929  5929 I AuroraPager: 277 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-22 09:02:20.787  5929  5929 I AuroraPager: 277 gesto soltó movimientos=8 dedo=350 scrollX=1385
+12-22 09:02:20.787  5929  5929 I AuroraPager: 277 soltar desde=1 scrollX=1385 vx=0 dedo=350
+12-22 09:02:20.787  5929  5929 I AuroraPager: 277 ir a=2 desde=1 scrollX=1385
+12-22 09:02:21.875  5929  5929 I AuroraPager: 277 reposo index=2 scrollX=2220 w=1110 pagina=2 mitad=false
+12-22 09:02:25.933  5929  5929 I AuroraPager: 277 gesto soltó movimientos=9 dedo=-350 scrollX=1921
+12-22 09:02:25.934  5929  5929 I AuroraPager: 277 soltar desde=2 scrollX=1921 vx=0 dedo=-350
+12-22 09:02:25.934  5929  5929 I AuroraPager: 277 ir a=1 desde=2 scrollX=1921
+12-22 09:02:26.917  5929  5929 I AuroraPager: 277 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-22 09:02:31.153  5929  5929 I AuroraPager: 277 gesto soltó movimientos=2 dedo=50 scrollX=1110
+12-22 09:02:31.153  5929  5929 I AuroraPager: 277 soltar desde=1 scrollX=1110 vx=0 dedo=50
+12-22 09:02:31.153  5929  5929 I AuroraPager: 277 ir a=1 desde=1 scrollX=1110

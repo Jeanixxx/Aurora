@@ -1,0 +1,92 @@
+animaciones/entrada.gif	Animaciones	Entrada de la app (primera vez del día)
+animaciones/respuesta.gif	Animaciones	Mensaje enviado, «Pensando» y la respuesta línea por línea
+animaciones/esfera-estados.gif	Animaciones	La esfera: escuchando, pensando, hablando y en reposo
+animaciones/deslizar-ventanas.gif	Animaciones	Deslizar entre ventanas (Chat → Hoy → Agenda)
+animaciones/agenda-pestanas.gif	Animaciones	Cambiar de pestaña en la Agenda (barra inferior)
+animaciones/hoja.gif	Animaciones	Abrir y cerrar una hoja
+animaciones/aviso-deshacer.gif	Animaciones	El aviso con «Deshacer» entra y sale
+dia/chat-inicio.png	Chat	Chat al abrir, sin mensajes (la esfera grande y los atajos)
+dia/chat-pensando.png	Chat	Chat esperando la respuesta («Pensando»)
+dia/chat-conversacion.png	Chat	Chat con conversación; Aurora pregunta sí o no (botones Sí, Cambiar, No)
+dia/chat-escuchando.png	Chat	Chat escuchando por el micrófono (barras de voz)
+dia/conexiones.png	Ajustes	Panel de conexiones y ajustes (chip de arriba a la derecha)
+dia/conexiones-completa.png	Ajustes	Panel de conexiones completo
+dia/coche-apagado.png	Modo coche	Modo coche apagado
+dia/coche-encendido.png	Modo coche	Modo coche encendido (escuchando «Aurora»)
+dia/hoy.png	Hoy	Hoy
+dia/hoy-completa.png	Hoy	Hoy, la página entera
+dia/agenda-calendario-dia.png	Agenda	Agenda › Calendario, vista Día (hoy)
+dia/agenda-calendario-dia-completa.png	Agenda	Agenda › Calendario Día, completo
+dia/agenda-calendario-semana.png	Agenda	Agenda › Calendario, vista Semana
+dia/agenda-calendario-mes.png	Agenda	Agenda › Calendario, vista Mes
+dia/agenda-calendario-mes-completa.png	Agenda	Agenda › Calendario Mes, completo
+dia/agenda-recordatorios.png	Agenda	Agenda › Recordatorios
+dia/agenda-recordatorios-completa.png	Agenda	Agenda › Recordatorios, completo
+dia/agenda-pendientes-lista.png	Agenda	Agenda › Pendientes, lista
+dia/agenda-pendientes-lista-completa.png	Agenda	Agenda › Pendientes, lista completa
+dia/agenda-pendientes-tablero.png	Agenda	Agenda › Pendientes, tablero (Por hacer, En curso, Hecho)
+dia/agenda-notas.png	Agenda	Agenda › Notas
+dia/agenda-notas-completa.png	Agenda	Agenda › Notas, completo
+dia/hoja-nuevo-recordatorio.png	Hojas, tarjetas y avisos	Hoja «Nuevo recordatorio» (botón +)
+dia/hoja-nuevo-pendiente.png	Hojas, tarjetas y avisos	Hoja «Nuevo pendiente»
+dia/hoja-nueva-nota.png	Hojas, tarjetas y avisos	Hoja «Nueva nota»
+dia/hoja-nota.png	Hojas, tarjetas y avisos	Una nota abierta
+dia/agenda-recordatorio-acciones.png	Hojas, tarjetas y avisos	Recordatorio tocado: sus acciones
+dia/agenda-pendiente-acciones.png	Hojas, tarjetas y avisos	Pendiente tocado: sus acciones
+dia/hoja-mover-a.png	Hojas, tarjetas y avisos	Hoja «Mover a…» (tocar algo del calendario)
+dia/tarjeta-detalle.png	Hojas, tarjetas y avisos	Tarjeta de detalle (mantener algo del calendario)
+dia/aviso-deshacer.png	Hojas, tarjetas y avisos	Aviso con «Deshacer»
+dia/pregunta-borrar.png	Hojas, tarjetas y avisos	Pregunta de confirmación (borrar)
+dia/aviso-corto.png	Hojas, tarjetas y avisos	Aviso corto
+dia/lo-que-se-de-ti.png	Lo que sé de ti	Lo que sé de ti
+dia/lo-que-se-de-ti-completa.png	Lo que sé de ti	Lo que sé de ti, completo
+dia/chat-sin-conexion.png	Sin conexión	Chat cuando no llega al hub
+dia/agenda-sin-conexion.png	Sin conexión	Agenda sin conexión (usa la copia del teléfono)
+dia/hoy-sin-conexion.png	Sin conexión	Hoy sin conexión (la última copia)
+noche/chat-inicio.png	Chat	Chat al abrir, sin mensajes (la esfera grande y los atajos)
+noche/chat-pensando.png	Chat	Chat esperando la respuesta («Pensando»)
+noche/chat-conversacion.png	Chat	Chat con conversación; Aurora pregunta sí o no (botones Sí, Cambiar, No)
+noche/chat-escuchando.png	Chat	Chat escuchando por el micrófono (barras de voz)
+noche/conexiones.png	Ajustes	Panel de conexiones y ajustes (chip de arriba a la derecha)
+noche/conexiones-completa.png	Ajustes	Panel de conexiones completo
+noche/coche-apagado.png	Modo coche	Modo coche apagado
+noche/coche-encendido.png	Modo coche	Modo coche encendido (escuchando «Aurora»)
+noche/hoy.png	Hoy	Hoy
+noche/hoy-completa.png	Hoy	Hoy, la página entera
+noche/agenda-calendario-dia.png	Agenda	Agenda › Calendario, vista Día (hoy)
+noche/agenda-calendario-dia-completa.png	Agenda	Agenda › Calendario Día, completo
+noche/agenda-calendario-semana.png	Agenda	Agenda › Calendario, vista Semana
+noche/agenda-calendario-mes.png	Agenda	Agenda › Calendario, vista Mes
+noche/agenda-calendario-mes-completa.png	Agenda	Agenda › Calendario Mes, completo
+noche/agenda-recordatorios.png	Agenda	Agenda › Recordatorios
+noche/agenda-recordatorios-completa.png	Agenda	Agenda › Recordatorios, completo
+noche/agenda-pendientes-lista.png	Agenda	Agenda › Pendientes, lista
+noche/agenda-pendientes-lista-completa.png	Agenda	Agenda › Pendientes, lista completa
+noche/agenda-pendientes-tablero.png	Agenda	Agenda › Pendientes, tablero (Por hacer, En curso, Hecho)
+noche/agenda-notas.png	Agenda	Agenda › Notas
+noche/agenda-notas-completa.png	Agenda	Agenda › Notas, completo
+noche/hoja-nuevo-recordatorio.png	Hojas, tarjetas y avisos	Hoja «Nuevo recordatorio» (botón +)
+noche/hoja-nuevo-pendiente.png	Hojas, tarjetas y avisos	Hoja «Nuevo pendiente»
+noche/hoja-nueva-nota.png	Hojas, tarjetas y avisos	Hoja «Nueva nota»
+noche/hoja-nota.png	Hojas, tarjetas y avisos	Una nota abierta
+noche/agenda-recordatorio-acciones.png	Hojas, tarjetas y avisos	Recordatorio tocado: sus acciones
+noche/agenda-pendiente-acciones.png	Hojas, tarjetas y avisos	Pendiente tocado: sus acciones
+noche/hoja-mover-a.png	Hojas, tarjetas y avisos	Hoja «Mover a…» (tocar algo del calendario)
+noche/tarjeta-detalle.png	Hojas, tarjetas y avisos	Tarjeta de detalle (mantener algo del calendario)
+noche/aviso-deshacer.png	Hojas, tarjetas y avisos	Aviso con «Deshacer»
+noche/pregunta-borrar.png	Hojas, tarjetas y avisos	Pregunta de confirmación (borrar)
+noche/aviso-corto.png	Hojas, tarjetas y avisos	Aviso corto
+noche/lo-que-se-de-ti.png	Lo que sé de ti	Lo que sé de ti
+noche/lo-que-se-de-ti-completa.png	Lo que sé de ti	Lo que sé de ti, completo
+noche/chat-sin-conexion.png	Sin conexión	Chat cuando no llega al hub
+noche/agenda-sin-conexion.png	Sin conexión	Agenda sin conexión (usa la copia del teléfono)
+noche/hoy-sin-conexion.png	Sin conexión	Hoy sin conexión (la última copia)
+emulador/agenda.png	Emulador	En el emulador: agenda.png
+emulador/chat-inicio.png	Emulador	En el emulador: chat-inicio.png
+emulador/coche.png	Emulador	En el emulador: coche.png
+emulador/entrada-1.png	Emulador	En el emulador: entrada-1.png
+emulador/entrada-2.png	Emulador	En el emulador: entrada-2.png
+emulador/hoy.png	Emulador	En el emulador: hoy.png
+emulador/lo-que-se-de-ti.png	Emulador	En el emulador: lo-que-se-de-ti.png
+emulador/aurora.gif	Emulador	En el emulador: aurora.gif
+emulador/aurora.mp4	Emulador	En el emulador: aurora.mp4

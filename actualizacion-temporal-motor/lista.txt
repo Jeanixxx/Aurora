@@ -1,0 +1,84 @@
+hoy.png	Ventanas	Hoy
+aurora.png	Ventanas	Aurora
+coche.png	Ventanas	Coche
+tu.png	Ventanas	Tú y Aurora
+calendario.png	Ventanas	Agenda: Calendario, Día
+recordatorios.png	Ventanas	Agenda: Recordatorios
+pendientes.png	Ventanas	Agenda: Pendientes
+compras.png	Ventanas	Agenda: Compras
+notas.png	Ventanas	Agenda: Notas
+semana.png	Ventanas	Agenda: Calendario, Semana
+mes.png	Ventanas	Agenda: Calendario, Mes
+abierta.png	Detalles	Una cosa abierta
+hora.png	Detalles	La rueda de hora
+dia.png	Detalles	Elegir día
+compra.png	Detalles	Cantidad, tienda y pasillo
+nota.png	Detalles	Una nota
+sabe.png	Detalles	Lo que sé de ti
+conexiones.png	Detalles	Conexiones
+conversacion.png	Detalles	Lo que hemos hablado
+mensajes.png	Detalles	Mensajes sin leer
+vibraciones.png	Detalles	Vibraciones
+tablero.png	Detalles	Pendientes como tablero
+arrastre.png	Detalles	Llevar una cosa a otra hora
+papelera.png	Detalles	La papelera
+escucha.png	Hablar con Aurora	Te escucho
+entiende.png	Hablar con Aurora	Lo que va entendiendo
+piensa.png	Hablar con Aurora	Pensando
+responde.png	Hablar con Aurora	La respuesta y lo que anotó
+confirma.png	Hablar con Aurora	Pide tu sí antes de borrar
+ordenar.png	Hablar con Aurora	Ordenar el día
+coche-encendido.png	Hablar con Aurora	Modo coche encendido
+entrada-0.png	La entrada	Cuadro 1
+entrada-1.png	La entrada	Cuadro 2
+entrada-2.png	La entrada	Cuadro 3
+entrada-3.png	La entrada	Cuadro 4
+entrada-4.png	La entrada	Cuadro 5
+entrada-5.png	La entrada	Cuadro 6
+entrada-6.png	La entrada	Cuadro 7
+entrada-7.png	La entrada	Cuadro 8
+dia-hoy.png	De día	Hoy
+dia-aurora.png	De día	Aurora
+dia-coche.png	De día	Coche
+dia-tu.png	De día	Tú y Aurora
+dia-calendario.png	De día	Agenda: Calendario, Día
+dia-recordatorios.png	De día	Agenda: Recordatorios
+dia-pendientes.png	De día	Agenda: Pendientes
+dia-compras.png	De día	Agenda: Compras
+dia-notas.png	De día	Agenda: Notas
+dia-semana.png	De día	Agenda: Calendario, Semana
+dia-mes.png	De día	Agenda: Calendario, Mes
+vacio-hoy.png	Sin datos	Hoy
+vacio-aurora.png	Sin datos	Aurora
+vacio-coche.png	Sin datos	Coche
+vacio-tu.png	Sin datos	Tú y Aurora
+vacio-calendario.png	Sin datos	Agenda: Calendario, Día
+vacio-recordatorios.png	Sin datos	Agenda: Recordatorios
+vacio-pendientes.png	Sin datos	Agenda: Pendientes
+vacio-compras.png	Sin datos	Agenda: Compras
+vacio-notas.png	Sin datos	Agenda: Notas
+vacio-semana.png	Sin datos	Agenda: Calendario, Semana
+vacio-mes.png	Sin datos	Agenda: Calendario, Mes
+chico-hoy.png	Pantalla chica (360 × 640)	Hoy
+chico-aurora.png	Pantalla chica (360 × 640)	Aurora
+chico-coche.png	Pantalla chica (360 × 640)	Coche
+chico-tu.png	Pantalla chica (360 × 640)	Tú y Aurora
+chico-calendario.png	Pantalla chica (360 × 640)	Agenda: Calendario, Día
+chico-recordatorios.png	Pantalla chica (360 × 640)	Agenda: Recordatorios
+chico-pendientes.png	Pantalla chica (360 × 640)	Agenda: Pendientes
+chico-compras.png	Pantalla chica (360 × 640)	Agenda: Compras
+chico-notas.png	Pantalla chica (360 × 640)	Agenda: Notas
+chico-semana.png	Pantalla chica (360 × 640)	Agenda: Calendario, Semana
+chico-mes.png	Pantalla chica (360 × 640)	Agenda: Calendario, Mes
+telefono/01-entrada-00.jpg	En el teléfono virtual	Entrada 00
+telefono/01-entrada-01.jpg	En el teléfono virtual	Entrada 01
+telefono/01-entrada-02.jpg	En el teléfono virtual	Entrada 02
+telefono/01-entrada-03.jpg	En el teléfono virtual	Entrada 03
+telefono/01-entrada-04.jpg	En el teléfono virtual	Entrada 04
+telefono/01-entrada-05.jpg	En el teléfono virtual	Entrada 05
+telefono/01-entrada-06.jpg	En el teléfono virtual	Entrada 06
+telefono/01-entrada-07.jpg	En el teléfono virtual	Entrada 07
+telefono/01-entrada-08.jpg	En el teléfono virtual	Entrada 08
+telefono/01-entrada-09.jpg	En el teléfono virtual	Entrada 09
+telefono/01-entrada-10.jpg	En el teléfono virtual	Entrada 10
+telefono/01-entrada-11.jpg	En el teléfono virtual	Entrada 11

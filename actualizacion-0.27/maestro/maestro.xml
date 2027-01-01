@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="Test Suite" device="test" tests="2" failures="0" time="61.985" timestamp="2026-12-22T19:22:57">
+    <testcase id="Hoy y Compras" name="Hoy y Compras" classname="Hoy y Compras" file="/home/runner/work/Aurora/Aurora/android/maestro/hoy-y-compras.yaml" time="39.175" timestamp="2026-12-22T19:22:57" status="SUCCESS"/>
+    <testcase id="Pendientes sin compras" name="Pendientes sin compras" classname="Pendientes sin compras" file="/home/runner/work/Aurora/Aurora/android/maestro/pendientes-sin-compras.yaml" time="22.786" timestamp="2026-12-22T19:23:36" status="SUCCESS"/>
+  </testsuite>
+</testsuites>

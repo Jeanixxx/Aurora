@@ -1,0 +1,10 @@
+--------- beginning of main
+12-20 06:46:26.335  9145  9145 I AuroraPager: 711 ir a=1 desde=0 scrollX=0
+12-20 06:46:27.171  9145  9145 I AuroraPager: 711 tamaño 0x0 -> 1110x2223 scrollX=0
+12-20 06:46:30.716  9145  9145 I AuroraPager: 711 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
+12-20 06:46:43.217  9145  9145 I AuroraPager: 711 gesto soltó movimientos=0 dedo=0 scrollX=1110
+12-20 06:46:45.962  9145  9145 I AuroraPager: 711 ir a=2 desde=1 scrollX=1110
+12-20 06:46:46.948  9145  9145 I AuroraPager: 711 gesto soltó movimientos=3 dedo=-850 scrollX=1778
+12-20 06:46:46.948  9145  9145 I AuroraPager: 711 soltar desde=2 scrollX=1778 vx=0 dedo=-850
+12-20 06:46:46.949  9145  9145 I AuroraPager: 711 ir a=1 desde=2 scrollX=1778
+12-20 06:46:47.973  9145  9145 I AuroraPager: 711 reposo index=1 scrollX=1110 w=1110 pagina=1 mitad=false
