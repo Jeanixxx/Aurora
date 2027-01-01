@@ -30,7 +30,7 @@ Versiones actuales en `main`: hub 0.33.0, app 0.34.0 (fíjate en `hub/aurora/__i
 ## Comandos
 ```bash
 # hub (desde hub/)
-pip install -r requirements.lock pytest pyflakes
+pip install -r requirements.lock && pip install pytest pyflakes
 python -m pyflakes aurora tests
 python -m pytest -q
 

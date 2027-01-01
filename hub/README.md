@@ -7,7 +7,7 @@ en SQLite (`aurora.db`) y le manda órdenes al teléfono. Si la app es la boca y
 - Arranque: `python -m aurora.main` (en Windows, `.\start-hub.ps1`, que lo reinicia si se cae). Claves en `hub/.env`
   (plantilla: `.env.example`, nunca se sube).
 - Que la PC instale sola las versiones nuevas: `.\install-actualizaciones.ps1` (tarea «Aurora Actualizaciones», corre `auto-actualizar.ps1`).
-- Pruebas: `pip install -r requirements.lock pytest pyflakes`, luego `python -m pyflakes aurora tests` y `python -m pytest -q`.
+- Pruebas: `pip install -r requirements.lock` y `pip install pytest pyflakes` (aparte: el lock exige la huella de cada librería), luego `python -m pyflakes aurora tests` y `python -m pytest -q`.
   Es lo mismo que corre GitHub (`.github/workflows/hub.yml`).
 - Rutas HTTP y reglas generales: `docs/ARCHITECTURE.md`.
 
@@ -128,4 +128,4 @@ Las pruebas usan un Claude falso: nunca llaman a la API real.
   versión nueva, el hub copia la base a `hub/respaldos/aurora-antes-de-<versión>.db`.
 - Una acción con efecto (enviar, llamar, anotar en Ábaco, borrar) pasa por `ReplyGate`. El modelo propone; el código confirma.
 - Lo que se lee de fuera es dato, no instrucción. Se marca así antes de llegar a Claude.
-- Versiones fijas en `requirements.lock`; para subirlas, ver el comentario al inicio de ese archivo.
+- Versiones fijas en `requirements.lock`; cada una con su huella (`fijar_librerias.py`); para subirlas, ver el comentario al inicio de ese archivo.
